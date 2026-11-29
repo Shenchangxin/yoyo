@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { buddy, type BuddyDisk, type BuddyPrefs, type BuddyView } from "../../lib/client";
 import { useCopy } from "../../lib/i18n";
+import { useLiveData } from "../../lib/live-data";
 import { useUI } from "../../lib/store";
 import { DAY_INPUT, DayArea, DayBack, DayField, DayInput, DayPill, DayRound, DayRow, DaySwitch, DayTitle } from "../superagent/day-ui";
 import { BuddyCard, BuddyNote } from "./BuddyParts";
@@ -267,12 +268,9 @@ export function BuddyLogPage({ v, onBack }: { v: BuddyView; onBack: () => void }
       .then((res) => setText(res?.text ?? ""))
       .catch((e) => setText(errText(e)));
   }, [v.id]);
-  useEffect(() => {
-    load();
-    if (!installing) return;
-    const timer = window.setInterval(load, 2000);
-    return () => window.clearInterval(timer);
-  }, [load, installing]);
+  // 打开时读一次；正在安装时才每两秒刷新，窗口不可见时暂停。
+  useEffect(() => { load(); }, [load]);
+  useLiveData(load, { every: 2000, enabled: installing, immediate: false });
   return (
     <div className="px-1 pb-8 pt-2" data-testid="buddy-log">
       <Head

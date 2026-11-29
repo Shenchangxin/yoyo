@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { useCopy } from "../../../lib/i18n";
 import * as api from "../../../lib/client";
+import { useLiveData } from "../../../lib/live-data";
 import * as lib from "../../../lib/learn-library";
 import type { Hit, LibDocument, Library, Material } from "../../../lib/learn-library";
 import { subscribeLearn } from "../../../lib/learn-events";
@@ -135,15 +136,11 @@ export function LibraryPane(props: {
   }), [loadLibs, loadDocs, currentId]);
 
   const indexing = current?.status === "indexing";
-  useEffect(() => {
-    if (!indexing) return;
-    /** 建索引时每隔一秒半看一眼进度。桌面壳里有事件推送，这里是给收不到事件的环境兜底。 */
-    const timer = window.setInterval(() => {
-      void loadLibs();
-      void loadDocs();
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [indexing, loadLibs, loadDocs]);
+  // 建索引时每隔一秒半看一眼进度。桌面壳里有事件推送，这里是给收不到事件的环境兜底；窗口不可见时暂停。
+  useLiveData(() => {
+    void loadLibs();
+    void loadDocs();
+  }, { every: 1500, enabled: indexing, immediate: false });
 
   /** 跑一个动作，出错时把原因留在页面上，做完重读。 */
   const run = async (fn: () => Promise<void>) => {

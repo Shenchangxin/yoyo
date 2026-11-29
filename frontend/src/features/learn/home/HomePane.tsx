@@ -21,6 +21,8 @@ import { LearnShell } from "../LearnShell";
 
 type Journal = { topic?: string; why?: string; level?: string; summary?: string; next_focus?: string; records?: { id: string; insight: string }[] };
 type Today = { journal: Journal; practice?: PracticeSummary; paths: PathSummary[]; books: BookSummary[]; materials: Material[] };
+/** QueueItem 是「现在做这个」队列里的一项。第一项用主卡，其余用 Row。 */
+type QueueItem = { key: string; kind: string; title: string; meta: string; action: string; warn?: boolean; testId?: string; onClick: () => void };
 
 /** Row 是「现在做这个」里的一行：左边是哪一类，中间是名字，右边是一句状态。 */
 function Row(props: { kind: string; title: string; meta: string; warn?: boolean; testId?: string; onClick: () => void }) {
@@ -32,6 +34,25 @@ function Row(props: { kind: string; title: string; meta: string; warn?: boolean;
         <span className={props.warn ? "shrink-0 whitespace-nowrap text-ui-footnote tabular-nums text-warning" : "shrink-0 whitespace-nowrap text-ui-footnote tabular-nums text-muted"}>{props.meta}</span>
       </button>
     </li>
+  );
+}
+
+/** FocusCard 是「接下来」里最该做的那一件：一张大卡，带类别、名字、一句状态和一个主按钮。整张卡可点。 */
+function FocusCard(props: { label: string; kind: string; title: string; meta: string; action: string; warn?: boolean; testId?: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid={props.testId || "learn-home-focus"}
+      className="group flex w-full items-center gap-4 rounded-xl border border-border bg-card p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-fast)] hover:bg-lift/40"
+      onClick={props.onClick}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-ui-caption font-medium text-muted">{props.label} · {props.kind}</span>
+        <span className="mt-1 block truncate text-ui-title font-semibold tracking-[-0.02em] text-foreground">{props.title}</span>
+        <span className={props.warn ? "mt-0.5 block text-ui-footnote tabular-nums text-warning" : "mt-0.5 block text-ui-footnote tabular-nums text-muted"}>{props.meta}</span>
+      </span>
+      <span className="shrink-0 whitespace-nowrap rounded-lg bg-accent px-3.5 py-1.5 text-ui-body font-medium text-accent-foreground transition-opacity group-hover:opacity-90">{props.action}</span>
+    </button>
   );
 }
 
@@ -144,6 +165,50 @@ export function HomePane(props: {
     return fill(copy.tome.chaptersDone, { done: b.ready_chapters, total: b.chapters });
   };
 
+  // 把等着的事排成一个队列：第一项是最该做的，用主卡展示，其余留在下面的列表里。
+  const queue: QueueItem[] = [
+    ...(practice && ready > 0
+      ? [{
+          key: "practice",
+          kind: L.practice,
+          title: fill(copy.drill.dueSplit, { due: practice.due, fresh: practice.new }),
+          meta: L.begin,
+          action: L.begin,
+          warn: practice.due > 0,
+          testId: "learn-home-practice",
+          onClick: props.onPractice,
+        }]
+      : []),
+    ...paths.map((p) => ({
+      key: `path-${p.id}`,
+      kind: L.mastery,
+      title: p.name,
+      meta: p.pending_question ? copy.mastery.pendingBadge : p.due_reviews > 0 ? fill(copy.mastery.dueBadge, { n: p.due_reviews }) : fill(L.mastered, { done: p.counts.mastered, total: p.counts.total }),
+      action: L.resume,
+      warn: p.pending_question || p.due_reviews > 0,
+      onClick: () => props.onPath(p.id),
+    })),
+    ...materials.map((m) => ({
+      key: `material-${m.id}`,
+      kind: L.reading,
+      title: m.title,
+      meta: `${fill(m.unit === "page" ? copy.shelf.wherePage : copy.shelf.whereSection, { n: m.locator })} · ${fill(copy.shelf.progress, { n: percent(m.percent) })}`,
+      action: L.resume,
+      onClick: () => props.onMaterial(m.library_id, m.document_id),
+    })),
+    ...books.map((b) => ({
+      key: `book-${b.id}`,
+      kind: L.book,
+      title: b.title,
+      meta: bookMeta(b),
+      action: L.resume,
+      warn: b.status === "draft" || b.status === "spine_ready",
+      onClick: () => props.onBook(b.id),
+    })),
+  ];
+  const focus = queue[0];
+  const rest = queue.slice(1);
+
   return (
     <LearnShell title={L.title} subtitle={L.subtitle}>
       <div className="mx-auto flex max-w-[720px] flex-col gap-8 px-8 py-6" data-testid="learn-home">
@@ -159,31 +224,19 @@ export function HomePane(props: {
             ) : null}
           </div>
           {data && rows === 0 ? <EmptyState title={L.nothing} body={L.nothingHint} /> : null}
-          <ul className="flex flex-col">
-            {practice && ready > 0 ? (
-              <Row kind={L.practice} title={fill(copy.drill.dueSplit, { due: practice.due, fresh: practice.new })} meta={L.begin} warn={practice.due > 0} testId="learn-home-practice" onClick={props.onPractice} />
-            ) : null}
-            {paths.map((p) => (
-              <Row
-                key={p.id}
-                kind={L.mastery}
-                title={p.name}
-                meta={p.pending_question ? copy.mastery.pendingBadge : p.due_reviews > 0 ? fill(copy.mastery.dueBadge, { n: p.due_reviews }) : fill(L.mastered, { done: p.counts.mastered, total: p.counts.total })}
-                warn={p.pending_question || p.due_reviews > 0}
-                onClick={() => props.onPath(p.id)}
-              />
-            ))}
-            {materials.map((m) => (
-              <Row
-                key={m.id}
-                kind={L.reading}
-                title={m.title}
-                meta={`${fill(m.unit === "page" ? copy.shelf.wherePage : copy.shelf.whereSection, { n: m.locator })} · ${fill(copy.shelf.progress, { n: percent(m.percent) })}`}
-                onClick={() => props.onMaterial(m.library_id, m.document_id)}
-              />
-            ))}
-            {books.map((b) => <Row key={b.id} kind={L.book} title={b.title} meta={bookMeta(b)} warn={b.status === "draft" || b.status === "spine_ready"} onClick={() => props.onBook(b.id)} />)}
-          </ul>
+          {focus ? (
+            <FocusCard label={L.focus} kind={focus.kind} title={focus.title} meta={focus.meta} action={focus.action} warn={focus.warn} testId={focus.testId} onClick={focus.onClick} />
+          ) : null}
+          {rest.length ? (
+            <>
+              <h3 className="mt-4 text-ui-caption font-medium text-muted">{L.focusMore}</h3>
+              <ul className="flex flex-col">
+                {rest.map((item) => (
+                  <Row key={item.key} kind={item.kind} title={item.title} meta={item.meta} warn={item.warn} testId={item.testId} onClick={item.onClick} />
+                ))}
+              </ul>
+            </>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-2">

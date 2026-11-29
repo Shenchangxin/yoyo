@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { approvals, orchestratorAct, resolveApproval, type BuddyView } from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { useCopy } from "../../lib/i18n";
 import { errMessage } from "../../lib/normalize";
 import type { Approval } from "../../lib/protocol";
@@ -118,24 +119,14 @@ export function TaskApprovals(props: { ticket: Ticket; className?: string }) {
   const [busy, setBusy] = useState("");
   const open = props.ticket.stage !== "ended";
   const session = `ticket-${props.ticket.id}`;
-  useEffect(() => {
-    setRows([]);
-    if (!open) return;
-    let stop = false;
-    const pull = () => {
-      approvals()
-        .then((all) => {
-          if (!stop) setRows(all.filter((a) => a.sessionId === session && a.action !== "ask_user"));
-        })
-        .catch(() => {});
-    };
-    pull();
-    const timer = window.setInterval(pull, 2000);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, [session, open]);
+  // 换任务或任务结束时先清空；任务进行中每 2 秒看一次待审批，窗口不可见时暂停。
+  useEffect(() => { setRows([]); }, [session, open]);
+  useLiveData(
+    () => approvals()
+      .then((all) => setRows(all.filter((a) => a.sessionId === session && a.action !== "ask_user")))
+      .catch(() => {}),
+    { every: 2000, enabled: open, key: session },
+  );
   if (!rows.length) return null;
   const id = ticketAgent(props.ticket);
   const name = list.find((v) => v.id === id)?.name || id;

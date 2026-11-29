@@ -14,10 +14,12 @@ import * as api from "./lib/client";
 import { writeClipboard } from "./lib/clipboard";
 import { readLayout, writeLayout } from "./lib/layout";
 import { useMedia } from "./lib/media";
+import { loaders, preloadModules } from "./lib/lazy-modules";
 import { useUI } from "./lib/store";
 import { adoptPendingAuthMode } from "./lib/pending-auth";
 import { AppFrame, MainColumn } from "./features/shell/AppFrame";
 import { PageHeader } from "./features/shell/PageHeader";
+import { ModuleSkeleton } from "./features/shell/module-chrome";
 import { CommandPalette } from "./features/CommandPalette";
 import { ResizeHandle } from "./features/ResizeHandle";
 import { Titlebar } from "./features/Titlebar";
@@ -82,14 +84,14 @@ import { studioSessionId } from "./features/video/studio-session";
 import { sessionLane } from "./features/video/video-lanes";
 
 /** 这些页第一次打开才加载。 */
-const HarborLab = lazy(() => import("./features/labs/HarborLab").then((m) => ({ default: m.HarborLab })));
-const EvolveLab = lazy(() => import("./features/labs/EvolveLab").then((m) => ({ default: m.EvolveLab })));
-const HarnessLab = lazy(() => import("./features/labs/HarnessLab").then((m) => ({ default: m.HarnessLab })));
-const HarnessWorkspace = lazy(() => import("./features/harness/HarnessWorkspace").then((m) => ({ default: m.HarnessWorkspace })));
-const SettingsPage = lazy(() => import("./features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const SkillsWorkspace = lazy(() => import("./features/skills/SkillsWorkspace").then((m) => ({ default: m.SkillsWorkspace })));
-const LearnWorkspace = lazy(() => import("./features/learn/LearnWorkspace").then((m) => ({ default: m.LearnWorkspace })));
-const VideoWorkshop = lazy(() => import("./features/video/VideoWorkshop").then((m) => ({ default: m.VideoWorkshop })));
+const HarborLab = lazy(() => loaders.harbor().then((m) => ({ default: m.HarborLab })));
+const EvolveLab = lazy(() => loaders.evolve().then((m) => ({ default: m.EvolveLab })));
+const HarnessLab = lazy(() => loaders.harnessLab().then((m) => ({ default: m.HarnessLab })));
+const HarnessWorkspace = lazy(() => loaders.harness().then((m) => ({ default: m.HarnessWorkspace })));
+const SettingsPage = lazy(() => loaders.settings().then((m) => ({ default: m.SettingsPage })));
+const SkillsWorkspace = lazy(() => loaders.skills().then((m) => ({ default: m.SkillsWorkspace })));
+const LearnWorkspace = lazy(() => loaders.learn().then((m) => ({ default: m.LearnWorkspace })));
+const VideoWorkshop = lazy(() => loaders.video().then((m) => ({ default: m.VideoWorkshop })));
 
 /** 按 id 合并字段。置顶的排在前面。list 做映射。patch 展开传递。 */
 function patchThread(list: Thread[], id: string, patch: Partial<Thread>): Thread[] {
@@ -196,6 +198,10 @@ function WorkstationApp() {
     return () => window.clearInterval(timer);
   }, [ws.booted, popout]);
   useBuddyFeed(ws.booted && !popout ? 2500 : -1);
+  // 启动完成后在空闲时间把各页面的代码提前拉下来，第一次点开时不用再等下载。
+  useEffect(() => {
+    if (ws.booted && !popout) preloadModules();
+  }, [ws.booted, popout]);
   const [taskId, setTaskId] = useState("");
   const needCount = useNeedCount();
   const focusTicket = useNeeds((s) => (s.focusTask ? s.view?.tickets?.find((t) => t.id === s.focusTask) ?? null : null));
@@ -1107,7 +1113,7 @@ function WorkstationApp() {
         studioId ? (
           <div className="studio-desk h-full min-h-0 overflow-hidden" data-testid="studio-desk">
             <div className="studio-desk-board" data-skin-pane>
-              <Suspense fallback={null}>{workshop}</Suspense>
+              <Suspense fallback={<ModuleSkeleton />}>{workshop}</Suspense>
             </div>
             <div className="studio-desk-chat" data-skin-pane data-testid="studio-copilot">
               <StudioCopilotHeader />
@@ -1117,26 +1123,26 @@ function WorkstationApp() {
         ) : (
           <div className="h-full min-h-0 overflow-hidden" data-testid="studio-desk" data-home="true">
             <div className="h-full min-h-0 overflow-hidden" data-skin-pane>
-              <Suspense fallback={null}>{workshop}</Suspense>
+              <Suspense fallback={<ModuleSkeleton />}>{workshop}</Suspense>
             </div>
           </div>
         )
       ) : (
         <div className="h-full min-h-0 overflow-hidden" data-skin-pane>
-          <Suspense fallback={null}>{workshop}</Suspense>
+          <Suspense fallback={<ModuleSkeleton />}>{workshop}</Suspense>
         </div>
       )}
     </div>
   );
 
   const workspace = settings ? (
-    <Suspense fallback={null}>
+    <Suspense fallback={<ModuleSkeleton />}>
       <div className="no-drag flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
         <SettingsSurface ws={ws} navInRail={navInRail} />
       </div>
     </Suspense>
   ) : paging ? (
-    <Suspense fallback={null}>
+    <Suspense fallback={<ModuleSkeleton />}>
       <div className="no-drag flex h-full min-h-0 flex-col overflow-hidden" data-skin-pane data-testid="pages-surface">
         <LearnWorkspace
           sessionId={ws.activeId}
@@ -1170,7 +1176,7 @@ function WorkstationApp() {
       <IdolStage />
     </div>
   ) : harnessing ? (
-    <Suspense fallback={null}>
+    <Suspense fallback={<ModuleSkeleton />}>
       <div className="no-drag flex h-full min-h-0 flex-col overflow-hidden" data-skin-pane>{labPane}</div>
     </Suspense>
   ) : finishDesk ? (
@@ -1259,7 +1265,7 @@ function WorkstationApp() {
             <DialogContent className="no-drag backdrop-blur-xl" data-testid="skills-sheet" data-skin-pane>
               <DialogTitle className="sr-only">{copy.skills.title}</DialogTitle>
               <DialogDescription className="sr-only">{copy.skills.sheetHint}</DialogDescription>
-              <Suspense fallback={null}>{skillsOpen ? skillsPane : null}</Suspense>
+              <Suspense fallback={<ModuleSkeleton />}>{skillsOpen ? skillsPane : null}</Suspense>
             </DialogContent>
           </Dialog>
           <About open={ws.aboutOpen} info={ws.aboutInfo} onClose={() => ws.setAboutOpen(false)} />

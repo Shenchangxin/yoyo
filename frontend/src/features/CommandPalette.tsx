@@ -2,7 +2,14 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
+import { useEffect, useState } from "react";
 import {
+  Bell,
+  Blocks,
+  Cpu,
+  Shield,
+  SlidersHorizontal,
+  Wrench,
   Bot,
   Clapperboard,
   FileText,
@@ -25,11 +32,27 @@ import { useCopy } from "../lib/i18n";
 import { displayTitle } from "../lib/display-title";
 import { chrome } from "../lib/chrome";
 import { DEFAULT_KEYMAP, displayShortcut } from "../lib/keymap";
-import { SETTINGS_SECTIONS, SETTINGS_TABS } from "./settings/registry";
+import { GROUP_ICONS, SETTINGS_SECTIONS, SETTINGS_TABS } from "./settings/registry";
 import { useUI } from "../lib/store";
 import { Kbd } from "../components/ui/kbd";
 import { shownSeriesTitle } from "./video/drama-lib";
 import { useStudioSelection } from "./video/workshop-store";
+
+/** 设置分组图标名对应的组件。名字取自 registry 里的 GROUP_ICONS，认不出的用齿轮。 */
+const GROUP_ICON_COMPONENTS = {
+  bell: Bell,
+  blocks: Blocks,
+  cpu: Cpu,
+  sliders: SlidersHorizontal,
+  shield: Shield,
+  wrench: Wrench,
+} as const;
+
+/** 按设置页签所在分组取图标。 */
+function groupIconFor(group: keyof typeof GROUP_ICONS) {
+  const name = GROUP_ICONS[group] as keyof typeof GROUP_ICON_COMPONENTS;
+  return GROUP_ICON_COMPONENTS[name] || Settings;
+}
 
 /**
  * CommandPalette 在打开变为假时调用 onClose。退出没有 onQuit 时调用 chrome.close。暂停调用 setPaused(true)。视频工程去掉 kind 为 game 的，最多 12 条。会话去掉子代理，最多 20 条。打开短片桌时先把 studioId 清空。
@@ -55,6 +78,22 @@ export function CommandPalette(props: {
   onRunOverlay?: () => void;
 }) {
   const copy = useCopy();
+  const [query, setQuery] = useState("");
+  // 每次打开都从空查询开始，不带着上一次的前缀。
+  useEffect(() => {
+    if (props.open) setQuery("");
+  }, [props.open]);
+  const typed = query.trim().length > 0;
+  /** 设置项很多，默认不列出，只在输入关键词或以 / 开头时出现。以 / 开头时只匹配设置项，后面的字作为关键词。 */
+  const filter = (value: string, search: string) => {
+    let s = search.trim().toLowerCase();
+    const v = value.toLowerCase();
+    if (s.startsWith("/")) {
+      if (!v.startsWith("settings")) return 0;
+      s = s.slice(1).trim();
+    }
+    return !s || v.includes(s) ? 1 : 0;
+  };
   return (
     <Dialog.Root open={props.open} onOpenChange={(v) => { if (!v) props.onClose(); }}>
       <Dialog.Portal>
@@ -62,10 +101,10 @@ export function CommandPalette(props: {
         <Dialog.Content className="fixed left-1/2 top-[11vh] z-50 w-[min(640px,calc(100%-2rem))] -translate-x-1/2 overflow-hidden overscroll-contain rounded-xl border border-border bg-popover/95 backdrop-blur-xl shadow-[var(--shadow-popover)] focus:outline-none">
           <Dialog.Title className="sr-only">{copy.palette.title}</Dialog.Title>
           <Dialog.Description className="sr-only">{copy.palette.desc}</Dialog.Description>
-          <Command label={copy.palette.title}>
+          <Command label={copy.palette.title} filter={filter}>
             <div className="relative flex h-12 items-center gap-2.5 border-b border-border/80 px-4">
               <Search className="size-4 shrink-0 text-muted" aria-hidden />
-              <Command.Input placeholder={copy.palette.placeholder} autoComplete="off" />
+              <Command.Input value={query} onValueChange={setQuery} placeholder={copy.palette.placeholder} autoComplete="off" />
               <Kbd>Esc</Kbd>
             </div>
             <Command.List className="overscroll-contain">
@@ -188,8 +227,11 @@ export function CommandPalette(props: {
                   );
                 })}
               </Command.Group>
+              {typed ? (
               <Command.Group heading={copy.palette.settings}>
-                {SETTINGS_TABS.map((t) => (
+                {SETTINGS_TABS.map((t) => {
+                  const GroupIcon = groupIconFor(t.group);
+                  return (
                   <Command.Item
                     key={t.key}
                     value={`settings ${t.key} ${copy.settings.tabs[t.key]} ${copy.settings.groups[t.group]}`}
@@ -198,11 +240,12 @@ export function CommandPalette(props: {
                       props.onClose();
                     }}
                   >
-                    <Settings className="size-4 text-muted" />
+                    <GroupIcon className="size-4 text-muted" />
                     {copy.settings.tabs[t.key]}
                     <span className="ml-auto text-ui-caption text-muted">{copy.settings.groups[t.group]}</span>
                   </Command.Item>
-                ))}
+                  );
+                })}
                 {SETTINGS_SECTIONS.map((s) => (
                   <Command.Item
                     key={s.id}
@@ -217,6 +260,7 @@ export function CommandPalette(props: {
                   </Command.Item>
                 ))}
               </Command.Group>
+              ) : null}
               {props.threads.some((t) => !isSubagentThread(t) && threadChannel(t) !== "learn") ? (
                 <Command.Group heading={copy.palette.chats}>
                   {props.threads.filter((t) => !isSubagentThread(t) && threadChannel(t) !== "learn").slice(0, 20).map((t) => (

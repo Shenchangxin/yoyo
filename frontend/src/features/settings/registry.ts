@@ -185,6 +185,26 @@ export function navTabs(developer = true) {
   return SETTINGS_GROUPS.filter((g) => developer || g !== "developer").flatMap((g) => tabsInGroup(g));
 }
 
+/** GROUP_ICONS 是每个分组在侧栏里的图标名，取自侧栏图标表。侧栏只列分组，页签在页内切换。 */
+export const GROUP_ICONS: Readonly<Record<GroupKey, string>> = {
+  agent: "bell",
+  link: "blocks",
+  model: "cpu",
+  app: "sliders",
+  system: "shield",
+  developer: "wrench",
+};
+
+/** groupOfTab 取出页签所在的分组。隐藏的页签也有分组；认不出的落到偏好。 */
+export function groupOfTab(tab: SettingsTab): GroupKey {
+  return SETTINGS_TABS.find((t) => t.key === tab)?.group ?? "app";
+}
+
+/** groupsInNav 是进侧栏的分组，按分组顺序。developer 为假时不含开发者一组。 */
+export function groupsInNav(developer = true): readonly GroupKey[] {
+  return SETTINGS_GROUPS.filter((g) => developer || g !== "developer");
+}
+
 /** readDeveloper 读「显示开发者选项」。读不到时收起。 */
 export function readDeveloper(): boolean {
   try {

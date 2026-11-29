@@ -8,6 +8,7 @@ import { Tooltip } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { useCopy } from "../lib/i18n";
 import * as api from "../lib/client";
+import { useLiveData } from "../lib/live-data";
 import { unwrapEvent } from "../lib/stream";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -51,21 +52,11 @@ export function UpdateButton() {
         ? copy.titlebar.updateAvailable.replace("{version}", ver)
         : copy.titlebar.update;
 
-  useEffect(() => {
-    let stop = false;
-    const pull = () => {
-      void api.updateStatus().then((s) => {
-        if (!stop) setOta(s || null);
-      }).catch(() => {});
-    };
-    pull();
-    const ms = ready || phase === "downloading" || phase === "checking" ? 1500 : 4000;
-    const id = window.setInterval(pull, ms);
-    return () => {
-      stop = true;
-      window.clearInterval(id);
-    };
-  }, [phase]);
+  // 下载或检查中 1.5 秒一次，平时 4 秒；窗口不可见时暂停，回来时立刻补拉。
+  useLiveData(
+    () => api.updateStatus().then((s) => setOta(s || null)).catch(() => {}),
+    { every: ready || phase === "downloading" || phase === "checking" ? 1500 : 4000 },
+  );
 
   // VITE_E2E 时不订 yoyo:pulse。收到 kind 为 update 的脉冲就再拉一次状态。
   useEffect(() => {

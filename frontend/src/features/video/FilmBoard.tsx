@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { useCopy } from "../../lib/i18n";
 import { playbackSrc } from "./playback-src";
 import { FilmStudio } from "./FilmStudio";
@@ -98,12 +99,21 @@ export function FilmBoard(props: { onOpenCut: (id: string) => void }) {
     const off = subscribeVideoEvents(["film_state"], /** pushed 是推过来的片子编号，是这一部才重读。 */ (_kind, pushed) => {
       if (pushed === id) refresh();
     });
-    const t = window.setInterval(refresh, 10_000);
-    return () => {
-      off();
-      window.clearInterval(t);
-    };
+    return off;
   }, [project?.id, building, setProject]);
+
+  // 事件丢了的兜底：做画面期间每 10 秒重读一次，窗口不可见时暂停，重新可见时立刻补拉。
+  useLiveData(async () => {
+    const id = useFilmDesk.getState().project?.id;
+    if (!id) return;
+    try {
+      const next = (await api.video.filmGet(id)) as FilmProject;
+      if (useFilmDesk.getState().project?.id === id) setProject(next);
+      if (!next?.building && next?.note) toast.message(next.note);
+    } catch {
+      /* 读不到时留着上一次的 */
+    }
+  }, { every: 10_000, enabled: !!project?.id && building, immediate: false });
 
   if (!project || !project.id) return null;
   const id = project.id;

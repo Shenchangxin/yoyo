@@ -7,7 +7,8 @@ import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { useCopy } from "../../lib/i18n";
 import { useUI } from "../../lib/store";
-import { isYingcePane, type VideoProject } from "../../lib/protocol";
+import type { VideoProject } from "../../lib/protocol";
+import { videoStageOf } from "../../lib/video-stage";
 import { CanvasStudio } from "./CanvasStudio";
 import { DramaStudio } from "./DramaStudio";
 import { StudioWorkbench } from "./StudioWorkbench";
@@ -32,7 +33,8 @@ export function VideoWorkshop(props: {
   const setVideoBoard = useUI(/** s 取出 setVideoBoard。 */ (s) => s.setVideoBoard);
   const studioId = useStudioSelection(/** s 取出 studioId。 */ (s) => s.studioId);
   const showBoard = videoBoard;
-  const showYingce = isYingcePane(pane) || showBoard;
+  // 画哪个舞台只由这一处折算，下面的分支只认 stage，不再自己拼 pane 和看板开关。
+  const stage = videoStageOf(pane, videoBoard);
 
   return (
     <div
@@ -40,7 +42,7 @@ export function VideoWorkshop(props: {
       data-testid="video-workshop"
       data-pane={showBoard ? "drama-board" : pane}
     >
-      {pane === "studio" ? (
+      {stage === "studio" ? (
         <StudioWorkbench
           sessionId={props.sessionId}
           projects={props.projects}
@@ -49,7 +51,7 @@ export function VideoWorkshop(props: {
           onRefreshHistory={props.onRefreshHistory}
           onClose={props.onClose}
         />
-      ) : pane === "tasks" && !showBoard ? (
+      ) : stage === "tasks" ? (
         <div className="flex h-full min-h-0 flex-col" data-testid="canvas-studio-shell" data-pane="tasks">
           <VideoHistory
             projects={props.projects || []}
@@ -62,7 +64,7 @@ export function VideoWorkshop(props: {
             onRefresh={props.onRefreshHistory}
           />
         </div>
-      ) : showYingce ? (
+      ) : stage === "canvas" || stage === "drama-board" ? (
         <div
           className={showBoard ? "drama-desk" : "flex h-full min-h-0 flex-col"}
           data-testid={showBoard ? "drama-desk" : undefined}

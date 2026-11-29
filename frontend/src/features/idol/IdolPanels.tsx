@@ -1,9 +1,10 @@
 /** 拥有偶像侧栏：编辑、记忆、礼物、设定、统计、圈子和旧会话。不拥有主会话列表。保存、删除、抽卡、送礼和圈子会改服务端状态。 */
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
+import { ModuleInspector } from "../shell/module-chrome";
 import * as api from "../../lib/client";
 import { useCopy } from "../../lib/i18n";
 import { asArray, num, str } from "../../lib/normalize";
@@ -57,14 +58,8 @@ export function IdolPanel(props: {
   const c = useCopy().idol;
   const title = c[titles[props.kind]] as string;
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(420px,100%)] flex-col border-l border-border bg-background shadow-[var(--shadow-popover)]">
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <h2 className="min-w-0 flex-1 truncate text-ui-body-l font-medium">{title}</h2>
-        <button type="button" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-lift" aria-label={c.close} onClick={props.onClose}>
-          <X className="size-4" />
-        </button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
+    <ModuleInspector title={title} closeLabel={c.close} onClose={props.onClose} width={420} overlay>
+      <>
         {props.kind === "edit" ? <Editor {...props} /> : null}
         {props.kind === "memories" ? <Memories idol={props.idol} names={props.names} onChanged={props.onChanged} /> : null}
         {props.kind === "gifts" ? <Gifts idol={props.idol} onChanged={props.onChanged} onSave={props.onSave} /> : null}
@@ -72,8 +67,8 @@ export function IdolPanel(props: {
         {props.kind === "stats" ? <Stats names={props.names} idol={props.idol} /> : null}
         {props.kind === "circles" ? <Circles {...props} /> : null}
         {props.kind === "history" ? <HistoryList {...props} /> : null}
-      </div>
-    </aside>
+      </>
+    </ModuleInspector>
   );
 }
 
@@ -136,29 +131,10 @@ function Editor(props: {
         </span>
       </label>
       {voices.length > 0 ? (
-        <label className="block text-ui-footnote text-muted">
-          {c.voice}
-          <select className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={i.voice_id} onChange={(e) => set({ voice_id: e.target.value })}>
-            <option value="">{c.voiceDefault}</option>
-            {voices.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-            {i.voice_id && !voices.some((v) => v.id === i.voice_id) ? <option value={i.voice_id}>{i.voice_id}</option> : null}
-          </select>
-        </label>
+        <Pick label={c.voice} value={i.voice_id} emptyLabel={c.voiceDefault} options={voices.map((v) => ({ id: v.id, label: v.label }))} onChange={(voice_id) => set({ voice_id })} />
       ) : <Field label={c.voice} value={i.voice_id} onChange={(voice_id) => set({ voice_id })} />}
-      <label className="block text-ui-footnote text-muted">
-        {c.circle}
-        <select className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={i.circle_id} onChange={(e) => set({ circle_id: e.target.value })}>
-          <option value="">{c.noCircle}</option>
-          {props.circles.map((cir) => <option key={cir.id} value={cir.id}>{cir.name}</option>)}
-        </select>
-      </label>
-      <label className="block text-ui-footnote text-muted">
-        {c.workProfile}
-        <select className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={i.work_profile_id} onChange={(e) => set({ work_profile_id: e.target.value })}>
-          <option value="">{c.profileDefault}</option>
-          {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
+      <Pick label={c.circle} value={i.circle_id} emptyLabel={c.noCircle} options={props.circles.map((cir) => ({ id: cir.id, label: cir.name }))} onChange={(circle_id) => set({ circle_id })} />
+      <Pick label={c.workProfile} value={i.work_profile_id} emptyLabel={c.profileDefault} options={profiles.map((p) => ({ id: p.id, label: p.name }))} onChange={(work_profile_id) => set({ work_profile_id })} />
       <label className="flex items-center gap-2 text-ui-footnote text-muted">
         <input type="checkbox" checked={i.work_enabled} onChange={(e) => set({ work_enabled: e.target.checked })} />
         {c.work}
@@ -308,11 +284,11 @@ function LorePanel(props: { idol: Idol | null; lore: Lore[]; onChanged: () => vo
         <article key={d.id} className="rounded-xl border border-border p-3">
           <div className="text-ui-body font-medium">{d.title}</div>
           <p className="mt-1 whitespace-pre-wrap text-ui-footnote text-muted">{d.body}</p>
-          <button type="button" className="mt-2 text-ui-footnote text-muted" onClick={() => void api.idolCall("delete_lore", { id: d.id }).then(props.onChanged)}>{c.delete}</button>
+          <Button size="sm" variant="ghost" className="mt-2 text-danger hover:text-danger" onClick={() => void api.idolCall("delete_lore", { id: d.id }).then(props.onChanged)}>{c.delete}</Button>
         </article>
       ))}
       <Input value={title} placeholder={c.loreTitle} onChange={(e) => setTitle(e.target.value)} />
-      <textarea className="min-h-24 w-full rounded-md border border-border bg-background p-2 text-ui-body" value={body} placeholder={c.loreBody} onChange={(e) => setBody(e.target.value)} />
+      <textarea className="min-h-24 w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 text-ui-body leading-[1.5] text-foreground outline-none transition-[border-color,box-shadow] duration-[var(--duration-fast)] placeholder:text-muted focus-visible:border-accent/45 focus-visible:ring-2 focus-visible:ring-accent/20" value={body} placeholder={c.loreBody} onChange={(e) => setBody(e.target.value)} />
       <Button size="sm" disabled={!title.trim() && !body.trim()} onClick={() => void api.idolCall("save_lore", { idol_id: props.idol!.id, title, body }).then(() => { setTitle(""); setBody(""); props.onChanged(); })}>{c.addLore}</Button>
     </div>
   );
@@ -443,7 +419,7 @@ function HistoryList(props: {
             <div className="text-ui-body font-medium">{p.title || whenLabel(p.created_at)}</div>
             <div className="text-ui-caption text-muted">{whenLabel(p.created_at)} · {p.records.length}</div>
           </button>
-          <button type="button" className="mt-2 text-ui-footnote text-muted" onClick={() => props.onDeleteChat(p.id)}>{c.deleteChat}</button>
+          <Button size="sm" variant="ghost" className="mt-2 text-danger hover:text-danger" onClick={() => props.onDeleteChat(p.id)}>{c.deleteChat}</Button>
           {props.viewing === p.id ? <div className="mt-1 text-ui-caption text-muted">{c.readOnly}</div> : null}
         </li>
       ))}
@@ -466,22 +442,57 @@ function Area(props: { label: string; value: string; onChange: (v: string) => vo
   return (
     <label className="block text-ui-footnote text-muted">
       {props.label}
-      <textarea className="mt-1 min-h-20 w-full rounded-md border border-border bg-background p-2 text-ui-body" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+      <textarea className="mt-1 min-h-20 w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 text-ui-body leading-[1.5] text-foreground outline-none transition-[border-color,box-shadow] duration-[var(--duration-fast)] placeholder:text-muted focus-visible:border-accent/45 focus-visible:ring-2 focus-visible:ring-accent/20" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
     </label>
   );
 }
 
 /** 画语言选择，并保留不在固定列表里的当前值。props 读取 value、label，调用 onChange。 */
 function Lang(props: { label: string; value: string; onChange: (v: string) => void }) {
-  const options = ["zh", "en", "ja"];
+  const labelId = useId();
+  const names: Record<string, string> = { zh: "中文", en: "English", ja: "日本語" };
+  const options = Object.keys(names);
   const extra = props.value && !options.includes(props.value) ? [props.value] : [];
   return (
-    <label className="block text-ui-footnote text-muted">
-      {props.label}
-      <select className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-        {[...options, ...extra].map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
-    </label>
+    <div className="block text-ui-footnote text-muted">
+      <span id={labelId}>{props.label}</span>
+      <Select value={props.value || undefined} onValueChange={props.onChange}>
+        <SelectTrigger aria-labelledby={labelId} className="mt-1 w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {[...options, ...extra].map((o) => <SelectItem key={o} value={o}>{names[o] || o}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** Pick 是带标签的下拉。emptyLabel 有值时多一项「空值」，对外仍用空字符串，内部换成占位值，因为 Select 不接受空字符串。props 读取 label、value、options、emptyLabel，调用 onChange。 */
+function Pick(props: {
+  label: string;
+  value: string;
+  options: { id: string; label: string }[];
+  emptyLabel?: string;
+  onChange: (v: string) => void;
+}) {
+  const labelId = useId();
+  const NONE = "__none__";
+  const known = props.options.some((o) => o.id === props.value);
+  const extra = props.value && !known ? [{ id: props.value, label: props.value }] : [];
+  return (
+    <div className="block text-ui-footnote text-muted">
+      <span id={labelId}>{props.label}</span>
+      <Select value={props.value || (props.emptyLabel ? NONE : undefined)} onValueChange={(v) => props.onChange(v === NONE ? "" : v)}>
+        <SelectTrigger aria-labelledby={labelId} className="mt-1 w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {props.emptyLabel ? <SelectItem value={NONE}>{props.emptyLabel}</SelectItem> : null}
+          {[...props.options, ...extra].map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 

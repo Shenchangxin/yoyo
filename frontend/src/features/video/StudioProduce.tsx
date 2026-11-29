@@ -9,6 +9,7 @@ import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
 import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import {
   gateIndex,
   projectShots,
@@ -97,13 +98,14 @@ export function StudioProduce(props: StudioProduceProps) {
     const off = subscribeStudioEvents(/** pushed 是推过来的短片编号，是这一条才重读。 */ (pushed) => {
       if (pushed === id) refresh();
     });
-    if (!live) return off;
-    const t = window.setInterval(refresh, 10_000);
-    return () => {
-      off();
-      window.clearInterval(t);
-    };
-  }, [cur.id, live]);
+    return off;
+  }, [cur.id]);
+
+  // 还有事在跑时每 10 秒兜底重读，防止事件丢了界面停住；窗口不可见时暂停，回来时立刻补拉。
+  useLiveData(
+    () => api.video.getStudio(cur.id).then((row) => onChangeRef.current(row as StudioProject)).catch(() => {}),
+    { every: 10_000, enabled: live && !!cur.id, immediate: false, key: cur.id },
+  );
 
   const prevAuto = useRef(cur.auto_phase || "");
   const prevTask = useRef(cur.task?.kind || "");
@@ -829,19 +831,17 @@ function DeliveryStep(props: {
   useEffect(() => {
     // 封面是排队生成的，点完只拿到任务。出图时服务端会推事件让上面重读；这里每 10 秒兜底重读一次，最多等 2 分钟。
     if (coverWait === null || !cur.id) return;
-    const id = cur.id;
-    const t = window.setInterval(() => {
-      void api.video.getStudio(id).then(/** row 当成短片交给 onChangeRef。 */ (row) => onChangeRef.current(row as StudioProject)).catch(() => {});
-    }, 10_000);
     const stop = window.setTimeout(() => {
       setCoverWait(null);
       toast.message(p.coverSlow);
     }, 120_000);
-    return () => {
-      window.clearInterval(t);
-      window.clearTimeout(stop);
-    };
+    return () => window.clearTimeout(stop);
   }, [coverWait, cur.id]);
+  // 兜底重读：等封面期间每 10 秒一次，窗口不可见时暂停，回来时立刻补拉。
+  useLiveData(
+    () => api.video.getStudio(cur.id).then((row) => onChangeRef.current(row as StudioProject)).catch(() => {}),
+    { every: 10_000, enabled: coverWait !== null && !!cur.id, immediate: false, key: cur.id },
+  );
   return (
     <div className="flex flex-col gap-3" data-testid="studio-delivery">
       <Preflight id={cur.id} gate="delivery" />

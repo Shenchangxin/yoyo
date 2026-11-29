@@ -2,8 +2,9 @@
  * 拥有：设置的「手机」页：出示配对码、批准等待的手机、收回已配对的手机。
  * 不拥有：通用设置。配对、批准和收回会调用 api 改状态。
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { useCopy } from "../../lib/i18n";
 import { Button } from "../../components/ui/button";
 import { SettingEmpty, SettingRow, SettingSection } from "./SettingChrome";
@@ -29,11 +30,8 @@ export function HandheldSettings() {
     }
   }
 
-  useEffect(() => {
-    void load();
-    const id = window.setInterval(() => { void load(); }, 2000);
-    return () => window.clearInterval(id);
-  }, []);
+  // 窗口不可见时暂停，重新可见时立刻补拉。配对状态 2 秒一次兜底。
+  useLiveData(load, { every: 2000 });
 
   const pending = (status?.pending || []) as Pending[];
   const browsers = (status?.browsers || []) as Pending[];

@@ -7,6 +7,7 @@ import { Download, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
@@ -367,13 +368,12 @@ export function GenerationSettings({ host }: { host?: SettingsHost }) {
   const remotionPhase = String(remotionInstall.phase || "");
   const remotionWorking = remotionBusyPhase(remotionPhase);
 
-  useEffect(() => {
-    if (!ffmpegWorking && !remotionWorking) return;
-    const t = window.setInterval(() => {
-      void api.video.status().then(applyFFmpegStatus).catch(() => {});
-    }, 400);
-    return () => window.clearInterval(t);
-  }, [ffmpegWorking, remotionWorking]);
+  // 安装进行时才拉进度，窗口不可见时暂停。
+  useLiveData(() => api.video.status().then(applyFFmpegStatus).catch(() => {}), {
+    every: 400,
+    enabled: ffmpegWorking || remotionWorking,
+    immediate: false,
+  });
 
   /** 安装 FFmpeg。 */
   async function installFFmpeg() {

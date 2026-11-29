@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import { DESK_EVENT, deskMutes, refreshDesk, sendFeedback } from "../superagent/desk-feed";
+import { useLiveData } from "../../lib/live-data";
 import { refreshNeeds, useNeeds } from "../superagent/needs";
 import { SettingDisclosure, SettingEmpty, SettingRow, SettingSection, SettingSegmented } from "./SettingChrome";
 import type { SettingsHost } from "./host";
@@ -100,13 +101,14 @@ function fillCopy(text: string, vars: Record<string, string | number>): string {
 function LeadRow() {
   const p = useCopy().settings.proactive;
   const [lead, setLead] = useState<DeskLead | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const pull = () => { void deskState().then((state) => { if (alive) setLead(state.lead); }).catch(() => {}); };
-    pull();
-    const timer = window.setInterval(pull, 10000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, []);
+  // 窗口不可见时暂停；开口门有变化时立刻再读一次，10 秒只是兜底。
+  useLiveData(async () => {
+    try {
+      setLead((await deskState()).lead);
+    } catch {
+      /* 读不到时留着上一次的 */
+    }
+  }, { every: 10_000, windowEvents: [DESK_EVENT] });
   if (!lead || !lead.role) return null;
   // 收尾中（领头的已经决定让出、等手上的回合跑完）优先显示，免得人以为桌面没接上。
   const text = lead.draining
@@ -159,13 +161,11 @@ function HomeSection() {
   const p = copy.settings.proactive;
   const [state, setState] = useState<IMHomeState | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const pull = () => { void imHome().then((next) => { if (alive) setState(next); }).catch(() => {}); };
-    pull();
-    const timer = window.setInterval(pull, state?.code && !state.bound ? 3000 : 30000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [state?.code, state?.bound]);
+  // 配对码有效、还没绑上时每 3 秒看一次，否则 30 秒；窗口不可见时暂停。
+  useLiveData(
+    () => imHome().then(setState).catch(() => {}),
+    { every: state?.code && !state.bound ? 3000 : 30000 },
+  );
   async function run(fn: () => Promise<unknown>, ok?: string) {
     if (busy) return;
     setBusy(true);
