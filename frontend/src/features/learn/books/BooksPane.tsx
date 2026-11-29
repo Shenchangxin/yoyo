@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BookOpen, ChevronDown, ChevronUp } from "lucide-react";
 import { useCopy } from "../../../lib/i18n";
 import * as api from "../../../lib/client";
+import { useLiveData } from "../../../lib/live-data";
 import * as books from "../../../lib/learn-books";
 import type { BookChapterView, BookProposal, BookSummary, BookView, ChapterInput } from "../../../lib/learn-books";
 import { subscribeLearn } from "../../../lib/learn-events";
@@ -166,15 +167,11 @@ export function BooksPane(props: {
     }
   }), [loadList, loadBook, loadChapter, openId, chapterId]);
 
-  useEffect(() => {
-    if (!live) return;
-    /** 写作进行时每隔一秒半看一眼。桌面壳里有事件推送，这里给收不到事件的环境兜底。 */
-    const timer = window.setInterval(() => {
-      void loadBook();
-      if (chapterId) void loadChapter(chapterId);
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [live, loadBook, loadChapter, chapterId]);
+  // 写作进行时每隔一秒半看一眼。桌面壳里有事件推送，这里给收不到事件的环境兜底；窗口不可见时暂停。
+  useLiveData(() => {
+    void loadBook();
+    if (chapterId) void loadChapter(chapterId);
+  }, { every: 1500, enabled: live, immediate: false });
 
   /** 跑一个动作，出错时把原因留在页面上，做完重读这本书和列表。 */
   const run = async (fn: () => Promise<unknown>) => {

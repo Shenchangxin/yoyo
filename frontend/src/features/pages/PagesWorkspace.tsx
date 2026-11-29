@@ -347,15 +347,17 @@ function PageRow(props: {
         ) : (
           <span className="size-5 shrink-0" />
         )}
-        <button type="button" className="min-w-0 flex-1 text-left" onClick={() => props.onOpen(props.node.id)}>
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left"
+          title={[props.node.title || props.node.id, props.node.preview, when].filter(Boolean).join("\n")}
+          onClick={() => props.onOpen(props.node.id)}
+        >
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-ui-body font-medium tracking-[-0.016em]">{props.node.title || props.node.id}</span>
-            {bound ? <span className="size-1.5 shrink-0 rounded-full bg-accent" /> : null}
+            <span className="min-w-0 flex-1 truncate text-ui-body font-medium tracking-[-0.016em]">{props.node.title || props.node.id}</span>
+            {bound ? <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden /> : null}
+            {when ? <span className="shrink-0 text-ui-badge tabular-nums text-muted/70 opacity-0 transition-opacity group-hover:opacity-100">{when}</span> : null}
           </span>
-          {props.node.preview ? (
-            <span className="mt-0.5 line-clamp-2 text-ui-caption leading-4 text-muted">{props.node.preview}</span>
-          ) : null}
-          {when ? <span className="mt-0.5 block text-ui-badge tabular-nums text-muted/80">{when}</span> : null}
         </button>
       </div>
       {open ? props.node.children.map((c) => (

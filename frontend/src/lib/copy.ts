@@ -1443,6 +1443,16 @@ export const en = {
     advancedHashes: "Compare any two versions",
   },
   settings: {
+    glance: {
+      model: "Model",
+      modelNone: "Not set",
+      spend: "Spent",
+      spendOf: "{used} of {cap}",
+      spendOpen: "{used}, no cap",
+      isolated: "Isolated",
+      open: "Not isolated",
+      paused: "Paused",
+    },
     back: "Back",
     title: "Settings",
     hint: "Vault, policy, and updater. The agent cannot change these surfaces.",
@@ -2264,7 +2274,7 @@ export const en = {
   palette: {
     title: "Command palette",
     desc: "Jump to a thread, lab, setting, or action",
-    placeholder: "Jump to a thread or action…",
+    placeholder: "Jump to a thread or action, type / for settings…",
     empty: "No matches",
     actions: "Actions",
     rsi: "Harness",

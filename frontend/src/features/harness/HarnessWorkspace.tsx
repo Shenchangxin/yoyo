@@ -2,11 +2,9 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import { motion } from "motion/react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { IconSwap } from "../../components/ui/icon-swap";
-import { DURATION_SHELL, motionTransition, useMotionReduced } from "../../lib/motion";
 import { useCopy } from "../../lib/i18n";
 import { writeClipboard } from "../../lib/clipboard";
 import {
@@ -28,14 +26,8 @@ import { HARNESS_TABS } from "../../lib/surface";
 import { useUI } from "../../lib/store";
 import { cn } from "../../lib/utils";
 import { LabEyebrow, LabFrame, StoryRow } from "../labs/LabFrame";
+import { ModuleHeader, ModuleTabs } from "../shell/module-chrome";
 import { MaterialChangeList } from "./Changes";
-
-// 提出、证明、采用带 01、02、03。总览没有序号。
-const STEP_INDEX: Partial<Record<HarnessTab, string>> = {
-  propose: "01",
-  prove: "02",
-  promote: "03",
-};
 
 /** HarnessWorkspace 画页签。总览用 HarnessOverview，其余三页直接放 children 里对应的一块。props 读取 harness、fallbackActive、report、tab、onTab、onReveal 等，调用 onTab。 */
 export function HarnessWorkspace(props: {
@@ -49,8 +41,6 @@ export function HarnessWorkspace(props: {
   children: Record<Exclude<HarnessTab, "overview">, ReactNode>;
 }) {
   const copy = useCopy();
-  const reduced = useMotionReduced();
-  const underline = motionTransition(reduced, DURATION_SHELL);
   const refs = parseHarnessRefs(props.harness, props.fallbackActive);
   const next = harnessNext(refs, props.report);
   const labels: Record<HarnessTab, { label: string; hint: string }> = {
@@ -62,46 +52,21 @@ export function HarnessWorkspace(props: {
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="harness-workspace">
-      {props.navInRail ? null : <div
-        className="process-tabs flex h-11 shrink-0 items-stretch gap-0.5 px-2"
-        role="tablist"
-        aria-label={copy.rsi.title}
-      >
-        {HARNESS_TABS.map((id) => {
-          const on = props.tab === id;
-          const n = STEP_INDEX[id];
-          return (
-            <button
-              type="button"
-              key={id}
-              role="tab"
-              title={labels[id].hint}
-              aria-label={labels[id].label}
-              aria-selected={on}
-              className={cn(
-                "relative flex h-full items-center gap-1.5 rounded-md px-2.5 text-ui-body font-medium transition-colors",
-                on ? "text-foreground" : "text-muted hover:text-foreground",
-              )}
-              onClick={() => props.onTab(id)}
-            >
-              {n ? (
-                <span className="font-mono text-ui-badge tabular-nums text-muted/70" aria-hidden>
-                  {n}
-                </span>
-              ) : null}
-              {labels[id].label}
-              {on ? (
-                <motion.span
-                  layoutId="harness-tab-underline"
-                  className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent"
-                  transition={underline}
-                  aria-hidden
-                />
-              ) : null}
-            </button>
-          );
-        })}
-      </div>}
+      {props.navInRail ? null : (
+        <ModuleHeader
+          title={copy.rsi.title}
+          subtitle={labels[props.tab].hint}
+          width="wide"
+          tabs={(
+            <ModuleTabs
+              label={copy.rsi.title}
+              value={props.tab}
+              items={HARNESS_TABS.map((id) => ({ id, label: labels[id].label }))}
+              onChange={(id) => props.onTab(id as HarnessTab)}
+            />
+          )}
+        />
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         {props.tab === "overview" ? (
           <HarnessOverview refs={refs} harness={props.harness} report={props.report} next={next} onTab={props.onTab} onReveal={props.onReveal} />

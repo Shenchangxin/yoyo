@@ -24,6 +24,7 @@ import { useBuddy } from "../buddy/buddy-store";
 import { attentionCount } from "../buddy/buddy-model";
 import { BuddyPane } from "../buddy/BuddyPane";
 import { useUI } from "../../lib/store";
+import { useLiveData } from "../../lib/live-data";
 import { onFocusBrief, onOpenDesk, refreshQueue, useNeeds, type BriefTarget, type DeskTarget } from "./needs";
 import { needItems, type NeedItem } from "./needs-model";
 import { actionLabel, briefLayout, briefProgress, cardHandled, checkedCount, itemKey, shortKicker } from "./brief-board";
@@ -103,16 +104,9 @@ export function WorkPane(props: {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-    void refreshQueue();
-    const timer = window.setInterval(() => { void load(); }, 2000);
-    const queueTimer = window.setInterval(() => { void refreshQueue(); }, 10_000);
-    return () => {
-      window.clearInterval(timer);
-      window.clearInterval(queueTimer);
-    };
-  }, [load]);
+  // 窗口不可见时两路都暂停，重新可见时立刻补拉。
+  useLiveData(load, { every: 2000 });
+  useLiveData(refreshQueue, { every: 10_000 });
 
   useEffect(() => onFocusBrief((target) => {
     setTab("now");
@@ -150,16 +144,11 @@ export function WorkPane(props: {
     setMemory(await memoryList().catch(() => []) as MemoryRow[]);
   }, []);
 
-  useEffect(() => {
-    if (tab !== "memory") return;
-    let stop = false;
-    const run = () => {
-      memoryList().then((rows) => { if (!stop) setMemory(rows as MemoryRow[]); }).catch(() => {});
-    };
-    run();
-    const timer = window.setInterval(run, 10_000);
-    return () => { stop = true; window.clearInterval(timer); };
-  }, [tab]);
+  // 只在记忆页打开时刷新；窗口不可见时暂停，重新可见时立刻补拉。
+  useLiveData(
+    () => memoryList().then((rows) => setMemory(rows as MemoryRow[])).catch(() => {}),
+    { every: 10_000, enabled: tab === "memory" },
+  );
 
   useEffect(() => {
     if (props.reviewPulse > 0) props.onReview(true);

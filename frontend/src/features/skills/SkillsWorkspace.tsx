@@ -3,7 +3,7 @@
  * 不拥有：已装列表的初次装载，那由调用方传入。安装、卸载、启用和更新会调用 api。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Info, PackageCheck, RefreshCw, Search, Store, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
@@ -87,11 +87,20 @@ export function SkillsWorkspace(props: {
 
   const hubSearches = Boolean((catalog.hubs || []).find((h) => h.id === hub)?.search) || REMOTE_SEARCH_HUBS.has(hub);
   const fetchQ = hubSearches ? q.trim() : "";
+  // 远程市场目录只在市场页可见时才请求。停在已装页时打开面板不发请求，切到市场页再拉。
+  // 记住上一次请求过的「源站加查询词」：同一组合切回市场页时复用已有数据，不重复请求；强制刷新按钮不受影响。
+  const marketKey = useRef<string | null>(null);
   useEffect(() => {
+    if (pane !== "market") return;
+    const key = `${hub}|${fetchQ}`;
+    if (marketKey.current === key) return;
     const delay = hubSearches && fetchQ ? 400 : 0;
-    const t = window.setTimeout(() => loadMarket(false, hub, fetchQ), delay);
+    const t = window.setTimeout(() => {
+      marketKey.current = key;
+      loadMarket(false, hub, fetchQ);
+    }, delay);
     return () => window.clearTimeout(t);
-  }, [hub, fetchQ]);
+  }, [hub, fetchQ, pane]);
   useEffect(() => { loadPacks(); }, [props.workspace]);
 
   const installedNames = useMemo(() => {

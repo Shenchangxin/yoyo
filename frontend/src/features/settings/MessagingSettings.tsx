@@ -3,13 +3,14 @@
  * 不拥有：平台协议。目录、状态和密钥都来自本机的消息运行时。
  * 机器人一行一个，开关就地生效；点一行在弹框里改，加机器人先选平台再填。规则改了就存，没有保存按钮。
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { writeClipboard } from "../../lib/clipboard";
 import { getLocale, useCopy } from "../../lib/i18n";
 import { cn } from "../../lib/utils";
@@ -187,30 +188,21 @@ export function MessagingSettings() {
   const [testChat, setTestChat] = useState("");
   const [testText, setTestText] = useState("");
 
-  useEffect(() => {
-    let stop = false;
-    const load = async () => {
-      try {
-        const next = (await api.imSnapshot()) as Snap;
-        if (stop) return;
-        setSnap(next);
-        setError("");
-        if (!savedPolicy.current) {
-          const form = policyFrom(next.settings);
-          savedPolicy.current = JSON.stringify(policyBody(form));
-          setPolicy(form);
-        }
-      } catch (e) {
-        if (!stop) setError(errText(e));
+  // 窗口不可见时暂停，重新可见时立刻补拉。账号状态 3 秒一次兜底。
+  useLiveData(async () => {
+    try {
+      const next = (await api.imSnapshot()) as Snap;
+      setSnap(next);
+      setError("");
+      if (!savedPolicy.current) {
+        const form = policyFrom(next.settings);
+        savedPolicy.current = JSON.stringify(policyBody(form));
+        setPolicy(form);
       }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 3000);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+    } catch (e) {
+      setError(errText(e));
+    }
+  }, { every: 3000 });
 
   const catalog = snap?.catalog || [];
   const accounts = snap?.accounts || [];

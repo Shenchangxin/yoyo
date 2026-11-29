@@ -12,6 +12,7 @@ import { Transcript } from "../Transcript";
 import { Button } from "../../components/ui/button";
 import { Tooltip } from "../../components/ui/tooltip";
 import { openFilePreview, openURL, orchestratorAct, orchestratorTranscript, revealPath } from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { fileBase, isAbsPath, joinedPath } from "../../lib/file-paths";
 import { useCopy } from "../../lib/i18n";
 import { errMessage } from "../../lib/normalize";
@@ -60,29 +61,24 @@ export function TaskRead(props: {
     if (running && !wasRunning.current) setMoved(Date.now());
     wasRunning.current = running;
   }, [running]);
-  useEffect(() => {
+  // 任务在跑时每 0.5 秒读一次记录，否则 4 秒；窗口不可见时暂停，回来时立刻补拉。
+  useLiveData(async () => {
     if (!ticket?.id) return;
-    let stop = false;
-    const pull = () => {
-      orchestratorTranscript(ticket.id).then((rows) => {
-        if (stop || !Array.isArray(rows)) return;
-        const last = rows[rows.length - 1];
-        let size = 0;
-        for (const row of rows) size += row.text?.length ?? 0;
-        const sig = `${rows.length}:${last?.id ?? ""}:${size}`;
-        if (seen.current === sig) return;
-        if (seen.current) setMoved(Date.now());
-        seen.current = sig;
-        setLines(rows);
-      }).catch(() => {});
-    };
-    pull();
-    const timer = window.setInterval(pull, running ? 500 : 4000);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, [ticket?.id, running]);
+    try {
+      const rows = await orchestratorTranscript(ticket.id);
+      if (!Array.isArray(rows)) return;
+      const last = rows[rows.length - 1];
+      let size = 0;
+      for (const row of rows) size += row.text?.length ?? 0;
+      const sig = `${rows.length}:${last?.id ?? ""}:${size}`;
+      if (seen.current === sig) return;
+      if (seen.current) setMoved(Date.now());
+      seen.current = sig;
+      setLines(rows);
+    } catch {
+      /* 读不到时留着上一次的 */
+    }
+  }, { every: running ? 500 : 4000, enabled: !!ticket?.id, key: ticket?.id || "" });
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());

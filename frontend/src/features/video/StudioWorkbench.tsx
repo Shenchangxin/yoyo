@@ -14,6 +14,7 @@ import { writeClipboard } from "../../lib/clipboard";
 import { cn } from "../../lib/utils";
 import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CreateShortField, StudioIdChip } from "./studio-chrome";
 import { TopicCard } from "./studio-topic-card";
@@ -255,13 +256,23 @@ export function StudioWorkbench(props: {
       }, 300);
     };
     const off = subscribeStudioEvents(reload);
-    const t = filmLive ? window.setInterval(reload, 10_000) : undefined;
     return () => {
       off();
       window.clearTimeout(timer);
-      if (t) window.clearInterval(t);
     };
-  }, [filmLive, loadProjects, loadProject, loadTopics]);
+  }, [loadProjects, loadProject, loadTopics]);
+
+  // 还有短片在跑时每 10 秒兜底重读一次；窗口不可见时暂停，重新可见时立刻补拉。
+  useLiveData(async () => {
+    await Promise.all([
+      loadProjects().catch(() => {}),
+      loadTopics().catch(() => {}),
+      (() => {
+        const id = useStudioSelection.getState().studioId;
+        return id ? loadProject(id).catch(() => {}) : undefined;
+      })(),
+    ]);
+  }, { every: 10_000, enabled: filmLive, immediate: false });
 
   const captionEdited = useRef(false);
   useEffect(() => {

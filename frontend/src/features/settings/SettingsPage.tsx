@@ -33,7 +33,9 @@ import { IdolSettings } from "./IdolSettings";
 import { AutomationsSettings } from "./PersonalPanel";
 import { ProactiveSettings } from "./ProactivePanel";
 import { GenerationCatalog } from "./GenerationCatalog";
-import { isSettingsTab, resolveSettingsTarget } from "./registry";
+import { groupOfTab, isSettingsTab, resolveSettingsTarget, tabsInGroup } from "./registry";
+import { ModuleTabs } from "../shell/module-chrome";
+import { SettingsGlance } from "./SettingsGlance";
 
 /** panelFor 是一页里排哪些面板。一页只管一件事；搬了家的区块在 registry 里记着新的页签。tab 决定取哪一页。host 交给各面板。 */
 function panelFor(tab: SettingsTab, host: SettingsHost): ReactNode {
@@ -115,6 +117,8 @@ export function SettingsPage({ host, navInRail }: { host: SettingsHost; navInRai
   const target = resolveSettingsTarget(tab, section);
   const moved = !isSettingsTab(tab) || (!!target.section && target.tab !== tab);
   const shown: SettingsTab = moved ? target.tab : tab;
+  // 同一分组里进侧栏的页签。侧栏只列分组，组内页签在页头下面切换。
+  const siblings = tabsInGroup(groupOfTab(shown));
   useEffect(() => {
     if (moved) openSettings(target.tab, target.section);
   }, [moved, target.tab, target.section, openSettings]);
@@ -186,6 +190,16 @@ export function SettingsPage({ host, navInRail }: { host: SettingsHost; navInRai
             <header className="mb-7 px-1">
               <h1 className="text-ui-display font-semibold tracking-[-0.015em] text-foreground">{copy.settings.tabs[shown]}</h1>
               <p className="mt-1 text-ui-body leading-[1.55] text-muted">{copy.settings.tabHints[shown]}</p>
+              {shown === "provider" || shown === "generation" || shown === "policy" ? <SettingsGlance host={host} /> : null}
+              {siblings.length > 1 && siblings.some((t) => t.key === shown) ? (
+                <ModuleTabs
+                  className="mt-4"
+                  label={copy.settings.groups[groupOfTab(shown)]}
+                  items={siblings.map((t) => ({ id: t.key, label: copy.settings.tabs[t.key] }))}
+                  value={shown}
+                  onChange={(id) => onTab(id as SettingsTab)}
+                />
+              ) : null}
             </header>
             {panelFor(shown, host)}
             <p className="sr-only">{copy.settings.hint}</p>

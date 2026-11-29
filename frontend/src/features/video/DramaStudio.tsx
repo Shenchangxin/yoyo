@@ -14,6 +14,7 @@ import { cn } from "../../lib/utils";
 import { useCopy } from "../../lib/i18n";
 import { useUI } from "../../lib/store";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { subscribeItems } from "../../lib/stream";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { defaultDramaStyle, useDramaSelection } from "./workshop-store";
@@ -110,16 +111,14 @@ export function DramaStudio(props: { sessionId?: string; onNeedSession: () => vo
   }, [loadList]);
 
   const ffmpegWorking = ffmpegInstall.phase === "resolving" || ffmpegInstall.phase === "downloading" || ffmpegInstall.phase === "extracting" || ffmpegInstall.phase === "verifying";
-  useEffect(() => {
-    if (!ffmpegWorking) return;
-    const t = window.setInterval(() => {
-      void api.video.status().then(/** s 读 ffmpeg，安装信息是对象时记下。 */ (s) => {
-        setFfmpeg(!!s?.ffmpeg);
-        if (s?.ffmpeg_install && typeof s.ffmpeg_install === "object") setFfmpegInstall(s.ffmpeg_install);
-      }).catch(() => {});
-    }, 400);
-    return () => window.clearInterval(t);
-  }, [ffmpegWorking]);
+  // 安装进行时才拉进度，窗口不可见时暂停。
+  useLiveData(
+    () => api.video.status().then((s) => {
+      setFfmpeg(!!s?.ffmpeg);
+      if (s?.ffmpeg_install && typeof s.ffmpeg_install === "object") setFfmpegInstall(s.ffmpeg_install);
+    }).catch(() => {}),
+    { every: 400, enabled: ffmpegWorking, immediate: false },
+  );
 
   useEffect(() => {
     if (!dramaId) {
@@ -208,14 +207,14 @@ export function DramaStudio(props: { sessionId?: string; onNeedSession: () => vo
   }), [episodeId, dramaId, loadBundle, loadPlan, copy.video.failed, props.sessionId, setEpisodeId]);
 
   const liveJobs = [...(bundle?.jobs || []), ...dramaJobs].some(/** j 把 status 交给 jobMoving。 */ (j) => jobMoving(j.status));
-  useEffect(() => {
-    if (!dramaId || (!liveJobs && !busy)) return;
-    const t = window.setInterval(() => {
-      if (episodeId) void loadBundle(episodeId);
-      void api.video.dramaJobs(dramaId).then(/** list 是数组才写入任务，否则写入空数组。 */ (list) => setDramaJobs(Array.isArray(list) ? list : [])).catch(() => {});
-    }, 1600);
-    return () => window.clearInterval(t);
-  }, [dramaId, episodeId, liveJobs, busy, loadBundle]);
+  // 有任务在跑或正在忙时每 1.6 秒重读；窗口不可见时暂停，回来时立刻补拉。
+  useLiveData(async () => {
+    if (!dramaId) return;
+    if (episodeId) void loadBundle(episodeId);
+    await api.video.dramaJobs(dramaId)
+      .then((list) => setDramaJobs(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, { every: 1600, enabled: !!dramaId && (liveJobs || !!busy), immediate: false, key: `${dramaId}|${episodeId}` });
 
   useEffect(() => {
     if (!props.sessionId) return;

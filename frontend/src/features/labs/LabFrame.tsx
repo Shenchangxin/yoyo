@@ -2,13 +2,15 @@
 
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
+import { ModuleHeader, moduleWidthClass } from "../shell/module-chrome";
 
-// LabFrame 只把 children 放进一条可滚动的居中栏。类型上的 title 和 hint 当前不渲染。
-export function LabFrame({ children }: { title?: string; hint?: string; children: ReactNode }) {
+// LabFrame 把 children 放进一条可滚动的居中栏。给了 title 就用共享页头画标题和说明，宽度与其他模块同一档。
+export function LabFrame({ title, hint, children }: { title?: string; hint?: string; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {title ? <ModuleHeader title={title} subtitle={hint} width="wide" /> : null}
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-6xl px-6 py-6">{children}</div>
+        <div className={cn(moduleWidthClass("wide"), "py-6")}>{children}</div>
       </div>
     </div>
   );
@@ -50,15 +52,15 @@ export function LabChip({ ok, children }: { ok: boolean; children: string }) {
 // LabTable 把表格收进圆角容器，表本身仍由 children 提供。
 export function LabTable({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-xl bg-sidebar/50">
+    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
       <table className="w-full text-left text-ui-body">{children}</table>
     </div>
   );
 }
 
-/** LabCard 是一块带卡片阴影的圆角底。children 作为子节点渲染。className 传给 cn。 */
+/** LabCard 是一块带卡片阴影的圆角底，和设置、技能的卡片同一套表面。children 作为子节点渲染。className 传给 cn。 */
 export function LabCard({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-xl bg-sidebar/50 p-4 shadow-[var(--shadow-card)]", className)}>{children}</div>;
+  return <div className={cn("rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)]", className)}>{children}</div>;
 }
 
 /** StoryRow 画出一步的标签、说明和值。last 为真时不画底边。ok 为假时值用危险色。step 缺了就不留序号。props 读取 last、step、label、detail、ok、value。 */

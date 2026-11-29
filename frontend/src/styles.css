@@ -1450,6 +1450,14 @@ html.dark .code-hl span {
   from { background-position: 120% 0; }
   to { background-position: -120% 0; }
 }
+/* 模块骨架延迟淡入：很快就加载完的页面不会先闪一下骨架。 */
+@keyframes yoyo-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .module-skeleton-in { animation: none !important; }
+}
 
 .progress-hairline {
   display: block;

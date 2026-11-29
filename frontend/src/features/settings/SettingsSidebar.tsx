@@ -29,7 +29,7 @@ import { DURATION, motionTransition, useMotionReduced } from "../../lib/motion";
 import type { SettingsTab } from "../../lib/protocol";
 import { useUI } from "../../lib/store";
 import { cn } from "../../lib/utils";
-import { isDeveloperTab, navTabs, readDeveloper, SETTINGS_GROUPS, SETTINGS_SECTIONS, tabsInGroup, writeDeveloper } from "./registry";
+import { GROUP_ICONS, groupOfTab, groupsInNav, isDeveloperTab, readDeveloper, SETTINGS_SECTIONS, tabsInGroup, writeDeveloper } from "./registry";
 
 const ICONS = {
   bell: Bell,
@@ -110,22 +110,25 @@ export function SettingsSidebar(props: {
   if (props.compact && props.variant !== "rail") {
     return (
       <nav className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 [scrollbar-width:none]" aria-label={copy.settings.title}>
-        {navTabs(showDeveloper).map((t) => {
-          const Icon = iconFor(t.icon);
-          const on = props.tab === t.key;
+        {groupsInNav(showDeveloper).map((group) => {
+          const Icon = iconFor(GROUP_ICONS[group]);
+          const on = groupOfTab(props.tab) === group;
           return (
             <button
-              key={t.key}
+              key={group}
               type="button"
               aria-current={on ? "page" : undefined}
-              onClick={() => props.onTab(t.key)}
+              onClick={() => {
+                const first = tabsInGroup(group)[0];
+                if (first) props.onTab(first.key);
+              }}
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-ui-body font-medium transition-colors",
                 on ? "bg-accent/10 text-accent" : "text-muted hover:text-foreground",
               )}
             >
               <Icon className="size-3.5" aria-hidden />
-              {copy.settings.tabs[t.key]}
+              {copy.settings.groups[group]}
             </button>
           );
         })}
@@ -195,22 +198,19 @@ export function SettingsSidebar(props: {
           )
         ) : (
           <>
-            {SETTINGS_GROUPS.filter((group) => showDeveloper || group !== "developer").map((group) => (
-              <div key={group} className="pt-4 first:pt-1">
-                <div className="px-2.5 pb-1 text-ui-caption font-medium text-muted/80">
-                  {copy.settings.groups[group]}
-                </div>
-                {tabsInGroup(group).map((t) => (
-                  <TabButton
-                    key={t.key}
-                    tab={t.key}
-                    icon={t.icon}
-                    label={copy.settings.tabs[t.key]}
-                    active={props.tab === t.key}
-                    onClick={() => props.onTab(t.key)}
-                  />
-                ))}
-              </div>
+            {groupsInNav(showDeveloper).map((group) => (
+              <TabButton
+                key={group}
+                tab={props.tab}
+                icon={GROUP_ICONS[group]}
+                label={copy.settings.groups[group]}
+                active={groupOfTab(props.tab) === group}
+                onClick={() => {
+                  if (groupOfTab(props.tab) === group) return;
+                  const first = tabsInGroup(group)[0];
+                  if (first) props.onTab(first.key);
+                }}
+              />
             ))}
             {isDeveloperTab(props.tab) ? null : (
               <button

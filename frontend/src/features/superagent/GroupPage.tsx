@@ -12,6 +12,7 @@ import { Button } from "../../components/ui/button";
 import { StatusDot } from "../../components/ui/status-dot";
 import { Tooltip } from "../../components/ui/tooltip";
 import { openFilePreview, orchestratorAct, orchestratorTranscript, revealPath } from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { fileBase, joinedPath } from "../../lib/file-paths";
 import { useCopy } from "../../lib/i18n";
 import { errMessage } from "../../lib/normalize";
@@ -401,32 +402,21 @@ function memberFacts(
 function useMemberFiles(ids: string[]): Record<string, string[]> {
   const [files, setFiles] = useState<Record<string, string[]>>({});
   const key = ids.join(",");
-  useEffect(() => {
+  // 成员变了立刻重读，之后每 5 秒一次；窗口不可见时暂停。
+  useLiveData(async () => {
     const list = key ? key.split(",") : [];
-    if (list.length === 0) return;
-    let stop = false;
-    const pull = () => {
-      void Promise.all(
-        list.map((id) =>
-          orchestratorTranscript(id)
-            .then((rows) => [id, Array.isArray(rows) ? taskFiles(rows) : null] as const)
-            .catch(() => [id, null] as const),
-        ),
-      ).then((pairs) => {
-        if (stop) return;
-        setFiles((prev) => {
-          const next = { ...prev };
-          for (const [id, found] of pairs) if (found) next[id] = found;
-          return next;
-        });
-      });
-    };
-    pull();
-    const timer = window.setInterval(pull, 5000);
-    return () => {
-      stop = true;
-      window.clearInterval(timer);
-    };
-  }, [key]);
+    const pairs = await Promise.all(
+      list.map((id) =>
+        orchestratorTranscript(id)
+          .then((rows) => [id, Array.isArray(rows) ? taskFiles(rows) : null] as const)
+          .catch(() => [id, null] as const),
+      ),
+    );
+    setFiles((prev) => {
+      const next = { ...prev };
+      for (const [id, found] of pairs) if (found) next[id] = found;
+      return next;
+    });
+  }, { every: 5000, enabled: key !== "", key });
   return files;
 }

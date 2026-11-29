@@ -1444,6 +1444,16 @@ export const zhCN = {
     advancedHashes: "对比任意两个版本",
   },
   settings: {
+    glance: {
+      model: "模型",
+      modelNone: "未设置",
+      spend: "已花费",
+      spendOf: "{used} / {cap}",
+      spendOpen: "{used}，不设上限",
+      isolated: "已隔离",
+      open: "未隔离",
+      paused: "已暂停",
+    },
     back: "返回",
     title: "设置",
     hint: "Vault、策略、更新器。Agent 不能改这些面。",
@@ -2265,7 +2275,7 @@ export const zhCN = {
   palette: {
     title: "命令面板",
     desc: "跳到线程、实验室、设置或动作",
-    placeholder: "跳到线程或动作…",
+    placeholder: "跳到线程或动作，输入 / 搜设置…",
     empty: "无匹配",
     actions: "动作",
     rsi: "Harness",

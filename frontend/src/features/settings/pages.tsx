@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Download, FolderOpen, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 import * as api from "../../lib/client";
+import { useLiveData } from "../../lib/live-data";
 import { writeClipboard } from "../../lib/clipboard";
 import { applyLocale, getLocale, useCopy, type Locale } from "../../lib/i18n";
 import { useUI } from "../../lib/store";
@@ -432,13 +433,8 @@ function PwshRows() {
   }, []);
   const phase = String(st.phase || "");
   const working = pwshBusy(phase);
-  useEffect(() => {
-    if (!working) return;
-    const t = window.setInterval(() => {
-      void api.runtime.pwshStatus().then(apply).catch(() => {});
-    }, 400);
-    return () => window.clearInterval(t);
-  }, [working]);
+  // 安装进行时才拉进度，窗口不可见时暂停。
+  useLiveData(() => api.runtime.pwshStatus().then(apply).catch(() => {}), { every: 400, enabled: working, immediate: false });
   const needed = st.needed !== false;
   const ready = !!st.ready;
   return (
@@ -602,13 +598,11 @@ export function AboutSettings({ host }: { host: SettingsHost }) {
       stop = true;
     };
   }, []);
-  useEffect(() => {
-    if (phase !== "checking" && phase !== "downloading") return;
-    const id = window.setInterval(() => {
-      void api.updateStatus().then(setOta).catch(() => {});
-    }, 1500);
-    return () => window.clearInterval(id);
-  }, [phase]);
+  // 检查或下载中才拉状态，窗口不可见时暂停。
+  useLiveData(
+    () => api.updateStatus().then(setOta).catch(() => {}),
+    { every: 1500, enabled: phase === "checking" || phase === "downloading", immediate: false },
+  );
   const busy = phase === "checking" || phase === "downloading";
   // 版本那一行下面的一句状态：在查、在下、可以装了，或者上次什么时候查过。
   const status = phase === "checking"
