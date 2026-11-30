@@ -1,10 +1,1 @@
-<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
-  <rect width="1024" height="1024" rx="224" fill="#1c1c1a"/>
-  <g fill="none" stroke="#f4f4f0" stroke-linecap="round">
-    <circle cx="512" cy="307" r="172" stroke-width="78"/>
-    <line x1="512" y1="479" x2="512" y2="635" stroke-width="33"/>
-    <path d="M225 491 L512 675 L799 491" stroke-width="126"/>
-    <line x1="512" y1="675" x2="512" y2="880" stroke-width="126"/>
-  </g>
-  <circle cx="512" cy="307" r="49" fill="#f4f4f0"/>
-</svg>
+<?xml version='1.0' encoding='UTF-8'?><svg viewBox='0 0 1024 1024' xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='o' gradientUnits='userSpaceOnUse' x1='377.0' y1='298.8' x2='889.0' y2='810.8'><stop offset='0' stop-color='#F7B38C'/><stop offset='0.5' stop-color='#E9835A'/><stop offset='1' stop-color='#CB5A3C'/></linearGradient><clipPath id='m'><polygon points='-1516.4,-447.5 2195.9,1283.5 3061.4,-572.6 -650.8,-2303.6'/></clipPath></defs><rect x='3.5' y='3.5' width='1017' height='1017' rx='222' fill='#FBFAF7' stroke='#E6E0D6' stroke-width='7'/><circle cx='339.8' cy='418.0' r='179.2' fill='none' stroke='#2A2220' stroke-width='51.2'/><circle cx='633.0' cy='554.8' r='220.2' fill='none' stroke='#FBFAF7' stroke-width='94.2'/><circle cx='633.0' cy='554.8' r='220.2' fill='none' stroke='url(#o)' stroke-width='71.7'/><ellipse cx='573.8' cy='619.0' rx='25.6' ry='16.4' fill='#FFC3A6' opacity='0.6'/><ellipse cx='609.7' cy='552.4' rx='27.6' ry='41.0' fill='#2A2220'/><circle cx='601.5' cy='540.1' r='9.2' fill='#FFFFFF'/><ellipse cx='747.9' cy='619.0' rx='25.6' ry='16.4' fill='#FFC3A6' opacity='0.6'/><ellipse cx='712.1' cy='552.4' rx='27.6' ry='41.0' fill='#2A2220'/><circle cx='703.9' cy='540.1' r='9.2' fill='#FFFFFF'/><path d='M630.2 603.6 A30.7 30.7 0 0 0 691.6 603.6' fill='none' stroke='#2A2220' stroke-width='11.3' stroke-linecap='round'/><g clip-path='url(#m)' fill='none'><circle cx='339.8' cy='418.0' r='179.2' stroke='#FBFAF7' stroke-width='73.7'/><circle cx='339.8' cy='418.0' r='179.2' stroke='#2A2220' stroke-width='51.2'/></g></svg>
