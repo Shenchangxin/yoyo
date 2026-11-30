@@ -355,11 +355,7 @@ func (a *App) releaseLead() {
 }
 
 func (a *App) startDeskRole() {
-	stop := make(chan struct{})
-	a.bookMu.Lock()
-	a.deskStop = stop
-	a.bookMu.Unlock()
-	go a.deskLoop(stop)
+	a.runDeskLoop()
 }
 
 func (a *App) startSchedule() {

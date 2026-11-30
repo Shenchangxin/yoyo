@@ -178,10 +178,12 @@ type App struct {
 	noticeMu   sync.Mutex
 	noticeSink func(ReachNotice) bool
 
-	bookMu     sync.Mutex
-	book       *initiative.Store
-	deskOnce   sync.Once
-	deskStop   chan struct{}
+	bookMu   sync.Mutex
+	book     *initiative.Store
+	deskOnce sync.Once
+	deskStop chan struct{}
+	// deskDone 在送达循环真正退出后关闭。stopDeskLoop 等它，Close 返回后就不会再有迟到的写盘。
+	deskDone   chan struct{}
 	deskSeen   initiative.Briefing
 	deskSeenAt time.Time
 

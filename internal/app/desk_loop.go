@@ -73,26 +73,44 @@ func (appHost *deskHost) DeskState() DeskState {
 
 // ensureDeskLoop 只启动一次送达循环。Close 之后不再重启。
 func (appHost *deskHost) ensureDeskLoop() {
-	appHost.app.deskOnce.Do(func() {
-		stop := make(chan struct{})
-		appHost.app.bookMu.Lock()
-		appHost.app.deskStop = stop
-		appHost.app.bookMu.Unlock()
-		go appHost.app.deskLoop(stop)
-	})
+	appHost.app.deskOnce.Do(appHost.app.runDeskLoop)
 }
 
-// stopDeskLoop 停掉送达循环。还没启动时什么都不做。
+// runDeskLoop 起一条送达循环，并记下它的停止信号和退出信号。
+func (a *App) runDeskLoop() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	a.bookMu.Lock()
+	a.deskStop, a.deskDone = stop, done
+	a.bookMu.Unlock()
+	go func() {
+		defer close(done)
+		a.deskLoop(stop)
+	}()
+}
+
+// deskStopWait 是停送达循环时最多等它收尾多久。手上这一轮写完才算停稳，超时就不再等。
+const deskStopWait = 10 * time.Second
+
+// stopDeskLoop 停掉送达循环，并等它退出。还没启动时什么都不做。
+// 等退出是为了 Close 返回之后不再有这一轮迟到的写盘；调用方不能拿着 bookMu 或 lead.mu。
 func (appHost *deskHost) stopDeskLoop() {
 	if appHost.app == nil {
 		return
 	}
 	appHost.app.bookMu.Lock()
-	stop := appHost.app.deskStop
-	appHost.app.deskStop = nil
+	stop, done := appHost.app.deskStop, appHost.app.deskDone
+	appHost.app.deskStop, appHost.app.deskDone = nil, nil
 	appHost.app.bookMu.Unlock()
-	if stop != nil {
-		close(stop)
+	if stop == nil {
+		return
+	}
+	close(stop)
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(deskStopWait):
 	}
 }
 
