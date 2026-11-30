@@ -3,7 +3,7 @@
  * 保存简介、做画面、换床、分叉和交接都会改服务端。
  */
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import * as api from "../../lib/client";
 import { useLiveData } from "../../lib/live-data";

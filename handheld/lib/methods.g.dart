@@ -269,6 +269,7 @@ const remoteMethods = <RemoteMethod>[
   RemoteMethod('thread.list', '会话', false, false, []),
   RemoteMethod('thread.main', '会话', false, false, []),
   RemoteMethod('thread.main.adopt', '会话', false, false, ['session']),
+  RemoteMethod('thread.message.delete', '会话', true, false, ['id', 'session']),
   RemoteMethod('thread.model.set', '会话', false, false, ['model', 'session']),
   RemoteMethod('thread.page.set', '会话', false, false, ['page_id', 'session']),
   RemoteMethod('thread.pin', '会话', false, false, ['pinned', 'session']),

@@ -61,6 +61,8 @@ type Probe struct {
 	Line    string
 	Topic   string
 	OnTopic bool
+	// Advance 是 Plan 为避开冷却中的来源多跳过的个数，游标要加上 Advance+1。
+	Advance int
 }
 
 // Allowance 是某一忙闲档一天能说几条、两条之间至少隔多久、两次检索之间隔多久。

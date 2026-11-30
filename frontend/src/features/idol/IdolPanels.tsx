@@ -1,6 +1,6 @@
 /** 拥有偶像侧栏：编辑、记忆、礼物、设定、统计、圈子和旧会话。不拥有主会话列表。保存、删除、抽卡、送礼和圈子会改服务端状态。 */
 import { useEffect, useId, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";

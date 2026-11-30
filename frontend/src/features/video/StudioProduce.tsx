@@ -27,7 +27,7 @@ import { playbackSrc } from "./playback-src";
 import { subscribeStudioEvents } from "./studio-events";
 import { filmInFlight } from "./studio-topic";
 import { useUI } from "../../lib/store";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 
 const ASPECTS = ["9:16", "16:9", "1:1"];
 const LENGTHS = [15, 30, 45, 60];

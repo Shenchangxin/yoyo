@@ -89,7 +89,11 @@ func InstallChrome(gui *application.App, win application.Window, svc *Service, n
 	win.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) { svc.clearToastHistoryOnFocus() })
 	if ns != nil {
 		_, _ = ns.RequestNotificationAuthorization()
+		svc.installReachSink(ns)
 		ns.OnNotificationResponse(func(result notifications.NotificationResult) {
+			if svc.openReachNotice(result) {
+				return
+			}
 			showWindow(win)
 			session := sessionFromNote(result.Response.ID, result.Response.UserInfo)
 			gui.Event.Emit("yoyo:focus", session)

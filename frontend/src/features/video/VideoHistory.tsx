@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Clapperboard, Copy, LayoutGrid, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { ProgressHairline } from "../../components/ui/progress-hairline";

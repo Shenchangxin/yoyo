@@ -49,7 +49,7 @@ The full system lives in `docs/DESIGN.md` — read it before touching any surfac
 - Split `App.tsx` god state.
 - Resizable panes, persisted.
 - Virtualize transcript and thread list.
-- cmdk palette; Radix dialogs; sonner; RHF+zod on Control.
+- cmdk palette; Radix dialogs; RHF+zod on Control.
 - Overlay titlebar + drag regions on Windows/macOS.
 - Control/settings is a gear surface with tab/section registry, not a fifth lab.
 - Wails Events remain source of truth; 1.5s poll only while running.

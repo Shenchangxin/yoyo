@@ -298,6 +298,11 @@ func Feedback(book Book, className, memoryID, kind, day string) (Book, string) {
 		mute.Ignores++
 		if mute.Ignores >= 3 {
 			mute.Until = Forever
+			// 资讯连续三次没用只按住一周，之后自己恢复，不用人去偏好里重开。其他类别仍一直按住。
+			if className == "reach" {
+				mute.Until = addDays(day, 7)
+				mute.Ignores = 0
+			}
 		}
 		book.Mute[className] = mute
 		book.Open = dropClass(book.Open, className)

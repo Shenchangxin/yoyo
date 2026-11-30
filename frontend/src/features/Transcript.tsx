@@ -7,9 +7,10 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUpRight, BookOpen, Boxes, Check, ChevronRight, CircleDashed, Copy, FileCode2, FileSpreadsheet, FileText, Folder, GitFork, Globe, Image as ImageIcon, MessageSquare, Moon, RotateCcw, ShieldAlert, Sun } from "lucide-react";
 import { SendSling } from "../components/SendSling";
+import { DeleteMessageButton } from "./MessageActions";
 import { IconSwap } from "../components/ui/icon-swap";
 import { Tooltip } from "../components/ui/tooltip";
-import { toast } from "sonner";
+import { toast } from "../lib/toast";
 import { askBrief } from "./superagent/BriefOverlay";
 import { focusBrief } from "./superagent/needs";
 import { EventCard } from "../components/ui/event-card";
@@ -1990,6 +1991,10 @@ const ItemRow = memo(function ItemRow({
             {copyText || onRestore || onFork ? (
               <UserMsgActions text={copyText} from={from} onRestore={onRestore} onFork={onFork} />
             ) : null}
+            <DeleteMessageButton
+              item={shown}
+              className="pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-focus-within/msg:pointer-events-auto group-focus-within/msg:opacity-100"
+            />
           </div>
         </div>
       </div>
@@ -2030,8 +2035,14 @@ const ItemRow = memo(function ItemRow({
     const notedAt = noted ? formatMessageClock(Date.parse(shown.ts), { md: copy.transcript.clockMd, ymd: copy.transcript.clockYmd }) : "";
     const said = briefKind === "speak" ? speakSentence(shown.payload, shown.text, speakPhrases(copy.work)) : shown.text;
     return (
-      <div className="assistant-prose w-full min-w-0">
-        {notedAt ? <p className="mb-1 text-ui-footnote tabular-nums text-muted" data-testid="reach-clock">{notedAt}</p> : null}
+      <div className="assistant-prose group/note w-full min-w-0">
+        <div className="mb-1 flex items-center gap-2 empty:hidden">
+          {notedAt ? <p className="text-ui-footnote tabular-nums text-muted" data-testid="reach-clock">{notedAt}</p> : null}
+          <DeleteMessageButton
+            item={shown}
+            className="pointer-events-none ml-auto opacity-0 group-hover/note:pointer-events-auto group-hover/note:opacity-100 group-focus-within/note:pointer-events-auto group-focus-within/note:opacity-100"
+          />
+        </div>
         <div className={cn(streaming && "assistant-live")}>
           <Markdown text={!streaming && fileActions.linkFiles ? hidePaths(said) : said} streaming={streaming} rich={!!rich && !streaming} />
           {streaming ? null : <FilePathList text={shown.text} />}

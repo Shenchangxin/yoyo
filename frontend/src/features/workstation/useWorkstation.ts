@@ -4,10 +4,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast, onToastError } from "../../lib/toast";
 import * as api from "../../lib/client";
 import { bannerError } from "../../lib/error";
-import { noticeFromItem } from "../../lib/notices";
 import { BROWSE_TRANSCRIPT_TURNS, HOT_TRANSCRIPT_TURNS, catchUpSession, dropTurnErrors, eventText, foldLiveIntoSeed, foldTurnErrors, lastUserTurns, replayEvents, subscribeItems, subscribeSession, subscribeSessions, subscribeState, subscribeStopped, unwrapEvent, userTurnCount, withLiveTail } from "../../lib/stream";
 import { ConversationFold } from "../../lib/conversation-fold";
 import { deriveTurnStatus } from "../../lib/turn-status";
@@ -271,17 +270,7 @@ export function useWorkstation() {
   const setSidebarCollapsed = useUI((s) => s.setSidebarCollapsed);
   const sidebarHover = useUI((s) => s.sidebarHover);
   const setSidebarHover = useUI((s) => s.setSidebarHover);
-  const notices = useUI((s) => s.notices);
-  const pushNotice = useUI((s) => s.pushNotice);
-  const dismissNotice = useUI((s) => s.dismissNotice);
-  const clearNotices = useUI((s) => s.clearNotices);
-  const pruneNotices = useUI((s) => s.pruneNotices);
   const renameTick = useUI((s) => s.renameTick);
-  /** 通知自己过期。窗口按天算，每 60 秒清一次就够。 */
-  useEffect(() => {
-    const id = window.setInterval(() => pruneNotices(), 60_000);
-    return () => window.clearInterval(id);
-  }, [pruneNotices]);
 
   const [health, setHealth] = useState<Health>(emptyHealth);
   const [savedCfg, setSavedCfg] = useState<AppConfig>(emptyCfg);
@@ -372,6 +361,11 @@ export function useWorkstation() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutInfo, setAboutInfo] = useState<Record<string, any>>({});
   const [pendingDelete, setPendingDelete] = useState<Thread | null>(null);
+  /** pendingMessageDelete 是等人确认的一条消息删除。reloadTick 加一，会话条目就按磁盘上现在的样子重读一遍。 */
+  const [pendingMessageDelete, setPendingMessageDelete] = useState<{ id: string; kind: "turn" | "note"; title: string } | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  /** 为真时，下一次重读 effect 不清空画面也不显示 opening。effect 读到就立刻放下。 */
+  const softReloadRef = useRef(false);
   const [files, setFiles] = useState<FileHit[]>([]);
   const [searchHits, setSearchHits] = useState<Thread[] | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -824,12 +818,12 @@ export function useWorkstation() {
     if (item.type === "subagent") {
       void refresh();
     }
-    const viewing = item.sessionId === activeIdRef.current && typeof document !== "undefined" && document.hasFocus();
-    const notice = noticeFromItem(item, copy, viewing);
-    if (notice) pushNotice(notice);
-  }), [pushNotice, markEnded, markStarted, refresh, copy]);
+  }), [markEnded, markStarted, refresh]);
 
   useEffect(() => subscribeStopped((id) => markEnded(id)), [markEnded]);
+
+  /** 应用内不再弹右下角提示条：各处 toast.error 的错误转进界面里已有的错误横幅。 */
+  useEffect(() => onToastError((msg) => setErr(msg)), []);
 
   useEffect(() => {
     /** 页面隐藏时标成空闲，并把渲染内存设成 low。可见时设成 normal。 */
@@ -859,21 +853,26 @@ export function useWorkstation() {
       setOpening(false);
       return;
     }
-    itemsAcc.current = [];
+    /** 删消息之后的重读是软重读：会话没换，画面先留着，种子回来再原地替换，不清空也不显示「正在回到上次的位置」。 */
+    const soft = softReloadRef.current;
+    softReloadRef.current = false;
     hotItemsRef.current = [];
     foldRef.current = new ConversationFold();
     browsingRef.current = false;
-    setItems([]);
-    setQueued(0);
-    setQueueItems([]);
-    setCtx(emptyCtx);
-    setOlder(false);
-    olderRef.current = false;
-    headSeqRef.current = 0;
-    setOutline([]);
-    setActiveTurn("");
-    setFiles([]);
-    setOpening(true);
+    if (!soft) {
+      itemsAcc.current = [];
+      setItems([]);
+      setQueued(0);
+      setQueueItems([]);
+      setCtx(emptyCtx);
+      setOlder(false);
+      olderRef.current = false;
+      headSeqRef.current = 0;
+      setOutline([]);
+      setActiveTurn("");
+      setFiles([]);
+      setOpening(true);
+    }
     /** 正在回看时把热尾接到回看列表上。否则直接用热列表的副本。 */
     const flushItems = () => {
       itemsRaf.current = 0;
@@ -1016,7 +1015,7 @@ export function useWorkstation() {
         itemsRaf.current = 0;
       }
     };
-  }, [activeId, markEnded, refreshOutline, refreshTrace]);
+  }, [activeId, reloadTick, markEnded, refreshOutline, refreshTrace]);
 
   useEffect(() => {
     const q = query.trim();
@@ -1995,8 +1994,7 @@ export function useWorkstation() {
     const ui = useUI.getState();
     if (threadChannel(t) === "agent") agentChosen.current = true;
     ui.rememberThread(t);
-    /** 打开一段对话就读掉它的通知。待定的权限属于还没创建的新对话，不属于这一段。 */
-    ui.dismissNoticesFor(t.id);
+    /** 待定的权限属于还没创建的新对话，不属于这一段。 */
     ui.setPendingAuthMode(null);
     if (threadChannel(t) === "video") {
       if (opts?.keepPane) {
@@ -2575,13 +2573,19 @@ export function useWorkstation() {
     chatDock, setChatDock,
     palette, setPalette, query, setQuery, inspTab, setInspTab, diffMode, setDiffMode,
     sidebarCollapsed, setSidebarCollapsed, sidebarHover, setSidebarHover,
-    notices, dismissNotice, clearNotices, renameTick,
+    renameTick,
     health, savedCfg, setSavedCfg, threads, videoProjects, canvasProjectId, dramaId, active, setActive, items, turnStatus, presenceItems, older, loadingOlder, loadOlder, idle, approvals, running, runStatus, queued, queueItems, ctx, trace, sessionStats, err, setErr,
     outlineTurns, outlineState, activeTurn, setActiveTurn, jumpToTurn, jumpToLatest, jumpTo, latestNonce, rememberPlace, restorePlace,
     searchHits, showArchived, setShowArchived,
     diff, hunks, hunkSel, setHunkSel, harness, plugins, evalReport, setEvalReport, bestReport, setBestReport, harborErr, setHarborErr, harborKind, setHarborKind,
     evolve, setEvolve, overlay, overlayK, setOverlayK, overlayMode, setOverlayMode, overlayLibrary, overlayReuseTurn, setOverlayReuseTurn, playbook, setPlaybook, tree, setTree, labBusy, setLabBusy, evolveK, setEvolveK, evolveRounds, setEvolveRounds, evolveSealed, setEvolveSealed, evolveBehavior, setEvolveBehavior, evolveIndex, setEvolveIndex, evolveBaselines, setEvolveBaselines, evolveMaxUsd, setEvolveMaxUsd, bonModels, setBonModels, diffA, setDiffA, diffB, setDiffB, diffOut, setDiffOut,
     booted, opening, aboutOpen, setAboutOpen, aboutInfo, setAboutInfo, pendingDelete, setPendingDelete,
+    pendingMessageDelete, setPendingMessageDelete,
+    /** reloadMessages 让当前会话的条目按磁盘上现在的样子重读一遍。删消息之后用。 */
+    reloadMessages: () => {
+      softReloadRef.current = true;
+      setReloadTick((n) => n + 1);
+    },
     files, setFiles, skills, packs, methodologyActive: packs.some((p) => p.enabled && p.methodology), logs, setLogs, journal, doctor, vault, pendingQuit, setPendingQuit, setThreads,
     activeId, draftKey, threadRunning, anyRun, needsSetup,
     /** mainId 是那条常驻主会话的 id。还没取到时为空串。 */

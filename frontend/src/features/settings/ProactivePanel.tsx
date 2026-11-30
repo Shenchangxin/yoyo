@@ -3,7 +3,7 @@
  * 不拥有：开口门和编排本身，也不拥有它自己在跑的定时和目标（那在「自动化」页）。改动经 host.patch、开口门反馈和编排模式落到 Go。
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { deskState, imHome, imPair, imTest, imUnbind, orchestratorMode, type DeskLead, type DeskMute, type DeskTally, type IMHomeState } from "../../lib/client";
 import { useCopy } from "../../lib/i18n";
 import { applyProactiveLevel, briefDeskOf, briefTimesOf, cacheBriefTimes, parseProactiveLevel, type BriefTimes, type ProactiveLevel } from "../../lib/proactive";
@@ -81,8 +81,20 @@ export function ProactiveSettings({ host }: { host: SettingsHost }) {
       </SettingSection>
 
       <SettingSection id="proactive-notify" title={s.sections.proactiveNotify} description={p.notifyDesc}>
-        <SettingRow title={s.notifications} description={s.notificationsDesc} border={false}>
+        <SettingRow title={s.notifications} description={s.notificationsDesc}>
           <Switch checked={notifications} aria-label={s.notifications} onCheckedChange={(on) => void host.patch({ notificationsEnabled: on })} />
+        </SettingRow>
+        <SettingRow title={p.reachNotice} description={desk.reachNotice === "strong" ? p.reachNoticeStrongHint : p.reachNoticeOnHint} border={false}>
+          <SettingSegmented<"notify" | "strong">
+            id="proactive-reach-notice"
+            ariaLabel={p.reachNotice}
+            value={desk.reachNotice === "strong" ? "strong" : "notify"}
+            options={[
+              { value: "notify", label: p.reachNoticeOn },
+              { value: "strong", label: p.reachNoticeStrong },
+            ]}
+            onChange={(next) => saveDesk({ reachNotice: next === "strong" ? "strong" : "" })}
+          />
         </SettingRow>
       </SettingSection>
 

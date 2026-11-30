@@ -2,7 +2,7 @@
  * 本文件拥有「送到剪辑」的窗口事件，以及把成片地址抄进媒体库的步骤。
  * 不拥有剪辑台。ingestClipUrl 会把文件写入服务端；其余函数只发事件或拼文案。
  */
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import * as api from "../../lib/client";
 import type { Copy } from "../../lib/copy";
 

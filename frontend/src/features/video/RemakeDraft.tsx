@@ -3,7 +3,7 @@
  * 保存字幕、换画面和配音会改服务端上的剪辑工程。
  */
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import * as api from "../../lib/client";
 import { useCopy } from "../../lib/i18n";

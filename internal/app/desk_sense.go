@@ -7,6 +7,7 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/connector"
 	"github.com/Shenchangxin/yoyo/internal/initiative"
 	"github.com/Shenchangxin/yoyo/internal/poi"
+	"github.com/Shenchangxin/yoyo/internal/reach"
 )
 
 // deskBook 返回这台机器上唯一打开的开口记录。判断、送达和反馈都经过它，两份记录不会互相盖掉对方写下的按住。
@@ -73,6 +74,11 @@ func (appHost *deskHost) DeskFeedback(className, kind, memoryID string) bool {
 		return false
 	}
 	forget := store.Feedback(strings.TrimSpace(className), strings.TrimSpace(memoryID), strings.TrimSpace(kind), time.Now().Format("2006-01-02"))
+	// 资讯便条的反应同时回流到兴趣和冷却：用上了学兴趣，没用记一次没人点。
+	if strings.TrimSpace(className) == "reach" {
+		now := time.Now()
+		appHost.app.updateReachLog(func(l *reach.Log) { l.React(strings.TrimSpace(kind), now) })
+	}
 	if forget != "" {
 		appHost.app.MemoryForget(forget)
 	}

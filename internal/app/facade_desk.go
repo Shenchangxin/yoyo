@@ -250,6 +250,11 @@ func (a *App) runReach(probe reach.Probe, seen map[string]bool, pace string) {
 	(&deskHost{app: a}).runReach(probe, seen, pace)
 }
 
+// reachProfile 转发到 deskHost。
+func (a *App) reachProfile(now time.Time) reach.Profile {
+	return (&deskHost{app: a}).reachProfile(now)
+}
+
 // reachPace 转发到 deskHost。
 func (a *App) reachPace(now time.Time) string {
 	return (&deskHost{app: a}).reachPace(now)

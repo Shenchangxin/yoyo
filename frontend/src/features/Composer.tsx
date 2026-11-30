@@ -11,7 +11,7 @@ import { THREAD_COL, THREAD_GUTTER, THREAD_GUTTER_COMPACT } from "../lib/thread"
 import { cn } from "../lib/utils";
 import { displayTitle, displayWorkspace } from "../lib/display-title";
 import { pathReady } from "../lib/workspace";
-import { toast } from "sonner";
+import { toast } from "../lib/toast";
 import { useCopy } from "../lib/i18n";
 import { desktopWindow } from "../lib/chrome";
 import type { Copy } from "../lib/copy";

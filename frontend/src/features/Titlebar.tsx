@@ -8,7 +8,7 @@ import { Tooltip } from "../components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { cn } from "../lib/utils";
 import { useCopy } from "../lib/i18n";
-import type { Notice, RunStatus, Thread } from "../lib/protocol";
+import type { RunStatus, Thread } from "../lib/protocol";
 import { RunningHub } from "./RunningHub";
 import * as api from "../lib/client";
 import { InboxMenu, inboxBadgeCount } from "./InboxMenu";
@@ -33,11 +33,6 @@ export function Titlebar(props: {
   renameTick?: number;
   onOpenThread?: (id: string) => void;
   onResolve?: (id: string, decision: string, answer?: string) => void;
-  notices?: Notice[];
-  onNotice?: (n: Notice) => void;
-  onDismissNotice?: (id: string) => void;
-  onClearNotices?: () => void;
-  threadTitleOf?: (sessionId: string) => string | undefined;
   // 待批数量一变就立刻刷新铃铛，不等下一次轮询。
   approvalCount?: number;
   paused?: boolean;
@@ -168,11 +163,6 @@ export function Titlebar(props: {
         ) : null}
         {props.hideInbox ? null : (
           <NoticeButton
-            notices={props.notices || []}
-            onNotice={props.onNotice}
-            onDismissNotice={props.onDismissNotice}
-            onClearNotices={props.onClearNotices}
-            threadTitleOf={props.threadTitleOf}
             approvalCount={props.approvalCount || 0}
             onOpenThread={props.onOpenThread}
             onResolve={props.onResolve}
@@ -198,15 +188,10 @@ export function Titlebar(props: {
 }
 
 /**
- * NoticeButton 每 15000 毫秒拉一次收件和队列。打开、通知条数或待批数变化时立刻再拉。
- * props 读取 notices、approvalCount、threadTitleOf、onDismissNotice、onClearNotices、onResolve，调用 onNotice，调用 onOpenThread。
+ * NoticeButton 每 15000 毫秒拉一次收件和队列。打开或待批数变化时立刻再拉。
+ * props 读取 approvalCount、onResolve，调用 onOpenThread。
  */
 function NoticeButton(props: {
-  notices: Notice[];
-  onNotice?: (n: Notice) => void;
-  onDismissNotice?: (id: string) => void;
-  onClearNotices?: () => void;
-  threadTitleOf?: (sessionId: string) => string | undefined;
   approvalCount: number;
   onOpenThread?: (id: string) => void;
   onResolve?: (id: string, decision: string, answer?: string) => void;
@@ -217,13 +202,13 @@ function NoticeButton(props: {
   useEffect(() => {
     const tick = () => {
       void Promise.all([api.inboxList().catch(() => []), api.reviewQueue().catch(() => ({}))]).then(([items, q]) => {
-        setN(inboxBadgeCount(items, q, props.notices.length));
+        setN(inboxBadgeCount(items, q));
       });
     };
     tick();
     const id = window.setInterval(tick, 15000);
     return () => window.clearInterval(id);
-  }, [open, props.notices.length, props.approvalCount]);
+  }, [open, props.approvalCount]);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -242,14 +227,6 @@ function NoticeButton(props: {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[min(22rem,calc(100vw-1.5rem))] p-0">
         <InboxMenu
-          notices={props.notices}
-          titleOf={props.threadTitleOf}
-          onNotice={(n) => {
-            props.onNotice?.(n);
-            setOpen(false);
-          }}
-          onDismissNotice={props.onDismissNotice}
-          onClearNotices={props.onClearNotices}
           onOpenThread={(id) => {
             props.onOpenThread?.(id);
             setOpen(false);

@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { FormDialog } from "../FormDialog";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";

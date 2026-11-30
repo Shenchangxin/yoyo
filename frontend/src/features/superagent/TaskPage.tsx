@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ExternalLink, FileText, FolderOpen, Maximize2, RotateCcw, Square } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Composer } from "../Composer";
 import { Transcript } from "../Transcript";
 import { Button } from "../../components/ui/button";

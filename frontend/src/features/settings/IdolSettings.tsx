@@ -3,7 +3,7 @@
  * 不拥有：偶像档案。保存和探测会调用 api 改状态。
  */
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch";

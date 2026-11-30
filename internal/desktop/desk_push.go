@@ -24,6 +24,8 @@ func (s *Service) DeskPush(note app.DeskNote) (bool, error) {
 			"detail":    note.Detail,
 			"state":     note.State,
 			"memoryId":  note.MemoryID,
+			"reason":    note.Reason,
+			"refs":      note.Refs,
 			"quiet":     note.Quiet,
 		})
 		if err != nil {
