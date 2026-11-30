@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Check, ChevronDown, Plus, RefreshCw, X } from "lucide-react";
 import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";

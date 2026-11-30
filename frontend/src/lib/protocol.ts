@@ -517,15 +517,8 @@ export type DeskConfig = {
   quietStart?: string;
   quietEnd?: string;
   quietWeekend?: boolean;
-};
-
-/** Notice 一条通知。sessionId 指出它属于哪段对话。 */
-export type Notice = {
-  id: string;
-  title: string;
-  body: string;
-  ts: string;
-  sessionId?: string;
+  /** reachNotice 是资讯怎么送：空或 notify 是中等相关弹一次系统通知，strong 是只推强相关。 */
+  reachNotice?: string;
 };
 
 /** Attachment 随消息带上的附件。data_b64 是内联内容。 */

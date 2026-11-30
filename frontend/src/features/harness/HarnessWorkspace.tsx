@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { IconSwap } from "../../components/ui/icon-swap";
 import { useCopy } from "../../lib/i18n";

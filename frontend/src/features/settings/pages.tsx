@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { Check, Copy, Download, FolderOpen, Stethoscope } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import * as api from "../../lib/client";
 import { useLiveData } from "../../lib/live-data";
 import { writeClipboard } from "../../lib/clipboard";

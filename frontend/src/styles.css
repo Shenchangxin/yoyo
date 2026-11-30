@@ -1612,18 +1612,6 @@ html.dark .code-hl span {
   transform: scale(0.96);
 }
 
-/* Sonner: 8px rise, 240ms --ease-out. Stacking still uses --y from the library. */
-[data-sonner-toast].yoyo-toast {
-  transition:
-    transform var(--duration-shell) var(--ease-out),
-    opacity var(--duration-shell) var(--ease-out),
-    height var(--duration-shell) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
-}
-[data-sonner-toast].yoyo-toast:not([data-mounted="true"]) {
-  --y: translateY(8px);
-}
-
 .empty-rise {
   animation: yoyo-rise 320ms var(--ease-out) both;
 }
@@ -2266,10 +2254,6 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
   .yoyo-switch[data-state="unchecked"] .yoyo-switch-thumb { animation: none; }
   .yoyo-tooltip-in { animation: none; }
   .dock-hit:active { transform: none; }
-  [data-sonner-toast].yoyo-toast {
-    transition: none;
-    --y: translateY(0);
-  }
 }
 
 [cmdk-root] {
@@ -5868,10 +5852,6 @@ html.companion .presence-engine svg {
     padding-top: env(safe-area-inset-top);
     padding-left: max(0.75rem, env(safe-area-inset-left));
     padding-right: max(0.75rem, env(safe-area-inset-right));
-  }
-  [data-sonner-toaster][data-y-position="top"] {
-    top: auto !important;
-    bottom: calc(6.5rem + env(safe-area-inset-bottom)) !important;
   }
   header.chrome .no-drag button {
     min-width: 2.5rem;

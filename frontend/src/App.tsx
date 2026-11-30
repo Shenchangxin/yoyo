@@ -5,7 +5,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, useGroupRef } from "react-resizable-panels";
-import { toast } from "sonner";
+import { toast } from "./lib/toast";
 import { cn } from "./lib/utils";
 import { THREAD_COL, THREAD_GUTTER, THREAD_READ } from "./lib/thread";
 import { coerceTranscriptView } from "./lib/presentation-policy";
@@ -46,6 +46,7 @@ import { FilePeek } from "./features/FilePeek";
 import { ChatDock } from "./features/ChatDock";
 import { About } from "./features/About";
 import { ConfirmDialog } from "./features/ConfirmDialog";
+import { MessageActions } from "./features/MessageActions";
 import { BootSkeleton } from "./features/BootSkeleton";
 import { canaryDirty, parseHarnessRefs, shortHash, stagingDirty } from "./lib/harness-refs";
 import { useSettingsHash } from "./features/settings/useSettingsHash";
@@ -567,12 +568,6 @@ function WorkstationApp() {
         const t = ws.threads.find((x) => x.id === id);
         if (t) ws.openThread(t);
       }}
-      notices={ws.notices}
-      onNotice={(n) => {
-        const t = n.sessionId ? ws.threads.find((x) => x.id === n.sessionId) : undefined;
-        if (t) ws.openThread(t);
-      }}
-      onClearNotices={ws.clearNotices}
       level={parseProactiveLevel(deskCfg?.level)}
       onLevel={(level) => {
         void applyProactiveLevel(level);
@@ -700,6 +695,7 @@ function WorkstationApp() {
             <p className="text-ui-footnote text-muted">{copy.transcript.opening}</p>
           </div>
         ) : (
+          <MessageActions.Provider value={mainChat ? { onDelete: (target) => ws.setPendingMessageDelete(target) } : {}}>
           <Transcript
             items={copilotItems}
             showThinking={!!ws.savedCfg.showThinking}
@@ -742,6 +738,7 @@ function WorkstationApp() {
             onPlace={ws.rememberPlace}
             onMissPlace={ws.restorePlace}
           />
+          </MessageActions.Provider>
         )}
         {home && !railNarrow && filmSurface ? homeStarters : null}
         <div className={cn("sc-seat", home ? cn("mx-auto w-full max-w-[min(100%,var(--thread-measure))] px-4 sm:px-8", railNarrow ? "shrink-0 pb-1" : createDesk ? "mt-4" : "mt-8") : cn(THREAD_COL, THREAD_GUTTER))}>
@@ -1056,17 +1053,7 @@ function WorkstationApp() {
               onSelectRunning={(t) => ws.openThread(t)}
               renameTick={ws.renameTick}
               onToggleInspector={() => ws.setInspector((v) => !v)}
-              notices={ws.notices}
-              onClearNotices={ws.clearNotices}
-              onDismissNotice={ws.dismissNotice}
-              threadTitleOf={(id) => ws.threads.find((x) => x.id === id)?.title}
               approvalCount={ws.approvals.length}
-              onNotice={(n) => {
-                if (n.sessionId) {
-                  const t = ws.threads.find((x) => x.id === n.sessionId);
-                  if (t) ws.openThread(t);
-                }
-              }}
               onOpenThread={(id) => {
                 const t = ws.threads.find((x) => x.id === id);
                 if (t) ws.openThread(t);
@@ -1290,6 +1277,28 @@ function WorkstationApp() {
               } catch (e) {
                 await ws.refresh();
                 ws.fail(e);
+              }
+            }}
+          />
+          <ConfirmDialog
+            open={!!ws.pendingMessageDelete}
+            title={copy.transcript.deleteTitle}
+            body={ws.pendingMessageDelete ? (ws.pendingMessageDelete.kind === "turn" ? copy.transcript.deleteBodyTurn : copy.transcript.deleteBodyNote) : ""}
+            danger
+            confirmLabel={copy.transcript.deleteMessage}
+            onCancel={() => ws.setPendingMessageDelete(null)}
+            onConfirm={async () => {
+              const target = ws.pendingMessageDelete;
+              const sid = ws.activeId;
+              if (!target || !sid) return;
+              ws.setPendingMessageDelete(null);
+              try {
+                const res = await api.deleteMessage(sid, target.id);
+                ws.reloadMessages();
+                toast.success(res.summaryMayRetain ? copy.transcript.deleteSummaryNote : res.briefKept ? copy.transcript.deleteBriefNote : copy.transcript.deleteDone);
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                toast.error(/running/i.test(msg) ? copy.transcript.deleteRunning : copy.transcript.deleteFailed);
               }
             }}
           />

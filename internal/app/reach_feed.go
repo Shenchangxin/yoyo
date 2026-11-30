@@ -26,6 +26,8 @@ func (appHost *deskHost) reachFacts(seen map[string]string, now time.Time) []ini
 	if appHost.app == nil || appHost.app.Home == nil {
 		return nil
 	}
+	// 中等相关的资讯不进主会话，走系统通知。每分钟在这里看一次：能发就发，到点结算没点开的。
+	appHost.app.noticeTick(now)
 	log := appHost.app.readReachLog()
 	seenIDs := map[string]bool{}
 	for id := range seen {
@@ -36,19 +38,28 @@ func (appHost *deskHost) reachFacts(seen map[string]string, now time.Time) []ini
 	for _, id := range log.Skip {
 		seenIDs[id] = true
 	}
-	if log.Pending != nil && seenIDs[reach.ID(log.Pending.URL)] {
+	for _, one := range log.Sent {
+		seenIDs[one.ID] = true
+	}
+	// 待说的放过 PendingTTL 就丢：人按住了这一类、额度用完、窗口一直在前台，都不能让它堵住后面的检索。
+	if log.Pending != nil && (seenIDs[reach.ID(log.Pending.URL)] || reach.PendingStale(*log.Pending, now)) {
+		drop := reach.ID(log.Pending.URL)
 		appHost.app.updateReachLog(func(current *reach.Log) {
-			if current.Pending != nil && seenIDs[reach.ID(current.Pending.URL)] {
+			if current.Pending != nil && reach.ID(current.Pending.URL) == drop {
+				current.Skip = reach.Remember(current.Skip, drop)
 				current.Pending = nil
 			}
 		})
 		log.Pending = nil
 	}
-	if fact, ok := reach.Emit(log.Pending, seenIDs); ok {
-		return []initiative.Fact{fact}
+	// 只有强相关才变成开口材料。中等相关留在 Pending 里等系统通知。
+	if log.Pending != nil && reach.Tier(log.Pending.Tier) == reach.TierStrong {
+		if fact, ok := reach.Emit(log.Pending, seenIDs); ok {
+			return []initiative.Fact{fact}
+		}
 	}
 	lines := appHost.app.reachLines()
-	probe, ok := reach.Next(log, lines, now)
+	probe, ok := reach.Plan(log, lines, now)
 	if !ok || !appHost.app.reachMu.TryLock() {
 		return nil
 	}
@@ -80,17 +91,43 @@ func (appHost *deskHost) runReach(probe reach.Probe, seen map[string]bool, pace 
 	ctx, cancel := context.WithTimeout(context.Background(), 28*time.Second)
 	defer cancel()
 	now := time.Now()
+	profile := appHost.app.reachProfile(now)
+	canNotice := appHost.app.noticeSinkFn() != nil && !appHost.app.Config.Desk.ReachStrongOnly()
+	// 先分档，再决定花不花模型：弱相关不调用模型也不推送；中等相关不调用模型，等系统通知；只有强相关才写便条进主会话。
 	var pending *reach.Item
 	var skip string
-	if item := reach.Choose(searchProbe(ctx, probe), seen); item != nil {
-		item.Line = probe.Line
-		item.Topic = probe.Topic
-		item.Source = probe.Name
-		item.Note = appHost.app.reachNote(*item)
-		if item.Note != "" {
-			pending = item
-		} else {
+	best := reach.Tier("")
+	for _, raw := range searchProbe(ctx, probe) {
+		raw.Line = probe.Line
+		raw.Topic = probe.Topic
+		raw.Source = probe.Name
+		item := reach.Choose([]reach.Item{raw}, seen)
+		if item == nil {
+			continue
+		}
+		item.Line, item.Topic, item.Source = probe.Line, probe.Topic, probe.Name
+		tier := reach.Judge(*item, profile)
+		if tier == reach.TierMedium && !canNotice {
+			tier = reach.TierWeak
+		}
+		if tierRank(tier) <= tierRank(best) {
+			continue
+		}
+		best = tier
+		item.Tier = string(tier)
+		item.At = now.Format(time.RFC3339)
+		pending = item
+		skip = ""
+		if tier == reach.TierWeak {
 			skip = reach.ID(item.URL)
+			pending = nil
+		}
+	}
+	if pending != nil && reach.Tier(pending.Tier) == reach.TierStrong {
+		pending.Note = appHost.app.reachNote(*pending)
+		if pending.Note == "" {
+			skip = reach.ID(pending.URL)
+			pending = nil
 		}
 	}
 	wait := reach.ProbeAfter(pace, now)
@@ -101,9 +138,30 @@ func (appHost *deskHost) runReach(probe reach.Probe, seen map[string]bool, pace 
 		if skip != "" {
 			log.Skip = reach.Remember(log.Skip, skip)
 		}
-		log.Cursor++
-		log.Next = now.Add(wait).Format(time.RFC3339)
+		log.Observe("src:"+probe.Name, best, now)
+		log.Observe("topic:"+probe.Topic, best, now)
+		log.Probed(now, best)
+		log.Cursor += probe.Advance + 1
+		log.Next = now.Add(log.Stretch(wait)).Format(time.RFC3339)
 	})
+}
+
+func tierRank(t reach.Tier) int {
+	switch t {
+	case reach.TierStrong:
+		return 3
+	case reach.TierMedium:
+		return 2
+	case reach.TierWeak:
+		return 1
+	}
+	return 0
+}
+
+// reachProfile 是判断相关度的材料：画像短句，加上点开资讯学到的兴趣词。
+func (appHost *deskHost) reachProfile(now time.Time) reach.Profile {
+	log := appHost.app.readReachLog()
+	return reach.Profile{Lines: appHost.app.reachLines(), Interests: log.Established(now), Candidates: log.Candidates(now)}
 }
 
 // reachPace 用最近一次用户发言和当前有没有回合或任务组在跑，选出忙闲档。now 是这一轮的时刻。
@@ -115,7 +173,17 @@ func (appHost *deskHost) reachPace(now time.Time) string {
 func (appHost *deskHost) reachBudget(now time.Time) (reach.Allowance, bool) {
 	at := appHost.app.reachUserAt()
 	running := appHost.app.reachBusyNow()
-	return reach.AllowanceFor(reach.PaceOf(at, running, now)), reach.Hold(at, running, now)
+	// 进主会话的只有强相关：额度先收到 Strong 的上限，再按最近七天的接受率收放。
+	allow := reach.Strong(reach.AllowanceFor(reach.PaceOf(at, running, now)))
+	if store, err := appHost.app.deskBook(); err == nil {
+		spoken, used := 0, 0
+		for _, day := range store.Recent(7) {
+			spoken += day.Spoken
+			used += day.Used
+		}
+		allow = reach.Adapt(allow, spoken, used)
+	}
+	return allow, reach.Hold(at, running, now)
 }
 
 // reachBusyNow 在有会话回合还没结束，或有任务组还在做、还在等人时为真。

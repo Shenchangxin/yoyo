@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Download, Plus } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";
 import { useLiveData } from "../../lib/live-data";

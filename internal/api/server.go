@@ -436,6 +436,15 @@ func Handler(a *app.App, static http.Handler) http.Handler {
 			writeJSON(w, map[string]any{"text": out})
 			return
 		}
+		if len(parts) > 2 && parts[1] == "messages" && r.Method == http.MethodDelete {
+			res, err := a.DeleteMessage(id, parts[2])
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			writeJSON(w, res)
+			return
+		}
 		if r.Method == http.MethodDelete {
 			if err := a.DeleteSession(id); err != nil {
 				http.Error(w, err.Error(), 400)

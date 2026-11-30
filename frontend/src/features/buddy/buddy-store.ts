@@ -5,7 +5,7 @@
  */
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { create } from "zustand";
 import { buddy, type BuddyPrefs, type BuddyState, type BuddyView } from "../../lib/client";
 import { copy } from "../../lib/copy";

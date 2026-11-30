@@ -311,6 +311,7 @@ function deskConfigOf(v: any): DeskConfig {
     quietStart: str(pick(v, "quiet_start", "QuietStart", "quietStart")),
     quietEnd: str(pick(v, "quiet_end", "QuietEnd", "quietEnd")),
     quietWeekend: bool(pick(v, "quiet_weekend", "QuietWeekend", "quietWeekend")),
+    reachNotice: str(pick(v, "reach_notice", "ReachNotice", "reachNotice")),
   };
 }
 
@@ -323,6 +324,7 @@ function deskBody(desk: DeskConfig) {
     quiet_start: desk.quietStart || "",
     quiet_end: desk.quietEnd || "",
     quiet_weekend: !!desk.quietWeekend,
+    reach_notice: desk.reachNotice || "",
   };
 }
 
@@ -1615,6 +1617,31 @@ export async function deleteSession(id: string): Promise<void> {
     return;
   }
   await http(`/api/sessions/${id}`, { method: "DELETE" });
+}
+
+/** MessageDeleteResult 是删一条消息之后收拾了什么。summaryMayRetain 为真表示更早的压缩摘要里可能仍带着这条的意思；briefKept 为真表示简报档案留着。 */
+export type MessageDeleteResult = {
+  removed: number;
+  ids: string[];
+  checkpointTails: number;
+  summaryMayRetain: boolean;
+  briefKept: boolean;
+};
+
+/** deleteMessage 走 DeleteMessage 或 DELETE /api/sessions/{id}/messages/{messageId}。会话在跑、找不到、不是能删的类型时抛错。 */
+export async function deleteMessage(sessionId: string, id: string): Promise<MessageDeleteResult> {
+  const s = await wailsService();
+  const fn = svcMethod(s, "DeleteMessage", "deleteMessage");
+  const raw = fn
+    ? await fn(sessionId, id)
+    : await http(`/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return {
+    removed: Number(pick(raw, "removed", "Removed") || 0),
+    ids: Array.isArray(pick(raw, "ids", "IDs")) ? (pick(raw, "ids", "IDs") as string[]) : [],
+    checkpointTails: Number(pick(raw, "checkpointTails", "CheckpointTails") || 0),
+    summaryMayRetain: bool(pick(raw, "summaryMayRetain", "SummaryMayRetain")),
+    briefKept: bool(pick(raw, "briefKept", "BriefKept")),
+  };
 }
 
 /** archiveSession 走 ArchiveSession 或 POST /api/sessions/{id}/archive。archived 传给 ArchiveSession，放进请求体。 */

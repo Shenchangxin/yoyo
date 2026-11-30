@@ -28,7 +28,7 @@ func NeedsConfirm(method string) bool {
 	case "key.set", "provider.upsert", "provider.delete",
 		"workspace.apply_hunks", "workspace.reverse_hunks",
 		"harness.checkout", "harness.rollback", "evolve.run", "update.apply",
-		"mcp.replace", "thread.delete", "computer.allow", "pages.delete",
+		"mcp.replace", "thread.delete", "thread.message.delete", "computer.allow", "pages.delete",
 		"packs.uninstall", "skills.uninstall",
 		"video.providers.upsert", "video.providers.delete",
 		"connections.upsert", "connections.delete",

@@ -3,7 +3,7 @@
  * 不拥有：建议从哪来、点了「对」怎么并（Go 的 memory/tidy.go、app/brief_tidy.go）；卡怎么画（WorkPane）。
  */
 
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { memoryTidy } from "../../lib/client";
 import type { BriefCard } from "./work-model.ts";
 
@@ -27,14 +27,14 @@ export async function settleTidy(card: BriefCard, which: "primary" | "secondary"
     const got = await memoryTidy(id, accept);
     if (!got.ok) {
       const why = got.error.replace(/^memory:\s*/, "").trim();
-      toast(why || (zh ? "这条建议没办成。" : "That suggestion could not be applied."));
+      toast.error(why || (zh ? "这条建议没办成。" : "That suggestion could not be applied."));
       return false;
     }
     if (accept) toast(zh ? "已经并成一条。记忆页里可以撤销。" : "Merged. You can undo it on the Memory page.");
     else toast(zh ? "好的，以后不再问这两条。" : "Got it. These two will not be asked again.");
     return true;
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e || ""));
+    toast.error(e instanceof Error ? e.message : String(e || ""));
     return false;
   }
 }

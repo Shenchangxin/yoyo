@@ -511,6 +511,13 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 		}
 		_ = json.Unmarshal(params, &p)
 		return map[string]any{"ok": true}, a.DeleteSession(p.Session)
+	case "thread.message.delete":
+		var p struct {
+			Session string `json:"session"`
+			ID      string `json:"id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		return a.DeleteMessage(p.Session, p.ID)
 	case "thread.archive":
 		var p struct {
 			Session  string `json:"session"`

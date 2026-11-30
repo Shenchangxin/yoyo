@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import * as api from "../../lib/client";
 import { useCopy } from "../../lib/i18n";
 import { wallpaperVeil } from "../../lib/skin/extract";

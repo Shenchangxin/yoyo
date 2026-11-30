@@ -1,8 +1,7 @@
 import { create } from "zustand";
 import type { LearnLane, LearnScopeSpec } from "./learn-scope";
-import type { AuthMode, CanvasFocus, HarnessTab, Lab, Notice, SettingsTab, Surface, Thread, ThreadChannel, VideoMode, VideoPane } from "./protocol";
+import type { AuthMode, CanvasFocus, HarnessTab, Lab, SettingsTab, Surface, Thread, ThreadChannel, VideoMode, VideoPane } from "./protocol";
 import { isCanvasWorldPane, isYingcePane, threadChannel } from "./protocol";
-import { noticeExpired } from "./notices";
 import { isHarnessTab, labFromTab, surfaceForLab, tabFromLab } from "./surface";
 import type { VoicePhase } from "../features/presence/types";
 
@@ -46,8 +45,6 @@ type UIState = {
   sidebarCollapsed: boolean;
   sidebarHover: boolean;
   outlineCollapsed: boolean;
-  notices: Notice[];
-  noticesOpen: boolean;
   /** 还没有对话时选中的权限，套到下一次创建的会话。 */
   pendingAuthMode: AuthMode | null;
   /** 请求重命名时递增，让标题进入编辑。 */
@@ -117,12 +114,6 @@ type UIState = {
   setSidebarCollapsed: (v: boolean | ((p: boolean) => boolean)) => void;
   setSidebarHover: (v: boolean) => void;
   setOutlineCollapsed: (v: boolean | ((p: boolean) => boolean)) => void;
-  pushNotice: (n: Notice) => void;
-  dismissNotice: (id: string) => void;
-  dismissNoticesFor: (sessionId: string) => void;
-  pruneNotices: (now?: number) => void;
-  setNoticesOpen: (v: boolean | ((p: boolean) => boolean)) => void;
-  clearNotices: () => void;
   setPendingAuthMode: (mode: AuthMode | null) => void;
   voicePhase: VoicePhase;
   setVoicePhase: (v: VoicePhase) => void;
@@ -326,8 +317,6 @@ export const useUI = create<UIState>((set, get) => ({
   sidebarCollapsed: readCollapsed(),
   sidebarHover: false,
   outlineCollapsed: readOutlineCollapsed(),
-  notices: [],
-  noticesOpen: false,
   pendingAuthMode: null,
   renameTick: 0,
   /** 切换实验室，并让表面和页签跟着走。离开智能体时记下页签。lab 与 agent 比较是否相等，与 agent 比较是否不等，传给 tabFromLab，传给 surfaceForLab，写入字段 lab。 */
@@ -597,26 +586,6 @@ export const useUI = create<UIState>((set, get) => ({
       writeFlag("yoyo-outline-collapsed", outlineCollapsed);
       return { outlineCollapsed };
     }),
-  // 同一条通知可能从实时补齐和流各到一次，按 id 只留一条。
-  /** pushNotice 比窗口更旧的重放在这里丢掉，其余交给 pruneNotices 变旧。列表保留最新的 30 条。n 读取 id，传给 noticeExpired。 */
-  pushNotice: (n) => set((s) => (s.notices.some((x) => x.id === n.id) || noticeExpired(n)
-    ? s
-    : { notices: [n, ...s.notices.filter((x) => !noticeExpired(x))].slice(0, 30) })),
-  /** 按 id 关掉一条通知。 */
-  dismissNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
-  /** 关掉属于该会话的通知。没有匹配时保持原状态。sessionId 与 n.sessionId 比较是否相等，与 n.sessionId 比较是否不等。 */
-  dismissNoticesFor: (sessionId) => set((s) => (s.notices.some((n) => n.sessionId === sessionId)
-    ? { notices: s.notices.filter((n) => n.sessionId !== sessionId) }
-    : s)),
-  /** 丢掉已过期的通知。没有变化时保持原状态。now 传给 noticeExpired。 */
-  pruneNotices: (now = Date.now()) => set((s) => {
-    const kept = s.notices.filter((n) => !noticeExpired(n, now));
-    return kept.length === s.notices.length ? s : { notices: kept };
-  }),
-  /** 打开或关掉通知列表。v 用 typeof 看类型，作为分支结果，被调用，并传入 s.noticesOpen。 */
-  setNoticesOpen: (v) => set((s) => ({ noticesOpen: typeof v === "function" ? v(s.noticesOpen) : v })),
-  /** 清空通知。 */
-  clearNotices: () => set({ notices: [] }),
   /** 记下还没有对话时选中的权限模式。mode 写入字段 pendingAuthMode。 */
   setPendingAuthMode: (mode) => set({ pendingAuthMode: mode }),
   voicePhase: "off",

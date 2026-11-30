@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { ProgressHairline } from "../../components/ui/progress-hairline";
 import { useCopy } from "../../lib/i18n";

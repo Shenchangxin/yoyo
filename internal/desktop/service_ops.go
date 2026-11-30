@@ -53,6 +53,22 @@ func (s *Service) DeleteSession(id string) (map[string]any, error) {
 	return map[string]any{"ok": err == nil, "id": id}, err
 }
 
+// DeleteMessage 在 RPC 非空时调用 thread.message.delete，否则 App.DeleteMessage。成功后发出 yoyo:sessions，让界面重读这条会话。
+// 删掉的事件和关联数据怎么收拾见 app/message_delete.go。
+func (s *Service) DeleteMessage(sessionID, id string) (app.MessageDeleteResult, error) {
+	var res app.MessageDeleteResult
+	var err error
+	if s.RPC != nil {
+		res, err = decode[app.MessageDeleteResult](s.call("thread.message.delete", map[string]any{"session": sessionID, "id": id}))
+	} else {
+		res, err = s.App.DeleteMessage(sessionID, id)
+	}
+	if err == nil {
+		s.emitSessions(sessionID)
+	}
+	return res, err
+}
+
 // ArchiveSession 在 RPC 非空时调用 thread.archive，否则 App.ArchiveSession。成功后发出 yoyo:sessions。
 // id 在 RPC 非空时作为 thread.archive 的 session。否则传给 App.ArchiveSession。
 // archived 在 RPC 非空时放进 thread.archive。否则传给 App.ArchiveSession。

@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { buddy, type BuddyDisk, type BuddyPrefs, type BuddyView } from "../../lib/client";
 import { useCopy } from "../../lib/i18n";

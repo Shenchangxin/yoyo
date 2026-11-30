@@ -174,6 +174,9 @@ type App struct {
 	briefBusy   bool
 
 	reachMu sync.Mutex
+	// noticeSink 是桌面层装上的系统通知出口，见 reach_notice.go。
+	noticeMu   sync.Mutex
+	noticeSink func(ReachNotice) bool
 
 	bookMu     sync.Mutex
 	book       *initiative.Store

@@ -24,6 +24,9 @@ type Item struct {
 	Topic   string `json:"topic,omitempty"`
 	Source  string `json:"source,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// Tier 是相关度分档，At 是取到的时间，见 relevance.go。
+	Tier string `json:"tier,omitempty"`
+	At   string `json:"at,omitempty"`
 }
 
 // Log 记下下次检索时间、轮到哪个来源，以及还没说出口的那一条。
@@ -35,6 +38,16 @@ type Log struct {
 	UserAt  string   `json:"userAt,omitempty"`
 	Skip    []string `json:"skip,omitempty"`
 	Pending *Item    `json:"pending,omitempty"`
+	// 下面是分流和冷却的账，见 relevance.go。
+	Stats     map[string]Stat
+	Interests map[string]Interest
+	Sent      []Sent
+	ProbeDay  string
+	ProbeN    int
+	Dry       int
+	NoticeDay string
+	NoticeN   int
+	NoticeAt  string
 }
 
 // Lines 留下能拿去检索的短句。密钥、链接和过长的句子丢掉。

@@ -7,10 +7,10 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Activity, ArrowRight, Brain, Calendar, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Folder, FolderOpen, GitBranch, Inbox, Info, ListChecks, Mail, MapPin, Megaphone, MessageCircle, Monitor, Moon, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { orchestratorAct, orchestratorDecide, orchestratorDeliver, orchestratorView, inboxDismiss, inboxRead, memoryEdit, memoryMute, memoryForget, memoryList, memoryWrite, personalAnswer, personalDecide, type DeskMute } from "../../lib/client";
 import { isTidyCard, settleTidy } from "./brief-tidy.ts";
-import type { Attachment, FileHit, Notice, SkillInfo } from "../../lib/protocol";
+import type { Attachment, FileHit, SkillInfo } from "../../lib/protocol";
 import { dateLocale, useCopy } from "../../lib/i18n";
 import { cn } from "../../lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
@@ -57,9 +57,6 @@ export function WorkPane(props: {
   onFocusGroup?: (id: string) => void;
   onResolve?: (id: string, decision: string) => void;
   onOpenThread?: (id: string) => void;
-  notices?: Notice[];
-  onNotice?: (n: Notice) => void;
-  onClearNotices?: () => void;
   level?: ProactiveLevel;
   onLevel?: (level: ProactiveLevel) => void;
   onBriefTimes?: (times: BriefPrefs) => void;
@@ -242,9 +239,6 @@ export function WorkPane(props: {
               focusEdition={focusEdition}
               level={props.level || "normal"}
               onLevel={props.onLevel}
-              notices={props.notices || []}
-              onNotice={props.onNotice}
-              onClearNotices={props.onClearNotices}
               onDecide={async (id, kind) => { await orchestratorDecide(id, kind); await load(); }}
               onDraft={props.onDraft}
               onResolve={(id, decision) => {
@@ -336,9 +330,6 @@ function Now(props: {
   focusEdition: { target: BriefTarget | null; nonce: number };
   level: ProactiveLevel;
   onLevel?: (level: ProactiveLevel) => void;
-  notices: Notice[];
-  onNotice?: (n: Notice) => void;
-  onClearNotices?: () => void;
   onDecide: (id: string, kind: string) => Promise<void>;
   onDraft: (text: string) => void;
   onResolve: (id: string, decision: string) => void;
@@ -465,9 +456,6 @@ function Now(props: {
       <DeskMenu
         level={props.level}
         onLevel={props.onLevel}
-        notices={props.notices}
-        onNotice={props.onNotice}
-        onClearNotices={props.onClearNotices}
         onPrefs={() => setPrefsOpen(true)}
       />
       <p className="flex h-8 items-center justify-center text-ui-footnote text-muted">{today}</p>
@@ -528,9 +516,6 @@ function Now(props: {
 function DeskMenu(props: {
   level: ProactiveLevel;
   onLevel?: (level: ProactiveLevel) => void;
-  notices: Notice[];
-  onNotice?: (n: Notice) => void;
-  onClearNotices?: () => void;
   onPrefs: () => void;
 }) {
   const copy = useCopy();
@@ -550,7 +535,6 @@ function DeskMenu(props: {
           data-testid="desk-menu"
         >
           <SlidersHorizontal className="size-4" />
-          {props.notices.length ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" aria-hidden /> : null}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
@@ -563,21 +547,6 @@ function DeskMenu(props: {
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={props.onPrefs}>{d.prefs}</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{d.activity}</DropdownMenuLabel>
-        {props.notices.length ? (
-          <>
-            {props.notices.slice(0, 6).map((n) => (
-              <DropdownMenuItem key={n.id} onSelect={() => props.onNotice?.(n)} className="flex-col items-start gap-0">
-                <span className="w-full truncate">{n.title}</span>
-                {n.body ? <span className="w-full truncate text-ui-caption text-muted">{n.body}</span> : null}
-              </DropdownMenuItem>
-            ))}
-            {props.onClearNotices ? <DropdownMenuItem onSelect={() => props.onClearNotices?.()} className="text-muted">{d.activityClear}</DropdownMenuItem> : null}
-          </>
-        ) : (
-          <p className="px-2 py-1.5 text-ui-footnote text-muted">{d.activityEmpty}</p>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -1,9 +1,9 @@
-﻿/**
+/**
  * 拥有：MCP 和插件的设置，两块都排在「MCP 与插件」页。
  * 不拥有：连接应用。启动、停止和替换会调用 api 改状态。
  */
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Braces, Plus } from "lucide-react";
 import { useCopy } from "../../lib/i18n";
 import { asArray, str } from "../../lib/normalize";

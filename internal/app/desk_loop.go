@@ -133,7 +133,7 @@ func briefingDelivers(b initiative.Briefing) bool {
 		if signal.Class == "ticket" || signal.Code == "welcome" {
 			continue
 		}
-		if signal.Speak || (signal.Held && signal.Code == "reach") {
+		if signal.Speak {
 			return true
 		}
 	}
@@ -153,9 +153,10 @@ func (appHost *deskHost) deliverSpeaks(sessionID string, b initiative.Briefing, 
 		day = now.Format("2006-01-02")
 	}
 	quiet := store.Quiet(day)
-	daily := reach.AllowanceFor(appHost.app.reachPace(now)).Daily
+	allow, _ := appHost.app.reachBudget(now)
+	daily := allow.Daily
 	if daily < 1 {
-		daily = 12
+		daily = 1
 	}
 	sentCount := store.ReachSent(day)
 	var sent []initiative.Signal
@@ -178,6 +179,12 @@ func (appHost *deskHost) deliverSpeaks(sessionID string, b initiative.Briefing, 
 		}
 		if signal.Code == "reach" {
 			sentCount++
+			// 强相关写进主会话之后记进已发出的账，人点「有用 / 没用」时才有地方学。
+			appHost.app.updateReachLog(func(l *reach.Log) {
+				if l.Pending != nil && reach.ID(l.Pending.URL) == signal.ID {
+					l.Keep(*l.Pending, now)
+				}
+			})
 		}
 		appHost.app.imSpeak(signal, note)
 		sent = append(sent, signal)

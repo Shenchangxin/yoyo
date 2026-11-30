@@ -18,6 +18,13 @@ type DeskConfig struct {
 	QuietStart   string `yaml:"quiet_start,omitempty" json:"quiet_start,omitempty"`
 	QuietEnd     string `yaml:"quiet_end,omitempty" json:"quiet_end,omitempty"`
 	QuietWeekend bool   `yaml:"quiet_weekend,omitempty" json:"quiet_weekend,omitempty"`
+	ReachNotice  string `yaml:"reach_notice,omitempty" json:"reach_notice,omitempty"`
+}
+
+// ReachStrongOnly 在 ReachNotice 为 strong 时为真：资讯只有强相关才推进主会话，中等相关的不再弹系统通知，也不花检索。
+// 空或 notify 是默认：中等相关的资讯弹一次系统通知。
+func (d DeskConfig) ReachStrongOnly() bool {
+	return strings.TrimSpace(d.ReachNotice) == "strong"
 }
 
 // Quiet 在 t 落进安静时段时为真。开始那一分钟算在里面，结束那一分钟不算。

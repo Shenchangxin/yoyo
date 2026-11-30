@@ -3,7 +3,7 @@
  * 不拥有：按钮长什么样，也不判断该出现哪些按钮（buddy-model.ts）。行、详情和对话框都调这里。
  */
 
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { buddy, openPath, openURL, type BuddyConfigPatch, type BuddyView } from "../../lib/client";
 import { copy } from "../../lib/copy";
 import type { BuddyAction, BuddyMenuItem } from "./buddy-model";

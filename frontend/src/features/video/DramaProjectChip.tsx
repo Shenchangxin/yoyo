@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Check, ChevronDown, Film, LayoutGrid, Plus } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { cn } from "../../lib/utils";
 import { useCopy } from "../../lib/i18n";

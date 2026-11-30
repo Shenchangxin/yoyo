@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { usePaneScroll } from "./pane-scroll";
 import { Check, ChevronLeft, FileText, FolderOpen, Maximize2, MessageSquare, RotateCcw, Square } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { StatusDot } from "../../components/ui/status-dot";
 import { Tooltip } from "../../components/ui/tooltip";
