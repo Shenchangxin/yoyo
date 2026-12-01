@@ -63,7 +63,8 @@ func enumCompanionShape(hwnd uintptr, lparam uintptr) uintptr {
 	w := int(wr.right - wr.left)
 	h := int(wr.bottom - wr.top)
 	// 嵌套的 Chromium 窗口常常只有几十像素，或者父窗口已经改了大小而子窗口还是旧尺寸。把宠物裁剪缩放到它们上面会挡住通话页。通话中丢掉这份旧裁剪。
-	switch companionChildRegion(w, h, shapeParentW, shapeParentH, companionInteractive.Load()) {
+	pw, ph := shapeParent()
+	switch companionChildRegion(w, h, pw, ph, companionInteractive.Load()) {
 	case companionChildClear:
 		clearWindowRgn(w32.HWND(hwnd))
 	case companionChildSkip:
@@ -153,8 +154,7 @@ func applyCompanionShape(win application.Window, caption bool) {
 	if procReady(procGetWindowRect) {
 		var wr winRect
 		if okr, _, _ := procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&wr))); okr != 0 {
-			shapeParentW = int(wr.right - wr.left)
-			shapeParentH = int(wr.bottom - wr.top)
+			setShapeParent(int(wr.right-wr.left), int(wr.bottom-wr.top))
 		}
 	}
 	setWindowCompanionRgn(hwnd, caption)
@@ -262,7 +262,7 @@ func leftMouseDown() bool {
 	if !procReady(procGetAsyncKeyState) {
 		return false
 	}
-	v, _, _ := procGetAsyncKeyState.Call(vkLButton)
+	v, _, _ := procGetAsyncKeyState.Call(primaryMouseKey())
 	return v&0x8000 != 0
 }
 

@@ -26,6 +26,9 @@ const (
 // errf 用一句英文错误文本造 error。这些句子是返回给调用方的字面量，前端按它们挑文案。
 func errf(msg string) error { return errors.New(msg) }
 
+// ErrNotDue 表示还没到她先开口的时候。调用方用 errors.Is 判断，不要比较错误文本。
+var ErrNotDue = errors.New("not due")
+
 // newID 返回 8 字节随机数的十六进制，用作偶像、对话、记录和图片的 id。
 func newID() string {
 	var b [8]byte

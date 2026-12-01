@@ -13,7 +13,9 @@ import (
 // 这样收尾的判断（drainStep / cancelDrain）可以一拍一拍地手动推进。busy 为真时放一个正在跑的会话回合。
 func drainingDaemon(t *testing.T, busy bool) *App {
 	t.Helper()
-	a := &App{Home: &home.Dir{Root: t.TempDir()}}
+	// 两档简报关掉：cancelDrain 会把送达循环接回来，循环第一拍的 briefTick 在 08:30、21:30 后两小时内会去写简报。
+	// 这个假 daemon 没有 Refs，写简报会在 MainSession 里空指针，测试就成了跟时钟有关的。
+	a := &App{Home: &home.Dir{Root: t.TempDir()}, Config: Config{Desk: DeskConfig{BriefMorning: "off", BriefEvening: "off"}}}
 	if err := os.MkdirAll(a.Home.Root, 0o755); err != nil {
 		t.Fatal(err)
 	}

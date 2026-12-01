@@ -162,6 +162,8 @@ type App struct {
 	mu   sync.Mutex
 	runs map[string]*runSlot
 
+	reachSched reachSchedule
+
 	deskMu sync.Mutex
 	desk   *desk.Host
 	orch   *superagent.Runtime

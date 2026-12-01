@@ -22,6 +22,7 @@ type nativeStrings struct {
 	Help, About, Doctor, Logs                                                                string
 	Show, Hide, ShowCompanion, HideCompanion, NewChat, Pause, Resume                         string
 	Companion, FocusMode, ResetPosition, OpenChat, VoiceCall, HangUp                         string
+	ReachLater, ReachAllow                                                                   string
 	ReviewApproval, StartAtLogin, StopTask, SettingsEllipsis                                 string
 	StatusIdle, StatusPaused, StatusApproval, WakeHint                                       string
 	ChooseWorkspace, AttachFiles                                                             string
@@ -36,6 +37,7 @@ var nativeEN = nativeStrings{
 	Help: "Help", About: "About Yoyo", Doctor: "Doctor", Logs: "Logs",
 	Show: "Show Yoyo", Hide: "Hide window", ShowCompanion: "Show pet", HideCompanion: "Hide pet", NewChat: "New chat", Pause: "Pause", Resume: "Resume",
 	Companion: "Desktop pet", FocusMode: "Focus mode", ResetPosition: "Reset position", OpenChat: "Open chat", VoiceCall: "Voice call", HangUp: "Hang up",
+	ReachLater: "Not now (today)", ReachAllow: "Let her speak first",
 	ReviewApproval: "Review approval…", StartAtLogin: "Start at login", StopTask: "Stop current task", SettingsEllipsis: "Settings…",
 	StatusIdle: "Idle", StatusPaused: "Paused", StatusApproval: "Needs approval", WakeHint: "Ctrl+Shift+Y to show",
 	ChooseWorkspace: "Choose workspace", AttachFiles: "Attach files",
@@ -50,6 +52,7 @@ var nativeZH = nativeStrings{
 	Help: "帮助", About: "关于 Yoyo", Doctor: "Doctor", Logs: "日志",
 	Show: "显示 Yoyo", Hide: "隐藏窗口", ShowCompanion: "显示宠物", HideCompanion: "隐藏宠物", NewChat: "新对话", Pause: "暂停", Resume: "继续",
 	Companion: "桌面宠物", FocusMode: "专注模式", ResetPosition: "重置位置", OpenChat: "打开对话", VoiceCall: "语音通话", HangUp: "挂断",
+	ReachLater: "今天先别打扰", ReachAllow: "让她先开口",
 	ReviewApproval: "处理审批…", StartAtLogin: "开机启动", StopTask: "停止当前任务", SettingsEllipsis: "设置…",
 	StatusIdle: "空闲", StatusPaused: "已暂停", StatusApproval: "待审批", WakeHint: "Ctrl+Shift+Y 显示窗口",
 	ChooseWorkspace: "选择工作区", AttachFiles: "附加文件",

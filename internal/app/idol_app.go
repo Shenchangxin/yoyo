@@ -359,6 +359,8 @@ func (appHost *idolHost) IdolCall(op, payload string) (string, error) {
 		return idolJSON(appHost.app.Idols.View().Stats(now))
 	case "reach":
 		return appHost.app.idolReach(ref.IdolID, now)
+	case "reach_take":
+		return idolJSON(appHost.app.takeIdolReach(now))
 	case "new_conversation":
 		var id string
 		err := appHost.app.Idols.Update(func(st *idol.State) error {
@@ -535,15 +537,24 @@ func (appHost *idolHost) idolReach(idolID string, now time.Time) (string, error)
 	if idolID == "" || appHost.app.IsPaused() || idolTalking(idolID, now) {
 		return idolJSON(map[string]any{"due": false})
 	}
+	if appHost.app.idolReachMuted(now) || reachHeld(appHost.app.Config.Desk, now, reachDisturbed()) {
+		return idolJSON(map[string]any{"due": false})
+	}
+	release, claimed := claimIdolReach(idolID)
+	if !claimed {
+		return idolJSON(map[string]any{"due": false})
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	res, err := appHost.app.idolEngine().Reach(ctx, idolID, now)
-	if err != nil && err.Error() == "not due" {
+	if err != nil && (errors.Is(err, idol.ErrNotDue) || err.Error() == "not due") {
 		return idolJSON(map[string]any{"due": false})
 	}
 	if err != nil {
 		return "", err
 	}
+	appHost.app.noteIdolReach(idolID, now)
 	return idolJSON(map[string]any{"due": true, "idol_id": idolID, "record_id": res.RecordID, "speak": res.Speak, "caption": res.Caption, "emotion": res.Emotion})
 }
 

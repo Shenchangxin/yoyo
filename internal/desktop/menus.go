@@ -268,6 +268,21 @@ func (s *Service) rebuildCompanionMenu() {
 		stop.SetEnabled(false)
 	}
 	menu.AddSeparator()
+	held := false
+	if s.App != nil {
+		held, _ = s.App.IdolReachMute()
+	}
+	if held {
+		menu.Add(n.ReachAllow).OnClick(func(ctx *application.Context) {
+			_, _ = s.DeskFeedback("idol-reach", "unmute", "")
+			s.refreshChrome()
+		})
+	} else {
+		menu.Add(n.ReachLater).OnClick(func(ctx *application.Context) {
+			_, _ = s.DeskFeedback("idol-reach", "later", "")
+			s.refreshChrome()
+		})
+	}
 	menu.Add(n.ResetPosition).OnClick(func(ctx *application.Context) {
 		s.ResetCompanion()
 	})

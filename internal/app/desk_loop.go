@@ -134,6 +134,7 @@ func (appHost *deskHost) deskTick(now time.Time) {
 	}
 	appHost.app.briefTick(now)
 	appHost.app.imFlush(now)
+	appHost.app.idolReachTick(now)
 	snap := appHost.app.PoiRefresh()
 	if snap.Initiative == nil || !briefingDelivers(*snap.Initiative) {
 		return
