@@ -25,8 +25,20 @@ func testEngine(t *testing.T) (*Engine, context.CancelFunc) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.Bind(Bind{Poll: 15 * time.Millisecond, Lease: 80 * time.Millisecond})
-	go e.Run(ctx)
-	t.Cleanup(cancel)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.Run(ctx)
+	}()
+	// 清理按后进先出：这条先于 TempDir 的删除。先停 Run，再等已领取的任务写完，目录才删得掉（Windows 上尤其如此）。
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		deadline := time.Now().Add(5 * time.Second)
+		for e.Busy() > 0 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	return e, cancel
 }
 
