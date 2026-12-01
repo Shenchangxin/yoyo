@@ -58,10 +58,14 @@ export function CompanionApp() {
   const [now, setNow] = useState(() => Date.now());
   const sessionRef = useRef("");
   const dragged = useRef(false);
+  const lastPlace = useRef(0);
   const pulseChannel = useRef(false);
+  const inCallRef = useRef(false);
+  const reachBusy = useRef(false);
 
   /** 把空闲计时拨回现在。 */
   const bump = () => { idleAt.current = Date.now(); };
+  inCallRef.current = inCall;
 
   /** 合并一条脉搏并让宠物动一下。next 读取 session，传给 mergePulse。 */
   const applyPulse = (next: CompanionPulse) => {
@@ -107,7 +111,10 @@ export function CompanionApp() {
     const t = window.setInterval(() => {
       void api.health().then((h) => {
         setPaused(!!h.paused);
-        if (h.paused) setInCall(false);
+        if (h.paused) {
+          if (inCallRef.current) void api.setCompanionCall(false);
+          setInCall(false);
+        }
       }).catch(() => {});
     }, 2000);
     return () => window.clearInterval(t);
@@ -117,12 +124,16 @@ export function CompanionApp() {
     if (inCall) return;
     /** 问一句主动搭话，有字幕就留下，并记住是哪一位说的。 */
     const tick = () => {
-      void api.idolCall("reach", {}).then((r) => {
+      if (reachBusy.current) return;
+      reachBusy.current = true;
+      // 判断和生成都在后端的送达循环里；这里只取一句已经备好的，取的同时也是告诉后端宠物还在看。
+      void api.idolCall("reach_take", {}).then((r) => {
         const line = String(r?.caption || r?.speak || "").trim();
         if (line) setReach({ line, idol: String(r?.idol_id || ""), at: Date.now() });
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => { reachBusy.current = false; });
     };
-    const id = window.setInterval(tick, 45000);
+    tick();
+    const id = window.setInterval(tick, 20000);
     return () => window.clearInterval(id);
   }, [inCall]);
 
@@ -208,7 +219,7 @@ export function CompanionApp() {
         return next.length > KEEP ? next.slice(-KEEP) : next;
       });
       if (itemStartsWork(it)) setRunning(true);
-      if (it.type === "turn_end") setRunning(false);
+      if (it.type === "turn_end") { setRunning(false); void pull(); }
       if (pulseChannel.current) {
         if (itemEndsWork(it)) {
           setPulse((cur) => (cur?.kind === "loading" ? { ...cur, until: Date.now() } : cur));
@@ -281,19 +292,28 @@ export function CompanionApp() {
   });
   const showLine = !!shownPulse || emotion.live || loading || emotion.tips === "approval" || emotion.tips === "ask" || waiting > 0;
   const bubbleRef = useRef<HTMLButtonElement>(null);
+  const capSent = useRef<{ on: boolean; w: number; h: number } | null>(null);
   const scrollRef = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
     const el = bubbleRef.current;
     if (!showLine || !el) {
-      void api.setCompanionCaption(false);
+      if (capSent.current?.on !== false) {
+        capSent.current = { on: false, w: 0, h: 0 };
+        void api.setCompanionCaption(false);
+      }
       return;
     }
     /** 把气泡尺寸交给窗口，并滚到底。 */
     const publish = () => {
       const box = scrollRef.current;
       if (box) box.scrollTop = box.scrollHeight;
-      void api.setCompanionCaptionSize(el.offsetWidth, el.offsetHeight);
+      const w = Math.round(el.offsetWidth);
+      const h = Math.round(el.offsetHeight);
+      const last = capSent.current;
+      if (last && last.on && last.w === w && last.h === h) return;
+      capSent.current = { on: true, w, h };
+      void api.setCompanionCaptionSize(w, h);
       void api.setCompanionCaption(true);
     };
     publish();
@@ -302,7 +322,7 @@ export function CompanionApp() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [showLine, line, loading]);
-  useEffect(() => () => { void api.setCompanionCaption(false); }, []);
+  useEffect(() => () => { capSent.current = null; void api.setCompanionCaption(false); }, []);
 
   const grab = useRef<{ dx: number; dy: number; sx: number; sy: number } | null>(null);
   /** 按下时记下拖动起点，点在按钮上则放过。e 读取 button、target、screenX、screenY、currentTarget、pointerId。 */
@@ -317,9 +337,13 @@ export function CompanionApp() {
   const dragMove = (e: ReactPointerEvent<HTMLElement>) => {
     const g = grab.current;
     if (!e.buttons || !g) return;
-    if (Math.abs(e.screenX - g.sx) + Math.abs(e.screenY - g.sy) > 3) dragged.current = true;
+    if (Math.abs(e.screenX - g.sx) >= 4 || Math.abs(e.screenY - g.sy) >= 4) dragged.current = true;
     if (!/Windows/i.test(navigator.userAgent)) {
-      void api.placeCompanion(e.screenX - g.dx, e.screenY - g.dy);
+      const t = performance.now();
+      if (t - lastPlace.current >= 16) {
+        lastPlace.current = t;
+        void api.placeCompanion(e.screenX - g.dx, e.screenY - g.dy);
+      }
     }
   };
   /** 松开时结束拖动。 */
@@ -329,6 +353,8 @@ export function CompanionApp() {
   const open = () => {
     if (!activePulse && reachLive) {
       void api.idolCall("raise", { idol_id: reachLive.idol || pinnedID });
+      // 人点开了她先开口的那句：记成「用上了」，主动程度按接受率收放时才有数据。
+      void api.deskFeedback("idol-reach", "used").catch(() => false);
       setReach(null);
       return;
     }
@@ -356,7 +382,7 @@ export function CompanionApp() {
           portrait={face}
           kind={idolKind}
           stand={idolStand}
-          onHangup={() => setInCall(false)}
+          onHangup={() => { setInCall(false); void api.setCompanionCall(false); }}
         />
       </div>
     );
@@ -375,6 +401,10 @@ export function CompanionApp() {
         data-emotion={emotion.emotionId}
         data-live={emotion.live ? "true" : undefined}
         data-loading={loading ? "true" : undefined}
+        role="button"
+        tabIndex={0}
+        aria-label={line || "Yoyo"}
+        onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
         onPointerEnter={() => bump()}
         onPointerDown={dragStart}
         onPointerMove={dragMove}

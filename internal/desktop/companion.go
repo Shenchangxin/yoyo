@@ -24,7 +24,7 @@ func companionOrigin() (x, y int) {
 }
 
 // companionWorkBoxes 收集每块屏幕的工作区。工作区没有尺寸时用屏幕边界。取不到应用时返回 nil。
-func companionWorkBoxes() []hitBox {
+func companionWorkBoxesLive() []hitBox {
 	gui := application.Get()
 	if gui == nil {
 		return nil
@@ -102,7 +102,7 @@ func (s *Service) SetCompanionCaptionSize(w, h int) {
 
 // syncCompanionFrame 在窗口为空时返回。通话中只重贴窗口区域。空闲时把窗口改成宠物宽和字幕框高度，避开隐藏哨兵后夹住位置，再贴区域。
 func (s *Service) syncCompanionFrame() {
-	win := s.companion
+	win := s.companionWin()
 	if win == nil || s.companionCall.Load() {
 		if win != nil {
 			applyCompanionShape(win, s.companionCaption.Load() || s.companionCall.Load())
@@ -118,7 +118,9 @@ func (s *Service) syncCompanionFrame() {
 		return
 	}
 	w, h := win.Size()
-	nx, ny := clampCompanion(x, y)
+	wantY := s.captionLiftBack(y, on)
+	nx, ny := clampCompanion(x, wantY)
+	s.captionLiftNote(wantY, ny, on)
 	if nx != x || ny != y {
 		if s.companionClamping.CompareAndSwap(false, true) {
 			win.SetPosition(nx, ny)
@@ -135,14 +137,16 @@ func (s *Service) syncCompanionFrame() {
 // x 先交给 winsize.HiddenSentinel，再传给 clampCompanion。
 // y 先交给 winsize.HiddenSentinel，再传给 clampCompanion。
 func (s *Service) PlaceCompanion(x, y int) {
-	win := s.companion
+	win := s.companionWin()
 	if win == nil {
 		return
 	}
 	if winsize.HiddenSentinel(x, y) {
 		return
 	}
+	s.companionLift.Store(0)
 	nx, ny := clampCompanion(x, y)
+	s.noteCompanionPos(nx, ny)
 	wx, wy := win.Position()
 	if nx == wx && ny == wy {
 		return
@@ -173,7 +177,7 @@ func (s *Service) pinCompanion(win application.Window) {
 
 // companionShown 在宠物窗口还在且没有被收起时返回真。
 func (s *Service) companionShown() bool {
-	return s.companion != nil && !s.companionDismissed.Load()
+	return s.companionWin() != nil && !s.companionDismissed.Load()
 }
 
 // companionIgnoresHits 在专注模式开着且不在通话中时返回真，点击会穿透。
@@ -194,7 +198,7 @@ func (s *Service) SetCompanionFocus(on bool) {
 func (s *Service) syncCompanionClickThrough() {
 	through := s.companionIgnoresHits()
 	companionClickThrough.Store(through)
-	win := s.companion
+	win := s.companionWin()
 	if win == nil {
 		return
 	}
@@ -206,10 +210,11 @@ func (s *Service) syncCompanionClickThrough() {
 
 // ResetCompanion 把宠物窗口放回 companionOrigin。没有窗口时返回。
 func (s *Service) ResetCompanion() {
-	win := s.companion
+	win := s.companionWin()
 	if win == nil {
 		return
 	}
+	s.clearCompanionPos()
 	nx, ny := companionOrigin()
 	win.SetPosition(nx, ny)
 }
@@ -236,7 +241,7 @@ func (s *Service) endCompanionCall(resizeAndRefresh bool) {
 		return
 	}
 	if resizeAndRefresh {
-		if win := s.companion; win != nil {
+		if win := s.companionWin(); win != nil {
 			s.restoreCompanionHome(win)
 			s.syncCompanionFrame()
 			s.syncCompanionClickThrough()
@@ -298,7 +303,7 @@ func (s *Service) restoreCompanionHome(win application.Window) {
 
 // applyCompanionCallGeometry 在通话中记住回家坐标，按右下角对齐放大到通话尺寸；窗口已经比宠物大 24 以上时不再改原点。然后关掉穿透并按字幕贴区域。通话关闭时同步外框和穿透；若当前不是专注穿透，再把 setCompanionPassthrough 设为真。
 func (s *Service) applyCompanionCallGeometry() {
-	win := s.companion
+	win := s.companionWin()
 	on := s.companionCall.Load()
 	companionInteractive.Store(on)
 	if win == nil {
@@ -332,7 +337,7 @@ func (s *Service) applyCompanionCallGeometry() {
 
 // settleCompanionShape 在 30、50、80、120、200、300 毫秒后再贴一次窗口区域，等 WebView 子窗口赶上通话尺寸。世代变了或正在退出则停下。
 func (s *Service) settleCompanionShape() {
-	if s == nil || s.companion == nil {
+	if s == nil || s.companionWin() == nil {
 		return
 	}
 	gen := s.companionShapeGen.Add(1)
@@ -349,7 +354,7 @@ func (s *Service) settleCompanionShape() {
 			if s.companionShapeGen.Load() != gen || s.quitting.Load() {
 				return
 			}
-			win := s.companion
+			win := s.companionWin()
 			if win == nil {
 				return
 			}
@@ -387,6 +392,7 @@ func (s *Service) OpenCompanionChat() {
 // syncCompanion 在配置关掉宠物时收起、关闭窗口，并发出 yoyo:companion 且值为 hidden。已经收起时只关闭并 refreshChrome。否则 OpenCompanion。
 // cfg 的 CompanionEnabled 为假时收起并关闭宠物。为真且尚未收起时调用 OpenCompanion。
 func (s *Service) syncCompanion(cfg app.Config) {
+	s.restoreCompanionHidden()
 	if !cfg.CompanionEnabled {
 		s.companionDismissed.Store(true)
 		s.CloseCompanion()
@@ -409,8 +415,7 @@ func (s *Service) PrepareCompanion() {
 // CloseCompanion 以不改尺寸的方式结束通话，清空窗口字段，并在 companionClosing 为真时关掉窗口，避免关闭钩子把它当成用户收起。
 func (s *Service) CloseCompanion() {
 	s.endCompanionCall(false)
-	win := s.companion
-	s.companion = nil
+	win := s.takeCompanion()
 	if win != nil {
 		s.companionClosing.Store(true)
 		win.Close()
@@ -427,11 +432,13 @@ func (s *Service) DismissCompanion() {
 
 // HideCompanion 调用 DismissCompanion。
 func (s *Service) HideCompanion() {
+	s.setCompanionHidden(true)
 	s.DismissCompanion()
 }
 
 // ShowCompanion 清掉收起标记。配置里宠物没开时返回 nil。否则 OpenCompanion。
 func (s *Service) ShowCompanion() error {
+	s.setCompanionHidden(false)
 	s.companionDismissed.Store(false)
 	if !s.GetConfig().CompanionEnabled {
 		return nil
@@ -455,17 +462,17 @@ func (s *Service) OpenCompanion() error {
 	}
 	s.companionDismissed.Store(false)
 	s.startCursorWatch()
-	if s.companion != nil {
-		s.companion.Show()
-		s.companion.SetAlwaysOnTop(true)
-		hideCompanionTaskbar(s.companion)
+	if cw := s.companionWin(); cw != nil {
+		cw.Show()
+		cw.SetAlwaysOnTop(true)
+		hideCompanionTaskbar(cw)
 		s.applyCompanionCallGeometry()
-		s.pinCompanion(s.companion)
+		s.pinCompanion(cw)
 		s.replayCompanionCall()
 		s.emitCompanion("shown")
 		return nil
 	}
-	x, y := companionOrigin()
+	x, y := s.companionStart()
 	opts := application.WebviewWindowOptions{
 		Name:                  companionWindowName,
 		Title:                 "Yoyo",
@@ -509,17 +516,16 @@ func (s *Service) OpenCompanion() error {
 		},
 	}
 	win := s.gui.Window.NewWithOptions(opts)
-	s.companion = win
+	s.setCompanion(win)
 	s.companionPlaced.Store(false)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if s.companion == win {
-			s.companion = nil
-		}
+		s.clearCompanionIf(win)
 		if s.Quitting() || s.companionClosing.Load() {
 			s.endCompanionCall(false)
 			return
 		}
 		s.companionDismissed.Store(true)
+		s.setCompanionHidden(true)
 		s.endCompanionCall(false)
 		s.emitCompanion("hidden")
 	})
@@ -529,11 +535,13 @@ func (s *Service) OpenCompanion() error {
 	if runtime.GOOS == "windows" {
 		win.OnWindowEvent(events.Windows.WindowEndMove, func(*application.WindowEvent) {
 			s.pinCompanion(win)
+			x, y := win.Position()
+			s.noteCompanionPos(x, y)
 		})
 	}
 	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		if s.companionPlaced.CompareAndSwap(false, true) {
-			px, py := companionOrigin()
+			px, py := s.companionStart()
 			s.applyCompanionCallGeometry()
 			win.SetPosition(px, py)
 			win.SetAlwaysOnTop(true)
@@ -561,7 +569,7 @@ func (s *Service) startCursorWatch() {
 		return
 	}
 	go func() {
-		tick := time.NewTicker(8 * time.Millisecond)
+		tick := time.NewTicker(companionWatchBusy)
 		defer tick.Stop()
 		var lastX, lastY float64
 		var grabX, grabY float64
@@ -569,16 +577,26 @@ func (s *Service) startCursorWatch() {
 		passthrough := true
 		var idlePins uint8
 		var lastCap bool
+		var idle bool
+		var lastJS time.Time
 		var lastWW, lastWH float64
 		for range tick.C {
 			if s.quitting.Load() {
 				return
 			}
-			win := s.companion
+			win := s.companionWin()
 			if win == nil || !win.IsVisible() {
 				armed, dragging, downPrev = false, false, false
 				lastWW, lastWH = 0, 0
+				if !idle {
+					idle = true
+					tick.Reset(companionWatchIdle)
+				}
 				continue
+			}
+			if idle {
+				idle = false
+				tick.Reset(companionWatchBusy)
 			}
 			caption := s.companionCaption.Load()
 			lx, ly, ww, wh, locOK := companionCursorLocal(win)
@@ -624,15 +642,17 @@ func (s *Service) startCursorWatch() {
 				}
 				if dragging {
 					ix, iy := clampCompanion(int(nx+0.5), int(ny+0.5))
+					s.companionLift.Store(0)
 					if ix != wx || iy != wy {
 						win.SetPosition(ix, iy)
 					}
+					s.noteCompanionPos(ix, iy)
 				}
 			}
 			downPrev = down
 			if !dragging {
 				idlePins++
-				if armed || idlePins >= 4 {
+				if armed || idlePins >= companionPinEvery {
 					idlePins = 0
 					s.pinCompanion(win)
 				}
@@ -645,6 +665,10 @@ func (s *Service) startCursorWatch() {
 			if absF(cx-lastX) < 0.25 && absF(cy-lastY) < 0.25 {
 				continue
 			}
+			if inCall || time.Since(lastJS) < companionCursorPushGap {
+				continue
+			}
+			lastJS = time.Now()
 			lastX, lastY = cx, cy
 			wx, wy := win.Position()
 			win.ExecJS("window.__yoyoCursor&&window.__yoyoCursor(" +

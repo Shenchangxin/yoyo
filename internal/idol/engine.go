@@ -514,7 +514,7 @@ func (e *Engine) Reach(ctx context.Context, idolID string, now time.Time) (TurnR
 		return TurnResult{}, errf("idol not found")
 	}
 	if !reachDue(&st, idol, now) {
-		return TurnResult{}, errf("not due")
+		return TurnResult{}, ErrNotDue
 	}
 	aff := st.affinityOf(idol.ID, now)
 	con, _ := currentOf(&st, idol.ID)
@@ -528,7 +528,7 @@ func (e *Engine) Reach(ctx context.Context, idolID string, now time.Time) (TurnR
 	return e.say(ctx, idol, msgs, "reach", now, func(live *State) error {
 		cur, ok := live.idol(idolID)
 		if !ok || !reachDue(live, cur, now) {
-			return errf("not due")
+			return ErrNotDue
 		}
 		live.Reaches = append(live.Reaches, ReachMark{IdolID: cur.ID, At: now})
 		return nil

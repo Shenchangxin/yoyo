@@ -50,7 +50,7 @@ func companionPulseTitle(kind, typ, fallback, text, tool, args string) string {
 				return clipRunes(s, 42)
 			}
 			if s := strings.TrimSpace(tool); s != "" {
-				return s
+				return clipRunes(s, 42)
 			}
 			return fallback
 		}

@@ -31,6 +31,9 @@ type Service struct {
 	gui                *application.App
 	win                application.Window
 	companion          application.Window
+	companionMu        sync.RWMutex
+	companionLift      atomic.Int32
+	companionStore     companionPersistence
 	companionDismissed atomic.Bool
 	companionPlaced    atomic.Bool
 	companionClosing   atomic.Bool
@@ -158,6 +161,7 @@ func (s *Service) SetLocale(locale string) error {
 // BeginQuit 把 quitting 标成真，关窗口时就不再收进托盘。
 func (s *Service) BeginQuit() {
 	s.quitting.Store(true)
+	s.flushCompanionState()
 }
 
 // Quitting 返回 BeginQuit 是否已经调用。
