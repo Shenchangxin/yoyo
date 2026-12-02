@@ -699,6 +699,7 @@ kbd,
 }
 .md-stream-caret {
   vertical-align: text-bottom;
+  animation: yoyo-caret-soft 1.1s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .md-stream-caret {
@@ -2209,6 +2210,11 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
   display: block;
 }
 
+@keyframes yoyo-caret-soft {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.2; }
+}
+
 .step-rail {
   position: relative;
 }
@@ -2226,8 +2232,19 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
 .step-row {
   transition: background-color var(--duration-fast) var(--ease-out);
 }
+.step-row-live {
+  background-color: color-mix(in srgb, var(--lift) 45%, transparent);
+}
 .step-row:hover {
   background-color: color-mix(in srgb, var(--lift) 55%, transparent);
+}
+
+@keyframes yoyo-glyph-in {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+.step-glyph-in {
+  animation: yoyo-glyph-in var(--duration-fast) var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2238,6 +2255,8 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
     color: var(--foreground);
   }
   .pulse-dot::after { animation: none; opacity: 0; }
+  .step-glyph-in { animation: none; }
+  .md-stream-caret { animation: none; opacity: 0.7; }
   .empty-rise { animation: none; }
   .creation-gallery-card:hover { transform: none; }
   .starter-tile { animation: none; }

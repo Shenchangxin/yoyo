@@ -345,11 +345,11 @@ export function Transcript(props: {
           render: () => (
             <article className={cn("assistant-letter group/turn flex min-w-0 gap-2.5", props.compact && "gap-2")} data-testid="agent-turn">
               {isGroupCardRow(row) ? (
-                <span className={cn("shrink-0", props.compact ? "w-8" : "w-9")} aria-hidden />
+                <span className={cn("shrink-0", props.compact ? "w-6" : "w-9")} aria-hidden />
               ) : worker ? (
                 <WorkerStamp agent={worker.agent} name={worker.name} compact={props.compact} />
               ) : (
-                <PresenceStamp size={props.compact ? 32 : 36} live={liveHere || (props.running && last)} className="mt-0.5 shrink-0" />
+                <PresenceStamp size={props.compact ? 24 : 36} live={liveHere || (props.running && last)} className="mt-0.5 shrink-0" />
               )}
               <div className="min-w-0 flex-1">
               {row.parts.map((part, pi) => (
@@ -1795,12 +1795,12 @@ function WorkerStamp({ agent, name, compact }: { agent: string; name: string; co
   const v = useBuddy((s) => s.list.find((x) => x.id === agent));
   return (
     <span
-      className={cn("mt-0.5 grid shrink-0 place-items-center rounded-full bg-lift text-foreground/80", compact ? "size-8" : "size-9")}
+      className={cn("mt-0.5 grid shrink-0 place-items-center rounded-full bg-lift text-foreground/80", compact ? "size-6" : "size-9")}
       title={v?.name || name}
       aria-hidden
       data-testid="worker-stamp"
     >
-      <BuddyMark v={v ?? { name }} className="size-4 border-0 text-ui-footnote" />
+      <BuddyMark v={v ?? { name }} className={cn("border-0 text-ui-footnote", compact ? "size-3" : "size-4")} />
     </span>
   );
 }

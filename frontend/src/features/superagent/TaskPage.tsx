@@ -47,6 +47,8 @@ export function TaskRead(props: {
   const ticket = props.ticket;
   const group = useNeeds((s) => (ticket?.group ? s.view?.groups?.find((row) => row.id === ticket.group) ?? null : null));
   const [lines, setLines] = useState<TaskLine[]>([]);
+  // 有一行模型还在写时读得更勤，正文才接得上一个字一个字长出来的节奏。
+  const [writing, setWriting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [moved, setMoved] = useState(0);
   const seen = useRef("");
@@ -74,11 +76,12 @@ export function TaskRead(props: {
       if (seen.current === sig) return;
       if (seen.current) setMoved(Date.now());
       seen.current = sig;
+      setWriting(rows.some((row) => row.live));
       setLines(rows);
     } catch {
       /* 读不到时留着上一次的 */
     }
-  }, { every: running ? 500 : 4000, enabled: !!ticket?.id, key: ticket?.id || "" });
+  }, { every: writing ? 250 : running ? 500 : 4000, enabled: !!ticket?.id, key: ticket?.id || "" });
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());

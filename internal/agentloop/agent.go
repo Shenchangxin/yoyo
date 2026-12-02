@@ -44,6 +44,8 @@ type Request struct {
 	Turn int
 	// Step 是回合内的步骤，从 1 起。
 	Step int
+	// OnDelta 非空时，模型一边写一边把新增的正文交给它。实现可以不调用；调用发生在发出请求的协程里。
+	OnDelta func(text string)
 }
 
 // Completer 跑一次模型请求。ctx 取消时返回已说出的前缀和错误。
@@ -62,6 +64,8 @@ type Options struct {
 	MaxTokens     int
 	PreStep       func(ctx context.Context, claimed []UserMessage) (enter bool, messages []UserMessage, err error)
 	BeforeModel   func(ctx context.Context)
+	// OnLive 非空时收到每一步正在写的正文，见 LiveText。
+	OnLive func(LiveText)
 }
 
 // TurnEnd 是 turn/end 的载荷。Kind 取 completed、blocked、aborted、error、max-tokens。
@@ -490,6 +494,20 @@ func (a *Agent) runStep(ctx context.Context, turn, step int, claimed []UserMessa
 		Messages: a.session.Derive(), Tools: schemas, MaxTokens: a.opts.MaxTokens,
 		Turn: turn, Step: step,
 	}
+	live := a.opts.OnLive
+	// liveEnd 在这一步的助手消息已经追加之后调用，接收方才不会在正文消失和落盘之间出现空档。
+	liveEnd := func() {
+		if live != nil {
+			live(LiveText{Turn: turn, Step: step, End: true})
+		}
+	}
+	if live != nil {
+		req.OnDelta = func(text string) {
+			if text != "" {
+				live(LiveText{Turn: turn, Step: step, Text: text})
+			}
+		}
+	}
 	out, callErr := a.model.Complete(ctx, req)
 	if callErr != nil {
 		if ctx.Err() != nil && (out.Text != "" || len(out.ToolCalls) > 0) {
@@ -498,6 +516,7 @@ func (a *Agent) runStep(ctx context.Context, turn, step int, claimed []UserMessa
 		} else if ctx.Err() != nil {
 			a.session.Append(EventAssistantAttempt, turn, step, nil)
 		}
+		liveEnd()
 		return "", callErr
 	}
 	if out.Finish == "" {
@@ -508,6 +527,7 @@ func (a *Agent) runStep(ctx context.Context, turn, step int, claimed []UserMessa
 		}
 	}
 	a.session.Append(EventAssistant, turn, step, out)
+	liveEnd()
 	if out.Finish == "max-tokens" {
 		return "max-tokens", nil
 	}

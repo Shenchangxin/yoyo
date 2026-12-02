@@ -205,7 +205,7 @@ export const ProcessGroup = memo(function ProcessGroup({
             </span>
           ) : (
             <span className="flex min-w-0 items-center gap-1.5 truncate text-muted">
-              {settledLabel ? <span>{settledLabel}</span> : null}
+              {settledLabel ? <span className="shrink-0 font-medium text-foreground/80">{settledLabel}</span> : null}
               {settledLabel && summary ? <span className="text-muted/50">·</span> : null}
               {summary ? <span className="truncate">{summary}</span> : null}
               {failed > 0 ? (
@@ -350,11 +350,13 @@ function StepGlyph({ state, compact, icon }: { state: PairState | "note"; compac
       )}
       aria-hidden
     >
-      {icon ? icon
-        : state === "running" ? <span className="pulse-dot" />
-        : state === "failed" ? <X className="size-3 text-danger" strokeWidth={2.4} />
-        : state === "interrupted" ? <CircleDashed className="size-3 text-warning" strokeWidth={2.2} />
-        : <span className="size-[5px] rounded-full bg-foreground/45" />}
+      <span key={icon ? "icon" : state} className="step-glyph-in grid place-items-center">
+        {icon ? icon
+          : state === "running" ? <span className="pulse-dot" />
+          : state === "failed" ? <X className="size-3 text-danger" strokeWidth={2.4} />
+          : state === "interrupted" ? <CircleDashed className="size-3 text-warning" strokeWidth={2.2} />
+          : <span className="size-[5px] rounded-full bg-foreground/45" />}
+      </span>
     </span>
   );
 }
@@ -398,7 +400,7 @@ function StepRow({
     <div data-testid={testId} className={cn("step-row min-w-0 max-w-full rounded-md px-1.5", className)}>
       <button
         type="button"
-        className="group/row flex w-full min-w-0 items-center gap-2.5 overflow-hidden py-1 pr-0.5 text-left text-ui-body"
+        className="group/row flex w-full min-w-0 items-center gap-2 overflow-hidden py-[3px] pr-0.5 text-left text-ui-body"
         aria-expanded={open}
         onClick={onToggle}
       >
@@ -461,7 +463,7 @@ function ShellTerminal({ text, live }: { text: string; live?: boolean }) {
       className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-sidebar/80 px-3 py-2 font-mono text-ui-caption leading-[1.55] text-foreground/90"
     >
       {text}
-      {live ? <span className="ml-px inline-block h-[1.1em] w-[0.45em] translate-y-px bg-foreground/70" aria-hidden /> : null}
+      {live ? <span className="caret-blink ml-px inline-block h-[1.1em] w-[0.45em] translate-y-px bg-foreground/70" aria-hidden /> : null}
     </pre>
   );
 }
@@ -733,7 +735,7 @@ export function ToolLine({
   return (
     <StepRow
       testId="tool-row"
-      className={cn(highlightFail && state === "failed" && "bg-danger/8")}
+      className={cn(highlightFail && state === "failed" && "bg-danger/8", state === "running" && "step-row-live")}
       glyph={<StepGlyph state={state} compact={compact} />}
       label={name}
       labelTone={

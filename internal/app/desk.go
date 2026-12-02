@@ -266,6 +266,9 @@ func (m liveModel) Complete(ctx context.Context, req agentloop.Request) (agentlo
 		req.Model = m.app.Config.Model
 	}
 	bridge := &desk.Bridge{Client: client, Model: m.app.Config.Model, ShowThinking: m.app.Config.ShowThinking}
+	if req.OnDelta != nil {
+		bridge.OpenStream = textStream(req.OnDelta)
+	}
 	return bridge.Complete(ctx, req)
 }
 

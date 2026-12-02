@@ -222,6 +222,8 @@ type TranscriptLine struct {
 	Name   string `json:"name,omitempty"`
 	Source string `json:"source,omitempty"`
 	Error  bool   `json:"error,omitempty"`
+	// Live 为真表示这一行模型还在写，没落进日志。每次读到的都是目前写出的部分。
+	Live bool `json:"live,omitempty"`
 }
 
 // stuckTurnError 返回还没被后续发言盖过去的那次错误回合。后面又有人说话或工人开口时返回 -1。
@@ -503,6 +505,8 @@ func (e *Executor) storeAgent(w Worker, ticketID string) {
 	if e == nil || w == nil || e.LogSave == nil || w.Session() == nil {
 		return
 	}
+	// 先取收尾次数再取日志：这之前收尾的助手消息一定已经在日志里，落盘后才能放心撤掉它的草稿。
+	settled := e.drafts.mark()
 	prefix, ok := e.prefixFor(ticketID, w.Session())
 	if !ok {
 		return
@@ -512,6 +516,7 @@ func (e *Executor) storeAgent(w Worker, ticketID string) {
 		return
 	}
 	e.LogSave(ticketID, body)
+	e.drafts.settle(ticketID, settled)
 }
 
 // setPrefix 记下 ticketID 交接之前的日志，以及之后写日志的会话 owner。
