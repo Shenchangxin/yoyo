@@ -30,14 +30,15 @@ const (
 
 // Settings 是配置文件里的 buddies 一节。app 用类型别名把它挂进 Config。
 type Settings struct {
-	NPMRegistry  string                `yaml:"npm_registry,omitempty" json:"npm_registry,omitempty"`
-	PyIndex      string                `yaml:"py_index,omitempty" json:"py_index,omitempty"`
-	Registry     string                `yaml:"registry,omitempty" json:"registry,omitempty"`
-	DefaultAgent string                `yaml:"default_agent,omitempty" json:"default_agent,omitempty"`
-	AutoPick     bool                  `yaml:"auto_pick,omitempty" json:"auto_pick,omitempty"`
-	TurnMinutes  int                   `yaml:"turn_minutes,omitempty" json:"turn_minutes,omitempty"`
-	Items        map[string]ItemConfig `yaml:"items,omitempty" json:"items,omitempty"`
-	Custom       []CustomAgent         `yaml:"custom,omitempty" json:"custom,omitempty"`
+	NPMRegistry  string `yaml:"npm_registry,omitempty" json:"npm_registry,omitempty"`
+	PyIndex      string `yaml:"py_index,omitempty" json:"py_index,omitempty"`
+	Registry     string `yaml:"registry,omitempty" json:"registry,omitempty"`
+	DefaultAgent string `yaml:"default_agent,omitempty" json:"default_agent,omitempty"`
+	// AutoPick 是没 @ 时让路由按名单自己挑 agent。nil 表示没配置过，按开启算；只有人明确关掉才是 false。
+	AutoPick    *bool                 `yaml:"auto_pick,omitempty" json:"auto_pick,omitempty"`
+	TurnMinutes int                   `yaml:"turn_minutes,omitempty" json:"turn_minutes,omitempty"`
+	Items       map[string]ItemConfig `yaml:"items,omitempty" json:"items,omitempty"`
+	Custom      []CustomAgent         `yaml:"custom,omitempty" json:"custom,omitempty"`
 }
 
 // ItemConfig 是一个 agent 的设置。密钥只记名字，值在 vault 的 buddy.<id>.<NAME>。
@@ -65,9 +66,18 @@ type CustomAgent struct {
 	Env     map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
 }
 
+// AutoPickOn 在路由可以按名单自己挑 agent 时为真。没配置过（nil）算开启，只有人明确关掉才为假。
+func (s Settings) AutoPickOn() bool {
+	return s.AutoPick == nil || *s.AutoPick
+}
+
 // Clone 深拷贝设置，改副本不会影响正在被读的原值。
 func (s Settings) Clone() Settings {
 	out := s
+	if s.AutoPick != nil {
+		auto := *s.AutoPick
+		out.AutoPick = &auto
+	}
 	if s.Items != nil {
 		out.Items = make(map[string]ItemConfig, len(s.Items))
 		for id, item := range s.Items {

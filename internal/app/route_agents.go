@@ -47,8 +47,8 @@ func (appHost *routeHost) agentIntake(text string) ([]string, string) {
 		lines = append([]string{"人指定 " + known[0] + " 来做。accept 时 agent 填 " + known[0] + "。"}, lines...)
 	case len(known) > 1:
 		lines = append([]string{multiAgentNote(known, text)}, lines...)
-	case s.AutoPick:
-		lines = append(lines, "人没有点名 agent。打开了自动挑选：可以按名单里的「擅长」选一个能派的 agent，也可以交给 yoyo。")
+	case s.AutoPickOn():
+		lines = append(lines, "人没有点名 agent。按名单里的「擅长」和在线情况，为这件事挑最合适的能派的 agent；名单里没有合适的才交给 yoyo。")
 	case strings.TrimSpace(s.DefaultAgent) != "":
 		lines = append(lines, "人没有点名 agent。agent 留空时交给默认的 "+strings.TrimSpace(s.DefaultAgent)+"。")
 	}
@@ -89,7 +89,7 @@ func (appHost *routeHost) groupsRunning() bool {
 // mentioned 为真（人 @ 过 agent，或有任务组还在做）、打开了自动挑选或设了默认 agent 时才给；能派的只有 yoyo 时不给。
 func (appHost *routeHost) agentRoster(mentioned bool, s buddy.Settings) string {
 	m := appHost.app.Buddies()
-	if m == nil || (!mentioned && !s.AutoPick && strings.TrimSpace(s.DefaultAgent) == "") {
+	if m == nil || (!mentioned && !s.AutoPickOn() && strings.TrimSpace(s.DefaultAgent) == "") {
 		return ""
 	}
 	var lines []string
@@ -146,23 +146,43 @@ func (appHost *routeHost) routeAgent(rt *superagent.Runtime, triggerID, agent st
 		return "", pinned, nil
 	}
 	if !pinned && (len(mentioned) > 0 || (agent != def && !s.AutoPick)) {
-		return "", false, fmt.Errorf("人没有点名 %s。%s", agent, appHost.app.agentChoices(mentioned, def, s.AutoPick))
+	if !pinned && (len(mentioned) > 0 || (agent != def && !auto)) {
+		return "", false, fmt.Errorf("人没有点名 %s。%s", agent, appHost.app.agentChoices(mentioned, def, auto))
 	}
 	if reason := appHost.app.agentRoutable(agent); reason != "" {
-		return "", false, fmt.Errorf("%s 现在派不了（%s）。现在能派的有：%s。%s", agent, reason, strings.Join(appHost.app.routableIDs(), "、"), appHost.app.agentChoices(mentioned, def, s.AutoPick))
+		return "", false, fmt.Errorf("%s 现在派不了（%s）。现在能派的有：%s。%s", agent, reason, strings.Join(appHost.app.routableIDs(), "、"), appHost.app.agentChoices(mentioned, def, auto))
 	}
 	return agent, pinned, nil
 }
 
-// switchAgent 在路由给的 agent 和 ticket 现在的不同时改派，返回给路由的回执；agent 为空或相同时什么都不做，返回空串。
+// routeTicketAgent 在 routeAgent 之外再守一条：人 @ 过 agent 时，单张工单不能被填成 yoyo 或留空而悄悄落回自带工人。
+// rt、triggerID 和 agent 原样交给 routeAgent；人点了名、路由却选了 yoyo 或留空时，返回路由能照着改的说明。
+// 任务组的各份不走这里：分工和对比里本来就可以有 yoyo 的一份。
+func (appHost *routeHost) routeTicketAgent(rt *superagent.Runtime, triggerID, agent string) (string, bool, error) {
+	pick, pinned, err := appHost.routeAgent(rt, triggerID, agent)
+	if err != nil || pick != "" || pinned {
+		return pick, pinned, err
+	}
+	if mentioned := rt.TriggerAgents(triggerID); len(mentioned) > 0 {
+		return "", false, fmt.Errorf("人点了 %s，不能交给 yoyo 或留空。agent 要填其中一个", strings.Join(mentioned, "、"))
+	}
+	return "", false, nil
+}
+
+// switchAgent 在路由给的 agent 和 ticket 现在的不同时改派，返回给路由的回执；相同或没有可改的时什么都不做，返回空串。
+// agent 为空而 trigger 里人只点名了一个 agent 时，按这个 agent 改派，不让点名落回原来的工人。
 func (appHost *routeHost) switchAgent(rt *superagent.Runtime, ticket, trigger, agent, brief string) (string, error) {
 	agent = strings.ToLower(strings.TrimSpace(agent))
+	if agent == "" {
+		if mentioned := rt.TriggerAgents(trigger); len(mentioned) == 1 {
+			agent = mentioned[0]
+		}
+	}
 	cur, ok := rt.TicketAgent(ticket)
 	if agent == "" || !ok || agent == cur {
 		return "", nil
 	}
-	pick, pinned, err := appHost.app.routeAgent(rt, trigger, agent)
-	if err != nil {
+	pick, pinned, err := appHost.routeTicketAgent(rt, trigger, agent)
 		return "", err
 	}
 	if err := rt.Reassign(ticket, trigger, pick, brief, pinned); err != nil {

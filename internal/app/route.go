@@ -37,7 +37,7 @@ const routePrompt = `你是主会话的路由。你只有 task_route、task_spli
 
 明确的请求立刻路由。先看材料里列出的工单：和某一张是同一件事，或者明显相关，就用 continue 指到那张工单，沿用它的目录和会话，不要 accept 新开。有多张相关时，继续最贴近的一张。都不相关才 accept。
 
-工单可以交给不同的 agent，见每轮材料里的说明。材料里没提 agent 时 agent 留空，交给 yoyo 自己。
+工单可以交给不同的 agent，见每轮材料里的说明。人 @ 过 agent 时，agent 必须填人点名的那个（点了几个就从里面选），不能填 yoyo，也不能留空；同一张工单要换人做时，continue 的 agent 填新的那个。人没点名时，按材料里可派名单的「擅长」和在线情况，为这件事挑最合适的 agent；名单里没有合适的，或材料里没有名单，才留空交给 yoyo 自己。
 
 一件事要几个 agent 一起做时用 task_split，开出一个任务组。mode 填 split：按分工拆成 2 到 6 份，每份的 brief 要能独立读懂，写清交付物和放在哪；几份会改同一个目录时划开互不重叠的区域，做不到就用 depends_on 让后面的等前面的做完。mode 填 compare：人要几个 agent 分别做同一件事再比较时用，agents 填 2 到 4 个不同的 agent，brief 写同一份完整说明；要在已有项目上改时，brief 里写先复制或用 git worktree 放到工单目录再改。拆完对人只说一两句怎么分的。
 任务组有了结果、或有成员要人处理时，会再叫你一次。那条消息是任务组的回报，不是人说的话，照它末尾写的做；要细节时用 task_read 读那张工单。对比的结果比较完后，用 task_recommend 记下你推荐哪一份；人同意采用哪一份之后才用 task_pick 记下。人要停掉整组时，task_stop 填 group。
@@ -363,7 +363,7 @@ func (appHost *routeHost) routeOne(rt *superagent.Runtime, sessionID, turnID str
 			}
 			return "attached " + trigger + " to " + ticket, nil
 		}
-		pick, pinned, err := appHost.app.routeAgent(rt, trigger, agent)
+		pick, pinned, err := appHost.routeTicketAgent(rt, trigger, agent)
 		if err != nil {
 			return "", err
 		}

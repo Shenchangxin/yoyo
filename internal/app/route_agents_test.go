@@ -22,6 +22,11 @@ func openAgentsApp(t *testing.T, script acptest.Script, ids ...string) (*App, *f
 	f := &fakeAgents{script: script}
 	a := openBuddyApp(t, t.TempDir(), f)
 	t.Cleanup(func() { _ = a.Close() })
+	// 这里的测试锁的是「没点名就不能填 agent」的收紧规则，所以缺省关掉自动挑选；开着的情形见 route_autopick_test.go。
+	off := false
+	a.buddyMu.Lock()
+	a.Config.Buddies.AutoPick = &off
+	a.buddyMu.Unlock()
 	m := a.Buddies()
 	for _, id := range ids {
 		if _, err := m.Add(buddy.CustomAgent{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Command: fakeCommand(t)}); err != nil {
