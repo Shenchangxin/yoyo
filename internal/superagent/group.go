@@ -72,6 +72,8 @@ type SplitRequest struct {
 	Session string
 	Root    string
 	Names   map[string]string
+	// Direct 为真时 split 的成员之间可以直接交接，见 handoff.go。compare 不能开。
+	Direct bool
 }
 
 // GroupWake 是一次该唤醒路由的状态变化。Mark 是「状态:序号」，Count 是算上这一次这个任务组记过几个标记。
@@ -138,6 +140,7 @@ func (e *Engine) split(req SplitRequest) (Group, []string, error) {
 		e.n++
 		g.Tickets = append(g.Tickets, fmt.Sprintf("tkt-%d", e.n))
 	}
+	g.Direct = req.Direct && req.Mode == GroupSplit
 	e.groups[g.ID] = g
 	e.putDecision(tr, "accept", firstText(req.Reason, g.Title), g.Tickets[0])
 	e.decisions[len(e.decisions)-1].Group = g.ID
@@ -176,6 +179,9 @@ func splitParts(req SplitRequest) ([]SplitPart, error) {
 	case GroupSplit:
 	case GroupCompare:
 		most = compareMax
+		if req.Direct {
+			return nil, errCode("compare_direct")
+		}
 	default:
 		return nil, errCode("bad_mode")
 	}
@@ -655,7 +661,7 @@ func (e *Engine) MemberDirs(ticketID string) (shared string, reads []string) {
 			reads = append(reads, dep.Directory)
 		}
 	}
-	return shared, reads
+	return shared, e.handoffReadsLocked(t, reads)
 }
 
 // groupIDsLocked 是任务组编号，按序号排序。调用时要已持有锁。
@@ -684,6 +690,7 @@ func cloneGroup(g *Group) Group {
 	out := *g
 	out.Tickets = append([]string(nil), g.Tickets...)
 	out.Woke = append([]string(nil), g.Woke...)
+	out.Handoffs = append([]Handoff(nil), g.Handoffs...)
 	if g.Ended != nil {
 		end := *g.Ended
 		out.Ended = &end

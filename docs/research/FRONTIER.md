@@ -79,7 +79,7 @@
 | P2 | [配置机制 2853 仓](corpus/2602.14690-harness-config.md) | 2026-02-16 | AGENTS.md 是公约；skills/subagents 实际很少被仓库用好 | implemented |
 | P2 | [Evaluating AGENTS.md](corpus/2602.11988-agents-md.md) | 2026-02-12 | 公约很容易变成税。与 Galster 一起读 | critique |
 | P2 | [Composer 2](corpus/2603.24477-composer-2.md) | 2026-03-25 | 模型–harness 共训。我们不训模型，但 trace 质量是 RHI 命题 | watch |
-| P2 | [Grok Build 开源](products/xai-grok-build.md) | 2026-07-15 | xAI 的 Rust harness：ACP/skills/hooks。对照而不是移植 | watch |
+| P2 | [Grok Build](products/xai-grok-build.md) | 2026-11-30 | Cursor 并入 Grok Build；终端版子 agent 可直接互发消息。对照而不是移植 | watch |
 | P3 | [ICLR RSI workshop](products/iclr2026-rsi-workshop.md) | 2026 | 当年 RSI 会场入口 | watch |
 
 ### D. Skills / 上下文（窗口是稀缺资源）
@@ -101,9 +101,9 @@
 | P1 | [触发不必用 LLM](corpus/2605.30152-when-to-act.md) | 2026-05-28 | 常开路径要便宜。不嵌他们的图模型 | candidate |
 | P1 | [Proactive Service Agents](corpus/2609.03727-proactive-service.md) | 2026-09-03 | 沉默合法；记忆不是主动的定义 | candidate |
 | P2 | [Muse](products/meta-muse.md) | 2026-09-08 | 出站哨兵、敏感动作先问 | watch |
-| P2 | [Cue](products/manus-cue.md) | 2026-09-28 | 交接留给人；不发钱包 | watch |
-| P2 | [Grok Bot](products/xai-grok-bot.md) | 2026 | 窄例行、先试跑。不是 Grok Build | watch |
-| P2 | [Dots](products/openai-dots.md) | 2026 | 人离开时只读 | watch |
+| P2 | [Cue](products/manus-cue.md) | 2026-09-28 | 群里交接，人拍板；不发钱包 | watch |
+| P2 | [Grok Bot](products/xai-grok-bot.md) | 2026-08-11 | Bot 间直接交接；窄例行、先试跑；共用一台电脑。不是 Grok Build | watch |
+| P2 | [Dots](products/openai-dots.md) | 2026 | 授权按动作分；本机访问默认关。无同级交接 | watch |
 
 ---
 

@@ -3999,6 +3999,13 @@ export const zhCN = {
     activity: "动态",
     activityEmpty: "还没有报告",
     sharedDir: "共享目录",
+    handoffs: "交接",
+    handoffsEmpty: "还没有交接",
+    handoffDirect: "直接交接",
+    handoffBlocked: {
+      roundLimit: "已停下：这两位之间来回交接太多次",
+      dailyLimit: "已停下：这个任务组 24 小时内的交接次数到顶了",
+    },
     verdictTitle: "路由的比较",
     verdictPending: "都做完后，路由会在主会话里比较",
     viewWork: "看过程",

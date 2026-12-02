@@ -60,6 +60,23 @@ type GroupRow struct {
 	SharedDir   string   `json:"sharedDir,omitempty"`
 	OpenedAt    string   `json:"openedAt,omitempty"`
 	UpdatedAt   string   `json:"updatedAt,omitempty"`
+	// Direct 为真表示成员之间可以直接交接。Handoffs 是交接记录，新的在前，最多 handoffShown 条。
+	Direct   bool         `json:"direct,omitempty"`
+	Handoffs []HandoffRow `json:"handoffs,omitempty"`
+}
+
+// handoffShown 是任务组一行最多带几条交接记录给界面。
+const handoffShown = 20
+
+// HandoffRow 是任务组里成员之间的一条交接。From 和 To 是工单编号。Kind 取 member 或 escalated，
+// Reason 只在 escalated 时写拦下的原因（roundLimit 或 dailyLimit）。At 是 RFC3339。
+type HandoffRow struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+	Note   string `json:"note,omitempty"`
+	At     string `json:"at,omitempty"`
 }
 
 // AgentLoad 是一个 agent 的负载。yoyo 自带工人记在 yoyo 名下。
@@ -570,7 +587,26 @@ func groupRow(g *Group, tickets map[string]*Ticket, updated map[string]string) G
 			row.UpdatedAt = at
 		}
 	}
+	row.Direct = g.Direct
+	row.Handoffs = handoffRows(g.Handoffs)
 	return row
+}
+
+// handoffRows 把交接记录收成界面的行，新的在前，最多 handoffShown 条。reset 只用来重新数来回，不给界面看。
+func handoffRows(history []Handoff) []HandoffRow {
+	var out []HandoffRow
+	for i := len(history) - 1; i >= 0 && len(out) < handoffShown; i-- {
+		h := history[i]
+		if h.Kind != HandoffMember && h.Kind != HandoffEscalated {
+			continue
+		}
+		row := HandoffRow{From: h.From, To: h.To, Kind: h.Kind, Reason: h.Reason, Note: h.Note}
+		if !h.At.IsZero() {
+			row.At = h.At.UTC().Format(time.RFC3339)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // endOf 是 t 的结束记录。t 为空或还没结束时为 nil。

@@ -145,7 +145,7 @@ func (appHost *routeHost) routeAgent(rt *superagent.Runtime, triggerID, agent st
 	if agent == buddy.YoyoID {
 		return "", pinned, nil
 	}
-	if !pinned && (len(mentioned) > 0 || (agent != def && !s.AutoPick)) {
+	auto := s.AutoPickOn()
 	if !pinned && (len(mentioned) > 0 || (agent != def && !auto)) {
 		return "", false, fmt.Errorf("人没有点名 %s。%s", agent, appHost.app.agentChoices(mentioned, def, auto))
 	}
@@ -183,6 +183,7 @@ func (appHost *routeHost) switchAgent(rt *superagent.Runtime, ticket, trigger, a
 		return "", nil
 	}
 	pick, pinned, err := appHost.routeTicketAgent(rt, trigger, agent)
+	if err != nil {
 		return "", err
 	}
 	if err := rt.Reassign(ticket, trigger, pick, brief, pinned); err != nil {

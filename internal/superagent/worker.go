@@ -180,6 +180,11 @@ func newBuiltinWorker(e *Executor, ticketID, asgID, dir string) (*builtinWorker,
 
 // orchestratorTools 返回 ticketID 的五个 orchestrator 工具。planGate 为假时 ready 不检查计划文件。
 func (e *Executor) orchestratorTools(ticketID string, planGate bool) []agentloop.Tool {
+	return e.withHandoff(ticketID, e.baseOrchestratorTools(ticketID, planGate))
+}
+
+// baseOrchestratorTools 是每张工单都有的五个 orchestrator 工具。direct 任务组的成员另有 orchestrator_handoff，见 handoff.go。
+func (e *Executor) baseOrchestratorTools(ticketID string, planGate bool) []agentloop.Tool {
 	return []agentloop.Tool{
 		e.reportToolWith(ticketID, planGate),
 		e.replyTool(ticketID),

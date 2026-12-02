@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { usePaneScroll } from "./pane-scroll";
-import { Check, ChevronLeft, FileText, FolderOpen, Maximize2, MessageSquare, RotateCcw, Square } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, FileText, FolderOpen, Maximize2, MessageSquare, RotateCcw, Square } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { StatusDot } from "../../components/ui/status-dot";
@@ -21,7 +21,7 @@ import { BuddyMark } from "../buddy/BuddyMark";
 import { fill } from "../buddy/buddy-model";
 import { useBuddy } from "../buddy/buddy-store";
 import { ticketAgent, usageText } from "./agent-model";
-import type { Group, Ticket } from "./desk-model";
+import type { Group, Handoff, Ticket } from "./desk-model";
 import { groupStateText, memberHint } from "./GroupRow";
 import { taskStatus } from "./TaskPage";
 import { agoLabel } from "./TaskRow";
@@ -189,7 +189,10 @@ function SplitView(props: { group: Group; members: Ticket[]; files: Record<strin
             </button>
           ) : null}
         </section>
-        <Activity members={props.members} onOpen={props.onOpen} />
+        <div className="min-w-0 space-y-5">
+          <Activity members={props.members} onOpen={props.onOpen} />
+          {props.group.direct ? <HandoffLog handoffs={props.group.handoffs ?? []} members={props.members} onOpen={props.onOpen} /> : null}
+        </div>
       </div>
     </div>
   );
@@ -245,6 +248,51 @@ function Activity(props: { members: Ticket[]; onOpen: (id: string) => void }) {
           {events.map((event, i) => (
             <EventRow key={`${event.ticket.id}:${event.at}:${i}`} event={event} onOpen={props.onOpen} />
           ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * HandoffLog 是直接交接开着时成员之间的交接记录，新的在前。每条是谁交给谁、多久以前和交接说明；
+ * 被护栏拦下的那条用警示色写停下的原因，它已经把交出方记成等人处理。点一条打开交出方的工单。
+ */
+function HandoffLog(props: { handoffs: Handoff[]; members: Ticket[]; onOpen: (id: string) => void }) {
+  const copy = useCopy();
+  const t = copy.tasks;
+  const blocked: Record<string, string> = t.handoffBlocked;
+  const label = (id: string) => {
+    const member = props.members.find((row) => row.id === id);
+    return member ? memberLabel(member) : id;
+  };
+  return (
+    <section data-testid="group-handoffs">
+      <h2 className="flex items-center gap-1.5 px-1 text-ui-caption font-medium text-muted">
+        <span>{t.handoffs}</span>
+        <span className="font-normal">· {t.handoffDirect}</span>
+      </h2>
+      {props.handoffs.length === 0 ? (
+        <p className="px-1 py-2 text-ui-footnote text-muted">{t.handoffsEmpty}</p>
+      ) : (
+        <ul className="mt-1 divide-y divide-border/60">
+          {props.handoffs.map((row, i) => {
+            const stopped = row.kind === "escalated";
+            const note = stopped ? blocked[row.reason || ""] || "" : row.note || "";
+            return (
+              <li key={`${row.from}:${row.to}:${row.at ?? ""}:${i}`} data-testid="group-handoff" data-kind={row.kind}>
+                <button type="button" className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-1 py-2 text-left hover:bg-lift/40" onClick={() => props.onOpen(row.from)}>
+                  <span className="flex min-w-0 items-center gap-1.5 text-ui-footnote leading-5">
+                    <span className="min-w-0 truncate font-medium text-foreground/90">{label(row.from)}</span>
+                    <ArrowRight className={cn("size-3 shrink-0", stopped ? "text-warning" : "text-muted")} aria-hidden />
+                    <span className="min-w-0 truncate font-medium text-foreground/90">{label(row.to)}</span>
+                    {row.at ? <span className="ml-auto shrink-0 text-muted">{agoLabel(row.at, copy.work)}</span> : null}
+                  </span>
+                  {note ? <span className={cn("line-clamp-3 whitespace-pre-line text-ui-footnote leading-5", stopped ? "text-warning" : "text-foreground/80")}>{note}</span> : null}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

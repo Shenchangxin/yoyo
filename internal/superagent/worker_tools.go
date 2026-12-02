@@ -85,6 +85,7 @@ func workerPrompt(e *Executor, dir, ticketID string) string {
 	if dir != "" {
 		fmt.Fprintf(&b, "工作目录 %s\n", dir)
 	}
+	writeHandoffGuide(&b, e, ticketID)
 	writePromptContext(&b, e, dir, ticketID)
 	return b.String()
 }
@@ -118,6 +119,7 @@ func externalWorkerPrompt(e *Executor, spec WorkerSpec) string {
 	b.WriteString("回复原处用 orchestrator_reply。超出范围用 orchestrator_handback。只跟随上下文用 orchestrator_follow。无关线程用 orchestrator_unrelated。\n")
 	b.WriteString("和别的 agent 共用任务组的共享目录时，开工前先读那里的 NOTES.md；做完把你的产出、接口和约定追加进去，不改别人写的段落。\n")
 	writeSkillCatalog(&b, spec.Skills)
+	writeHandoffGuide(&b, e, spec.TicketID)
 	writePromptContext(&b, e, spec.Dir, spec.TicketID)
 	return b.String()
 }

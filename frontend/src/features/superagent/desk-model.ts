@@ -35,7 +35,13 @@ export type Group = {
   id: string; mode: string; title: string; session?: string; tickets: string[];
   state: string; done: number; total: number; winner?: string; recommended?: string; verdict?: string; sharedDir?: string;
   openedAt?: string; updatedAt?: string;
+  direct?: boolean; handoffs?: Handoff[];
 };
+/**
+ * Handoff 是任务组里成员之间的一条交接。from 和 to 是工单编号。kind 为 member（交成了）或 escalated（被护栏拦下，升级给人），
+ * reason 只在 escalated 时有，取 roundLimit 或 dailyLimit。
+ */
+export type Handoff = { from: string; to: string; kind: string; reason?: string; note?: string; at?: string };
 export type Trigger = {
   id: string; source: string; sender: string; text: string; addressed: boolean;
   thread?: string; at?: string; due?: string; filtered?: string; queued?: boolean;
