@@ -6,7 +6,7 @@
 import type { Item } from "../../lib/protocol";
 import type { Assignment, Input, ReportLine, Ticket } from "./desk-model";
 
-export type TaskLine = { id: string; role: string; text: string; name?: string; source?: string; error?: boolean };
+export type TaskLine = { id: string; role: string; text: string; name?: string; source?: string; error?: boolean; live?: boolean };
 
 const HOST_RESTART = "宿主重启了。先看工作目录、git 和 GitHub，不要重复已经做过的外部动作。";
 
@@ -238,10 +238,11 @@ function lineItem(sessionId: string, line: TaskLine): Item {
     ts: "",
     text: line.text || "",
     name: line.name || "",
-    delta: false,
+    delta: !!line.live,
     payload: {
       id: line.id,
       name: line.name || "",
+      ...(line.live ? { streaming: true } : {}),
       ...(role === "tool_call" ? { arguments: line.text || "" } : {}),
       ...(role === "tool_result" && line.error ? { ok: false } : {}),
       ...(path ? { path } : {}),

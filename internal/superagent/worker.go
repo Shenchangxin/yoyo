@@ -164,6 +164,7 @@ func newBuiltinWorker(e *Executor, ticketID, asgID, dir string) (*builtinWorker,
 	agent := agentloop.New("ticket-"+ticketID, e.Model, reg, agentloop.Options{
 		Prompt: workerPrompt(e, dir, ticketID),
 		Model:  BuiltinModelPlaceholder,
+		OnLive: e.liveSink(ticketID),
 	})
 	for _, tool := range e.assignmentTools(ticketID, asgID, true) {
 		reg.Add(tool)

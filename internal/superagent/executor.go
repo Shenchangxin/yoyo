@@ -153,6 +153,8 @@ type Executor struct {
 	held    map[string]bool
 	// prefix 是最后一次交接之前的日志，只有 owner 那个会话写盘时拼在前面。新工人读不到它，任务页仍然完整。
 	prefix map[string]logPrefix
+	// drafts 是工人这一步正在写、还没落进日志的正文，任务页读它来逐字长出来。见 live.go。
+	drafts liveBoard
 	bgMu   sync.Mutex
 	bg     map[string]int
 	bgNote map[string]chan struct{}

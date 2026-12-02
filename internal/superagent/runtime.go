@@ -310,7 +310,11 @@ func (rt *Runtime) WorkerTranscript(ticketID string) []TranscriptLine {
 		return nil
 	}
 	events, _ := decodeLog(rt.loadWorkerLog(ticketID))
-	return TranscriptLines(events)
+	lines := TranscriptLines(events)
+	if live, ok := rt.exec.LiveLine(ticketID); ok {
+		lines = withLiveLine(lines, live)
+	}
+	return lines
 }
 
 // DeskSession 返回开工这张工单的桌面会话。来源不是桌面时返回空串。

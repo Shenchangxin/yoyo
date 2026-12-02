@@ -23,7 +23,7 @@ describe("presence letterhead", () => {
     assert.match(stamp, /data-testid="presence-perch"/);
 
     const transcript = readFileSync(join(root, "../Transcript.tsx"), "utf8");
-    assert.match(transcript, /<PresenceStamp size=\{props\.compact \? 32 : 36\}/);
+    assert.match(transcript, /<PresenceStamp size=\{props\.compact \? 24 : 36\}/);
     assert.doesNotMatch(transcript, /PresenceAnchor id="avatar"/);
 
     const composer = readFileSync(join(root, "../Composer.tsx"), "utf8");

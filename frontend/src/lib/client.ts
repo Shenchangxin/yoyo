@@ -3910,7 +3910,7 @@ export function orchestratorPaused(paused: boolean): Promise<any> {
 }
 
 /** orchestratorTranscript 是这张工单已经落下的会话。ticketId 是工单编号。 */
-export function orchestratorTranscript(ticketId: string): Promise<{ id: string; role: string; text: string; name?: string }[]> {
+export function orchestratorTranscript(ticketId: string): Promise<{ id: string; role: string; text: string; name?: string; source?: string; error?: boolean; live?: boolean }[]> {
   const q = encodeURIComponent(ticketId);
   return imCall("OrchestratorTranscript", [ticketId], `/api/orchestrator/transcript?ticket=${q}`);
 }
