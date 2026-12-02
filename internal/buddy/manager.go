@@ -347,7 +347,7 @@ func (m *Manager) view(id string) View {
 func prefsOf(s Settings) Prefs {
 	return Prefs{
 		NPMRegistry: firstNonEmpty(s.NPMRegistry, "auto"), PyIndex: s.PyIndex,
-		DefaultAgent: firstNonEmpty(s.DefaultAgent, YoyoID), AutoPick: s.AutoPick, TurnMinutes: s.TurnMinutesOf(),
+		DefaultAgent: firstNonEmpty(s.DefaultAgent, YoyoID), AutoPick: s.AutoPickOn(), TurnMinutes: s.TurnMinutesOf(),
 	}
 }
 
@@ -783,7 +783,8 @@ func (m *Manager) SetPrefs(p PrefsPatch) (Prefs, error) {
 				}
 			}
 			if p.AutoPick != nil {
-				s.AutoPick = *p.AutoPick
+				auto := *p.AutoPick
+				s.AutoPick = &auto
 			}
 			if p.TurnMinutes != nil {
 				s.TurnMinutes = *p.TurnMinutes
