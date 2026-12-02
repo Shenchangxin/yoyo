@@ -48,7 +48,6 @@ func TestSourceCoolsAfterAStreakAndDoublesThenAClickLiftsIt(t *testing.T) {
 		t.Fatal("second cool should be twice as long")
 	}
 	log.Sent = []Sent{{ID: "a", Source: "X", Topic: "AI", Title: "x", At: later.Format(time.RFC3339)}}
-	log.Stats["src:X"] = log.Stats["src:X"]
 	log.Observe("src:X", "", later)
 	log.learn(log.Sent[0], later)
 	if log.Cooling("src:X", later) {

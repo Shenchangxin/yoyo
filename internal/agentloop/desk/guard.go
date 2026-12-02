@@ -135,13 +135,13 @@ func (g *guard) preStep(_ context.Context, claimed []agentloop.UserMessage) (boo
 }
 
 // halted 返回停止的错误和卡片。没有停下时 ok 为假。
-func (g *guard) halted() (err error, card runtime.ErrorInfo, ok bool) {
+func (g *guard) halted() (card runtime.ErrorInfo, ok bool, err error) {
 	if g == nil {
-		return nil, runtime.ErrorInfo{}, false
+		return runtime.ErrorInfo{}, false, nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.stop, g.card, g.stop != nil
+	return g.card, g.stop != nil, g.stop
 }
 
 // halt 记下 err 并按它分类出卡片。调用时要已持有锁。

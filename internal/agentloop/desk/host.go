@@ -271,7 +271,7 @@ func (h *Host) Run(ctx context.Context, turn Turn) (string, error) {
 	}
 	text := lastAssistant(agent)
 	// 安全网拦下了这一步（agentloop 记为 blocked）：发出停止卡片，调用方拿到 stuck 或 max_turns 的停止原因。
-	if haltErr, card, ok := watch.halted(); ok && end.Kind == "blocked" {
+	if card, ok, haltErr := watch.halted(); ok && end.Kind == "blocked" {
 		late = append(late, trace.Event{Type: trace.TypeError, Source: "runtime", Payload: card.Payload()})
 		return text, haltErr
 	}

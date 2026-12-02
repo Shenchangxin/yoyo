@@ -142,7 +142,7 @@ func TestGuardLetsFinishedTurnEnd(t *testing.T) {
 	if err != nil || !enter || msgs != nil {
 		t.Fatalf("enter %v msgs %v err %v", enter, msgs, err)
 	}
-	if _, _, ok := g.halted(); ok {
+	if _, ok, _ := g.halted(); ok {
 		t.Fatal("finished turn was halted")
 	}
 }
