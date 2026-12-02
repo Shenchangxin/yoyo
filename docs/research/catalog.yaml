@@ -761,10 +761,11 @@ products:
     status: implemented
     card: products/google-harness-engineering.md
   - id: xai-grok-build
-    title: "Grok Build is Now Open Source"
+    title: "Cursor is now Grok Build"
     year: 2026
-    url: https://x.ai/news/grok-build-open-source
+    url: https://grok.com/news/cursor-is-now-grok-build
     extra:
+      open_source: https://x.ai/news/grok-build-open-source
       github: https://github.com/xai-org/grok-build
     status: watch
     card: products/xai-grok-build.md
@@ -786,6 +787,8 @@ products:
     title: "Cue, from the Manus 2.0 announcement"
     year: 2026
     url: https://manus.im/blog/introducing-manus-2-0
+    extra:
+      site: https://cue.im/
     status: watch
     card: products/manus-cue.md
   - id: xai-grok-bot
@@ -795,6 +798,7 @@ products:
     extra:
       design: https://x.ai/news/designing-grok-bot
       docs: https://docs.x.ai/grok-bot/skills-routines-and-automations
+      faq: https://cursor.com/help/grok-bot/faqs
     status: watch
     card: products/xai-grok-bot.md
   - id: openai-dots

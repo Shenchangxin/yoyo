@@ -3998,6 +3998,13 @@ export const en = {
     activity: "Activity",
     activityEmpty: "No reports yet",
     sharedDir: "Shared folder",
+    handoffs: "Handoffs",
+    handoffsEmpty: "No handoffs yet",
+    handoffDirect: "Direct handoff",
+    handoffBlocked: {
+      roundLimit: "Stopped: too many back-and-forth handoffs between these two",
+      dailyLimit: "Stopped: the group reached its 24-hour handoff limit",
+    },
     verdictTitle: "The router's comparison",
     verdictPending: "When they're all done, the router compares them in the main chat",
     viewWork: "See the work",

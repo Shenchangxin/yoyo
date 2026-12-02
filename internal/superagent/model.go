@@ -199,6 +199,10 @@ type Group struct {
 	Recommended string   `json:"Recommended,omitempty"`
 	Verdict     string   `json:"Verdict,omitempty"`
 	Woke        []string `json:"Woke,omitempty"`
+	// Direct 为真表示成员之间可以直接交接，见 handoff.go。只有 split 能开。
+	Direct bool `json:"Direct,omitempty"`
+	// Handoffs 是成员之间的交接记录，旧的在前，最多留 handoffKeep 条。
+	Handoffs []Handoff `json:"Handoffs,omitempty"`
 }
 
 // Outbound 是准备发回渠道的一条消息。

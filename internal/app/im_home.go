@@ -105,8 +105,8 @@ type imHomeBox struct {
 	pushID func(account, chat, text string) (string, error)
 	// quotes 是发到主通道的消息在平台上的编号 → 它带的短编号，人引用回复时用来找回是哪件事。见 im_quote.go。
 	quotes map[string]imQuoted
-	sync      bool
-	stamp     diskStamp
+	sync   bool
+	stamp  diskStamp
 }
 
 func (a *App) imHomePath() string {

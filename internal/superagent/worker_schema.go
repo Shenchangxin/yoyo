@@ -33,6 +33,10 @@ func WorkerToolSchemas() map[string]any {
 		"orchestrator_follow": objectSchema(map[string]any{
 			"thread": stringField("只为上下文跟随的线程编号。"),
 		}, "thread"),
+		"orchestrator_handoff": objectSchema(map[string]any{
+			"to":   stringField("要交给的同组工单编号。"),
+			"note": stringField("交付物放在哪、对方要做什么、你已经确认了什么。"),
+		}, "to", "note"),
 		"orchestrator_unrelated": objectSchema(map[string]any{
 			"thread": stringField("与本工单无关的线程编号。"),
 			"reason": stringField("为什么无关。"),

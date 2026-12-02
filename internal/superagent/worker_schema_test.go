@@ -14,7 +14,8 @@ func TestWorkerSchemasCoverTools(t *testing.T) {
 	ex := &Executor{Engine: NewEngine(autoPolicy())}
 	schemas := WorkerToolSchemas()
 	tools := ex.orchestratorTools("t1", false)
-	if len(tools) != len(schemas) {
+	// orchestrator_handoff 只有 direct 任务组的成员才有，所以 schema 比普通工单的工具多这一份。
+	if _, ok := schemas["orchestrator_handoff"]; !ok || len(tools)+1 != len(schemas) {
 		t.Fatalf("%d tools, %d schemas", len(tools), len(schemas))
 	}
 	for _, tool := range tools {

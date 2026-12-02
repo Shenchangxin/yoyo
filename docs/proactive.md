@@ -72,8 +72,8 @@ Yoyo 已经有主动式的零件：
 | --- | --- | --- |
 | [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/)（Meta，2026-09-08） | 一个人一个管家。目标变成计划后自己往前走。敏感动作（发信、付款）先问人。另一个 Sentinel 进程批准出网。记忆可以说「忘掉」。 | 云端虚拟机、眼镜感知、把交互用于训练 |
 | [Cue](https://manus.im/blog/introducing-manus-2-0)（Manus，2026-09-28） | 给一个提示就开始。多个代理人在一个目标下交接，人做最后决定。花钱有预算。 | 每人一个邮箱、电话、钱包。那是另一套身份，不是工单 |
-| [Grok Bot](https://x.ai/news/introducing-grok-bot) 与 [设计说明](https://x.ai/news/designing-grok-bot)、[例行文档](https://docs.x.ai/grok-bot/skills-routines-and-automations) | 先把一件事做成技能，再做成例行。例行由日程或窄事件启动。来源缺失就报告失败，不用旧数据顶上。先试跑。监听要窄 | 云电脑、一个账号几十个 Bot、共享登录 |
-| [Dots](https://openai.com/index/introducing-dots/) | 人离开时的「主动研究」只用已连接应用的只读工具，不能发信、不能改应用、不能控电脑。进度和要人决定的事回到同一段对话 | 云电脑、多 dot |
+| [Grok Bot](https://x.ai/news/introducing-grok-bot) 与 [设计说明](https://x.ai/news/designing-grok-bot)、[例行文档](https://docs.x.ai/grok-bot/skills-routines-and-automations) | 先把一件事做成技能，再做成例行。例行由日程或窄事件启动。来源缺失就报告失败，不用旧数据顶上。先试跑。监听要窄 | 云电脑、多个 Bot 共用一台电脑和登录（官方自己说不能当安全边界） |
+| [Dots](https://openai.com/index/introducing-dots/) | 授权按动作分：读权限不等于写权限，写草稿不等于允许发送。本机访问默认关，逐台允许、可撤销。要人决定的事回到同一段对话 | 云电脑、多 dot |
 | [Pulse](https://openai.com/index/introducing-chatgpt-pulse/)（2025-09-25 发布，2026-06-17 收掉） | 每天一份可扫的更新，反馈会改变下一次。收掉之后，官方让同样的更新进定时任务 | 另做一条刷不完的信息流 |
 
 Today 的桌面形态（本会话里的界面，不是论文）已经说明个人侧的版式：第一封信来自这台机器上能核对的名字；记忆是画像加夹，不让人点「留下 / 忘掉」；周末没有日程时，继续或停下不替人按按钮。Yoyo 的信和记忆页已经按这个版式接上本地证据。下一步是让**推送**服从同一条证据纪律。

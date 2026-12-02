@@ -27,6 +27,7 @@ func (appHost *routeHost) splitTool(sessionID, turnID string) runtime.ExtraTool 
 		"reason":  map[string]any{"type": "string"},
 		"rules":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"brief":   map[string]any{"type": "string", "description": "compare 时交给每个 agent 的同一份完整说明。split 不用填，写在每一份里。"},
+		"direct":  map[string]any{"type": "boolean", "description": "split 时填 true，成员之间可以直接交接（接口给前端、改动给测试），不用每次回到你这里；交接有次数上限，超限会停下来问人。各做各的不要开。compare 不能开。"},
 		"agents":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "compare 时做同一件事的 2 到 4 个不同 agent。"},
 		"parts": map[string]any{
 			"type":        "array",
@@ -77,6 +78,7 @@ func (appHost *routeHost) splitOne(rt *superagent.Runtime, sessionID, turnID str
 	default:
 		return "", fmt.Errorf("mode 只能是 split（按分工拆成几份）或 compare（几个 agent 分别做同一件事再比较）")
 	}
+	req.Direct, _ = args["direct"].(bool)
 	field := "parts"
 	if mode == superagent.GroupCompare && len(stringsParam(args["agents"])) > 0 {
 		field = "agents"
@@ -122,6 +124,9 @@ func (appHost *routeHost) splitReceipt(g superagent.Group, members []superagent.
 	if len(missing) > 0 {
 		b.WriteString("人 @ 过的 " + strings.Join(missing, "、") + " 没有分到。人要它参与的话，用 task_route continue 把其中一份改派给它；不用它就告诉人为什么。\n")
 	}
+	if g.Direct {
+		b.WriteString("成员之间可以直接交接，来回太多会停下来问人。\n")
+	}
 	b.WriteString("任务组卡片已经写进对话，不用再列一遍成员。对人只说一两句：")
 	if g.Mode == superagent.GroupCompare {
 		b.WriteString("交给了谁、各自独立做。都做完后会再叫你来比较。")
@@ -164,6 +169,8 @@ func splitError(err error, mode, trigger string) error {
 		return fmt.Errorf("depends_on 只能填排在前面的份在 parts 里的序号，从 0 开始，不能指向自己或后面的份")
 	case "compare_deps":
 		return fmt.Errorf("compare 不能写 depends_on，各自独立做")
+	case "compare_direct":
+		return fmt.Errorf("compare 是各做各的，不能开 direct")
 	case "dup_agents":
 		return fmt.Errorf("compare 的 agent 不能重复，每个 agent 只做一份")
 	}
