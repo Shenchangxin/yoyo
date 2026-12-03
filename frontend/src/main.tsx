@@ -10,6 +10,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { isCompanionSurface } from "./lib/popout";
 import { applyOsClass } from "./lib/chrome";
 import { installInputGuards } from "./lib/input-guard";
+import { installAliveBeat } from "./lib/alive";
 import "./styles.css";
 
 installFrontendLogBridge();
@@ -17,6 +18,8 @@ applyOsClass();
 installInputGuards();
 
 const companion = isCompanionSurface();
+// 桌面宠物窗口是另一个渲染进程，它的心跳会盖住主窗口的卡死，所以只在主窗口发。
+if (!companion) installAliveBeat();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

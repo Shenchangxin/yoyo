@@ -36,6 +36,40 @@ func TestFitClampsToWorkArea(t *testing.T) {
 	}
 }
 
+// TestMinFor 锁住大工作区用 MinW、MinH，小工作区随之收缩，极小工作区停在硬下限，未知工作区用默认值。
+func TestMinFor(t *testing.T) {
+	cases := []struct {
+		name         string
+		aw, ah       int
+		wantW, wantH int
+	}{
+		{"large", 2560, 1440, MinW, MinH},
+		{"1366x768 at 125%", 1093, 580, MinW, 580},
+		{"narrow only", 1000, 900, 1000, MinH},
+		{"short only", 1920, 560, MinW, 560},
+		{"tiny", 700, 400, HardMinW, HardMinH},
+		{"unknown", 0, 0, MinW, MinH},
+	}
+	for _, c := range cases {
+		w, h := MinFor(c.aw, c.ah)
+		if w != c.wantW || h != c.wantH {
+			t.Fatalf("%s: got %dx%d want %dx%d", c.name, w, h, c.wantW, c.wantH)
+		}
+	}
+}
+
+// TestFitSmallWorkArea 锁住 1093×580 的工作区拟合后不超出工作区，且不低于该工作区的最小尺寸。
+func TestFitSmallWorkArea(t *testing.T) {
+	w, h := Fit(1093, 580, DefaultFrac)
+	minW, minH := MinFor(1093, 580)
+	if w > 1093 || h > 580 || w < minW || h < minH {
+		t.Fatalf("got %dx%d, min %dx%d", w, h, minW, minH)
+	}
+	if Overflows(w, h, 1093, 580) {
+		t.Fatalf("%dx%d overflows work area", w, h)
+	}
+}
+
 // TestToDIP 锁住 144 DPI 下 3840 变成 2560，96 DPI 和负数原样保留，0 仍是 0。
 func TestToDIP(t *testing.T) {
 	if ToDIP(3840, 144) != 2560 {

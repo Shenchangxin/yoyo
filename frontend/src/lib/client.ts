@@ -224,6 +224,11 @@ export function threadOf(v: any): Thread {
   };
 }
 
+/** chatConfiguredOf 只认布尔值。字段缺失或类型不对时返回 undefined，调用方不能把它当成「未配置」。v 是 health 里的 chat_configured。 */
+function chatConfiguredOf(v: unknown): boolean | undefined {
+  return typeof v === "boolean" ? v : undefined;
+}
+
 /** healthOf 把宿主的健康载荷收成 Health。v 用 pick 读取 usage、ok、harness、model、version、isolated 等字段。 */
 export function healthOf(v: any): Health {
   const usage = pick(v, "usage") || {};
@@ -240,6 +245,7 @@ export function healthOf(v: any): Health {
     videoWorkspace: str(pick(v, "video_workspace", "VideoWorkspace", "videoWorkspace")),
     videoWorkspaceReady: bool(pick(v, "video_workspace_ready", "videoWorkspaceReady")),
     chatProviders: asArray(pick(v, "chat_providers", "ChatProviders", "chatProviders")).map(chatProviderOf),
+    chatConfigured: chatConfiguredOf(pick(v, "chat_configured", "ChatConfigured", "chatConfigured")),
     paused: bool(pick(v, "paused", "Paused")),
   };
 }

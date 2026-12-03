@@ -169,12 +169,14 @@ func main() {
 
 	geom := desktop.RestoreGeometry(svc)
 	cfg := svc.GetConfig()
+	// 小屏机器上固定的 1080×680 会超出工作区，所以最小尺寸按主屏工作区收缩。
+	minW, minH := desktop.MinSize()
 	opts := application.WebviewWindowOptions{
 		Title:              "Yoyo " + version.Version,
 		Width:              geom.W,
 		Height:             geom.H,
-		MinWidth:           1080,
-		MinHeight:          680,
+		MinWidth:           minW,
+		MinHeight:          minH,
 		BackgroundColour:   application.NewRGB(13, 15, 19),
 		URL:                "/",
 		Frameless:          runtime.GOOS != "darwin",
@@ -225,6 +227,7 @@ func main() {
 	desktop.InstallChrome(gui, win, svc, ns)
 	desktop.PersistWindow(svc, win)
 	desktop.WatchSignals(gui, svc, win)
+	desktop.WatchUI(gui, svc, win)
 	svc.PrepareCompanion()
 
 	if err := gui.Run(); err != nil {

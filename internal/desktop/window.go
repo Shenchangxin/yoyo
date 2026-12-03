@@ -63,6 +63,12 @@ func primaryWorkArea() (int, int) {
 	return winsize.PlatformWorkArea()
 }
 
+// MinSize 返回主屏幕工作区下窗口允许的最小宽高，给创建窗口时的 MinWidth、MinHeight 用。工作区取不到时是 winsize.MinW 和 winsize.MinH。
+func MinSize() (int, int) {
+	aw, ah := primaryWorkArea()
+	return winsize.MinFor(aw, ah)
+}
+
 // screenWorkArea 返回窗口所在屏幕的工作区。取不到时退回 primaryWorkArea。
 // win 非 nil 时调用 GetScreen。取不到可用宽高时退回 primaryWorkArea。
 func screenWorkArea(win application.Window) (int, int) {
@@ -154,11 +160,12 @@ func RestoreGeometry(svc *Service) WindowState {
 	if json.Unmarshal(b, &saved) != nil {
 		return fresh
 	}
-	if saved.W < winsize.MinW {
-		saved.W = winsize.MinW
+	minW, minH := winsize.MinFor(aw, ah)
+	if saved.W < minW {
+		saved.W = minW
 	}
-	if saved.H < winsize.MinH {
-		saved.H = winsize.MinH
+	if saved.H < minH {
+		saved.H = minH
 	}
 	if saved.Max {
 		saved.FitRev = winsize.CurrentFitRev
