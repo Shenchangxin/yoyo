@@ -2358,6 +2358,13 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
   }
 }
 
+/* 平面遮罩：只压暗，不做背景模糊。启动期底层的壁纸、颗粒和锚点还在动，全屏 backdrop-filter 会让每一帧都重新模糊。双类名保证压过上面的 @supports 规则。 */
+.overlay-scrim.overlay-scrim-flat {
+  background: rgba(16, 19, 26, 0.5);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 html:not(.companion) .app-shell-root {
   background: var(--canvas-glow);
   background-color: var(--canvas);
@@ -2458,13 +2465,11 @@ html[data-skin-wallpaper="1"]:not(.companion) .yingce-island .app-user-workspace
   z-index: var(--z-grain);
   pointer-events: none;
   opacity: 0.03;
-  mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
 html.light .app-grain {
   opacity: 0.03;
-  mix-blend-mode: multiply;
 }
 html[data-skin] .app-grain {
   opacity: var(--skin-grain, 0.04);

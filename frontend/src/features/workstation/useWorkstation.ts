@@ -163,6 +163,9 @@ function settled(endedAt: Record<string, number>, id: string): boolean {
   return !!t && Date.now() - t < SETTLE_GRACE_MS;
 }
 
+/** BOOT_TIMEOUT_MS 是第一次启动拉取会话、健康和配置的总时限。 */
+const BOOT_TIMEOUT_MS = 20000;
+
 /** 到点拒绝，错误文字是标签加 timed out。原承诺先结束就清掉计时器。p 调用 then。ms 传给 window.setTimeout。label 拼进字符串。 */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -569,19 +572,22 @@ export function useWorkstation() {
     }
   }, []);
 
-  /** 第一次启动限时 8000 毫秒，之后 20000。弹出窗口只留那个会话。第一次失败才提示。结束时总会标成已启动。手册、归档、密钥和上次评测失败就跳过。 */
+  /** 第一次启动限时 BOOT_TIMEOUT_MS，之后 20000。首次冷启动时渲染线程和后端都在忙，8 秒太紧。弹出窗口只留那个会话。第一次失败才提示。结束时总会标成已启动。首次拿不到会话列表就先用空列表进界面，后面的刷新会补上。手册、归档、密钥和上次评测失败就跳过。 */
   const refresh = useCallback(async () => {
     const first = !bootedRef.current;
     try {
       const popNow = readPopoutId();
-      const main = popNow ? null : await withTimeout(api.mainSession(), first ? 8000 : 20000, "main").catch(() => null);
+      const main = popNow ? null : await withTimeout(api.mainSession(), first ? BOOT_TIMEOUT_MS : 20000, "main").catch(() => null);
       const [h, c, listed, hs, pl] = await withTimeout(Promise.all([
         api.health().catch(() => null),
         api.getConfig().catch(() => null),
-        api.listSessions(),
+        api.listSessions().catch((e) => {
+          if (first) return [] as Awaited<ReturnType<typeof api.listSessions>>;
+          throw e;
+        }),
         api.harness().catch(() => ({})),
         api.plugins().catch(() => ({})),
-      ]), first ? 8000 : 20000, first ? "boot" : "refresh");
+      ]), first ? BOOT_TIMEOUT_MS : 20000, first ? "boot" : "refresh");
       const list = main?.id && !listed.some((t) => t.id === main.id) ? [main, ...listed] : listed;
       if (main?.id) mainIdRef.current = main.id;
       if (h) setHealth(h);

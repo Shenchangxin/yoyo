@@ -278,6 +278,9 @@ export default function PromptBar({
     let due = 0;
     let speed = 1;
     let pulse = 0;
+    /** 页面隐藏或画布滚出可视区时暂停动画循环，避免后台持续占用 GPU。 */
+    let alive = !document.hidden;
+    let onScreen = true;
     const parts = [];
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -348,15 +351,34 @@ export default function PromptBar({
         );
         ctx.fill();
       }
-      raf = requestAnimationFrame(tick);
+      raf = alive ? requestAnimationFrame(tick) : 0;
+    };
+    const sync = () => {
+      const next = !document.hidden && onScreen;
+      if (next === alive) return;
+      alive = next;
+      if (alive && !raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
     };
     resize();
     for (let i = 0; i < 26; i += 1) spawn(true);
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
-    raf = requestAnimationFrame(tick);
+    const io = new IntersectionObserver((entries) => {
+      onScreen = entries.some((entry) => entry.isIntersecting);
+      sync();
+    });
+    io.observe(canvas);
+    document.addEventListener('visibilitychange', sync);
+    if (alive) raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
+      raf = 0;
+      alive = false;
+      document.removeEventListener('visibilitychange', sync);
+      io.disconnect();
       ro.disconnect();
       ctx.clearRect(0, 0, w, h);
     };

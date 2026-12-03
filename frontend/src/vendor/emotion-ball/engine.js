@@ -366,9 +366,14 @@
       if (!this.raf) this.raf = requestAnimationFrame(ticker.loop);
     },
     remove: function (e) { this.set.delete(e); },
+    /* 帧间隔下限 ~30fps：表情球是小尺寸 SVG，30fps 肉眼无差，但能把 120/144Hz 屏和叠了毛玻璃的冷启动期的重绘量减半以上。_tick 用自己的 dt，跳帧不会影响弹簧稳定性。 */
+    last: 0,
     loop: function (now) {
       ticker.raf = 0;
-      ticker.set.forEach(function (e) { e._tick(now); });
+      if (!ticker.last || now - ticker.last >= 30) {
+        ticker.last = now;
+        ticker.set.forEach(function (e) { e._tick(now); });
+      }
       if (ticker.set.size) ticker.raf = requestAnimationFrame(ticker.loop);
     }
   };

@@ -10,7 +10,7 @@ import { useCopy } from "../../lib/i18n";
 import * as api from "../../lib/client";
 import { toast } from "../../lib/toast";
 import { cn } from "../../lib/utils";
-import { PROVIDER_PRESETS, providerPreset } from "../../lib/providers";
+import { PROVIDER_PRESETS, providerPreset, type ProviderPreset } from "../../lib/providers";
 import type { ChatProvider } from "../../lib/protocol";
 import { ProviderMark } from "./ProviderMark";
 import { CONTROL_LG } from "./SettingChrome";
@@ -19,6 +19,8 @@ const DISMISS_KEY = "yoyo.provider-onboard-dismissed";
 
 /** 引导里直接列出的厂商：不需要网关或自填地址的预设。其余的去设置页。 */
 const QUICK_PRESETS = PROVIDER_PRESETS.filter((p) => p.id !== "custom" && !p.hint);
+const CN_PRESETS = QUICK_PRESETS.filter((p) => p.region === "cn");
+const GLOBAL_PRESETS = QUICK_PRESETS.filter((p) => p.region === "global");
 
 /** providerOnboardDismissed 读出用户是否点过「以后再说」。存储不可用时按没点过算。 */
 export function providerOnboardDismissed(): boolean {
@@ -38,8 +40,54 @@ export function dismissProviderOnboard() {
   }
 }
 
+/** hostOf 取地址里的主机名，解析失败就原样返回。 */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** VendorGrid 画一组厂商卡片。选中的那张有描边。busy 时不可点。 */
+function VendorGrid(props: {
+  title: string;
+  presets: ProviderPreset[];
+  value: string;
+  busy: boolean;
+  onPick: (id: string) => void;
+}) {
+  if (props.presets.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="px-0.5 text-ui-caption font-medium uppercase tracking-wide text-muted">{props.title}</h3>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="group" aria-label={props.title}>
+        {props.presets.map((p) => {
+          const on = p.id === props.value;
+          return (
+            <button
+              type="button"
+              key={p.id}
+              aria-pressed={on}
+              disabled={props.busy}
+              onClick={() => props.onPick(p.id)}
+              className={cn(
+                "flex items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left transition-colors hover:bg-lift/70",
+                on && "border-foreground/30 bg-lift",
+              )}
+            >
+              <ProviderMark id={p.id} className="size-7" />
+              <span className="min-w-0 truncate text-ui-body font-medium text-foreground">{p.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /**
- * ProviderOnboarding 让新用户在一个小窗里接上第一家服务商。
+ * ProviderOnboarding 让新用户在一个小窗里接上第一家服务商。国内厂商排在前面，国际厂商在后面。
  * open 控制开关。onLater 在关掉或点「以后再说」时调用。onConnected 在保存并测通之后调用。onMore 打开设置页的服务商标签。
  */
 export function ProviderOnboarding(props: {
@@ -50,7 +98,7 @@ export function ProviderOnboarding(props: {
 }) {
   const copy = useCopy();
   const t = copy.settings;
-  const [vendor, setVendor] = useState(QUICK_PRESETS[0]?.id || "openai");
+  const [vendor, setVendor] = useState(CN_PRESETS[0]?.id || QUICK_PRESETS[0]?.id || "deepseek");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -58,6 +106,13 @@ export function ProviderOnboarding(props: {
   const [savedId, setSavedId] = useState("");
   const preset = providerPreset(vendor);
   const canSubmit = !busy && !!preset && (!!key.trim() || !!savedId);
+
+  /** pick 换厂商。已经保存过一条的话，换厂商要当成新的一条，所以清掉 savedId。 */
+  function pick(id: string) {
+    if (id !== vendor) setSavedId("");
+    setVendor(id);
+    setError("");
+  }
 
   /** 保存当前选的厂商并测一次连接。通了就交给调用方收尾。 */
   async function submit() {
@@ -103,7 +158,8 @@ export function ProviderOnboarding(props: {
   return (
     <Dialog open={props.open} onOpenChange={(open) => { if (!open && !busy) props.onLater(); }}>
       <DialogContent
-        className="no-drag h-auto max-h-[min(640px,calc(100dvh-3rem))] w-[min(520px,calc(100%-3rem))] gap-4 overflow-y-auto p-6"
+        flatScrim
+        className="no-drag h-auto max-h-[min(680px,calc(100dvh-3rem))] w-[min(560px,calc(100%-3rem))] gap-4 overflow-y-auto p-6"
         data-testid="provider-onboarding"
       >
         <div>
@@ -111,45 +167,36 @@ export function ProviderOnboarding(props: {
           <DialogDescription className="mt-1 text-ui-body leading-[1.5] text-muted">{t.onboardLead}</DialogDescription>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 sm:grid-cols-3" role="group" aria-label={t.pickVendor}>
-          {QUICK_PRESETS.map((p) => (
-            <button
-              type="button"
-              key={p.id}
-              aria-pressed={p.id === vendor}
-              disabled={busy}
-              onClick={() => { setVendor(p.id); setError(""); }}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-lift/70",
-                p.id === vendor && "bg-lift",
-              )}
-            >
-              <ProviderMark id={p.id} className="size-7" />
-              <span className="min-w-0 truncate text-ui-body font-medium text-foreground">{p.label}</span>
-            </button>
-          ))}
-        </div>
+        <VendorGrid title={t.onboardCn} presets={CN_PRESETS} value={vendor} busy={busy} onPick={pick} />
+        <VendorGrid title={t.onboardGlobal} presets={GLOBAL_PRESETS} value={vendor} busy={busy} onPick={pick} />
 
-        <label className="flex flex-col gap-[var(--space-item)] text-ui-body-l leading-[1.45] text-foreground">
-          {t.apiKey}
-          <Input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            className={CONTROL_LG}
-            placeholder={savedId ? t.keepKey : t.apiKeyPh}
-            value={key}
-            disabled={busy}
-            onChange={(e) => { setKey(e.target.value); setError(""); }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-          />
-        </label>
+        <div className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-[var(--space-item)] text-ui-body-l leading-[1.45] text-foreground">
+            {t.apiKey}
+            <Input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              className={CONTROL_LG}
+              placeholder={savedId ? t.keepKey : t.apiKeyPh}
+              value={key}
+              disabled={busy}
+              onChange={(e) => { setKey(e.target.value); setError(""); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+          </label>
+          {preset ? (
+            <p className="truncate text-ui-caption text-muted">
+              {hostOf(preset.baseUrl)} · {preset.model}
+            </p>
+          ) : null}
+        </div>
 
         {error ? <p role="alert" className="text-ui-body leading-[1.5] text-danger">{t.onboardFailed} {error}</p> : null}
 

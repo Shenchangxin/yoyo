@@ -1916,6 +1916,8 @@ export const en = {
     onboardTesting: "Testing…",
     onboardLater: "Later",
     onboardMore: "More options in Settings",
+    onboardCn: "China-based providers",
+    onboardGlobal: "Global providers",
     onboardFailed: "Saved, but the connection test failed.",
     needKey: "Paste an API key to save a new provider.",
     browseCatalog: "Browse catalog",

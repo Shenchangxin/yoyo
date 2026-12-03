@@ -1917,6 +1917,8 @@ export const zhCN = {
     onboardTesting: "测试中…",
     onboardLater: "以后再说",
     onboardMore: "去设置里看更多",
+    onboardCn: "国内厂商",
+    onboardGlobal: "国际厂商",
     onboardFailed: "已保存，但连接测试没通过。",
     needKey: "新建提供商需要粘贴 API key。",
     browseCatalog: "浏览目录",
