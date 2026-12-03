@@ -9,6 +9,10 @@ const (
 	MinW = 1080
 	// MinH 是 Fit 在工作区够高时采用的最小高度 680。工作区更矮时会被压到工作区高度。
 	MinH = 680
+	// HardMinW 是窗口最小宽度的绝对下限 800。前端在 800 以下会切到窄屏布局，所以再小的窗口没有意义。
+	HardMinW = 800
+	// HardMinH 是窗口最小高度的绝对下限 480。
+	HardMinH = 480
 	// FallbackW 是工作区宽或高无效时的宽度 1600。
 	FallbackW = 1600
 	// FallbackH 是工作区宽或高无效时的高度 900。
@@ -21,8 +25,22 @@ const (
 	overflowSlop = 16
 )
 
+// MinFor 返回给定工作区下窗口允许的最小宽高。
+// 工作区够大时是 MinW、MinH；工作区更小时随工作区收缩，但不低于 HardMinW、HardMinH。
+// aw 或 ah 小于等于 0 时按未知工作区处理，返回 MinW 和 MinH。
+func MinFor(aw, ah int) (w, h int) {
+	w, h = MinW, MinH
+	if aw > 0 && aw < w {
+		w = max(aw, HardMinW)
+	}
+	if ah > 0 && ah < h {
+		h = max(ah, HardMinH)
+	}
+	return w, h
+}
+
 // Fit 返回首次启动窗口的宽高，取工作区的 frac 比例。frac 小于等于 0 或大于 1 时改用 DefaultFrac。
-// aw 或 ah 小于等于 0 时返回 FallbackW 和 FallbackH。结果不低于 MinW、MinH，也不大于工作区。
+// aw 或 ah 小于等于 0 时返回 FallbackW 和 FallbackH。结果不低于 MinFor 给出的下限，也不大于工作区。
 func Fit(aw, ah int, frac float64) (w, h int) {
 	if frac <= 0 || frac > 1 {
 		frac = DefaultFrac
@@ -32,11 +50,12 @@ func Fit(aw, ah int, frac float64) (w, h int) {
 	}
 	w = int(float64(aw) * frac)
 	h = int(float64(ah) * frac)
-	if w < MinW {
-		w = MinW
+	minW, minH := MinFor(aw, ah)
+	if w < minW {
+		w = minW
 	}
-	if h < MinH {
-		h = MinH
+	if h < minH {
+		h = minH
 	}
 	if w > aw {
 		w = aw

@@ -62,6 +62,33 @@ func (a *App) ListChatProviders() []ChatProvider {
 	return out
 }
 
+// ChatConfigured 回答是否已有可用的对话服务商，供首次启动引导判断是否要弹出。
+// 偏保守，宁可漏弹也不误弹。全新的 home 会预置一条没有密钥的 openai 连接，所以不能只看有没有连接：
+// 连接带密钥，或指向本机地址（本地模型可以不要密钥），才算已配置；
+// 都没有时，vault 里有旧版 default 密钥也算；连接库读不出来时无法判断，同样按已配置处理。
+func (a *App) ChatConfigured() bool {
+	if a == nil {
+		return true
+	}
+	if r := a.connReg(); r != nil {
+		list, err := r.List(connection.CapChat)
+		if err != nil {
+			return true
+		}
+		for _, c := range list {
+			if c.HasKey || localChatEndpoint(c.Endpoint) {
+				return true
+			}
+		}
+	}
+	if a.Vault != nil {
+		if key, err := a.Vault.Get("default"); err == nil && strings.TrimSpace(key) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // UpsertChatProvider 规范化端点，把 anthropic 写成 claude，空厂商写成 custom。没有默认连接或 MakeDefault 为真时设为默认，并 promoteChatDefault。
 // in 用来读并改写 Endpoint、Vendor、Name、Model、Models 和 ID；Vendor 为空则写成 custom，Name 为空则用 Vendor，Active 为 nil 时沿用已有连接的启用状态，并读 MakeDefault。
 // apiKey 去掉首尾空白后传给 Registry.Upsert。
@@ -466,6 +493,29 @@ func (a *App) openAIForConn(c connection.Connection) *runtime.OpenAIClient {
 		return nil
 	}
 	return runtime.NewOpenAIClient(base, key)
+}
+
+// localChatEndpoint 在端点的主机是 localhost、127.0.0.1 或 ::1 时返回真。本机的模型服务可以不要密钥。
+// 端点去掉首尾空白并转小写，去掉协议头，取第一个 / 之前的部分，再去掉端口。空端点返回假。
+func localChatEndpoint(endpoint string) bool {
+	host := strings.ToLower(strings.TrimSpace(endpoint))
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
+	}
+	if strings.HasPrefix(host, "[") {
+		if i := strings.Index(host, "]"); i >= 0 {
+			host = host[1:i]
+		}
+	} else if i := strings.LastIndex(host, ":"); i >= 0 && strings.Count(host, ":") == 1 {
+		host = host[:i]
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // chatAllowsEnvKey 在厂商为 openai 或 azure，或端点包含 api.openai.com、openai.azure.com 时返回真。

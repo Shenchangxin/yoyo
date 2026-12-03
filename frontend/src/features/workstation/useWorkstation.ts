@@ -733,6 +733,8 @@ export function useWorkstation() {
   useEffect(() => {
     if (import.meta.env.VITE_E2E) return;
     const timer = window.setInterval(() => {
+      // 窗口在后台或最小化时不轮询，回到前台后下一拍会补上。
+      if (document.hidden) return;
       void api.health().then((h) => setHealth((cur) => ({ ...cur, ...h }))).catch(() => {});
     }, 4000);
     return () => window.clearInterval(timer);

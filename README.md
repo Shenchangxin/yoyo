@@ -183,7 +183,7 @@ Open [Releases](https://github.com/Shenchangxin/yoyo/releases/latest) and downlo
 
 | System | File | Install |
 | --- | --- | --- |
-| **Windows x64** | `Yoyo-*-windows-x64-setup.exe` | Per-user install, no admin. `windows-amd64` is the same installer |
+| **Windows x64** | `Yoyo-*-windows-x64-setup.exe` | Per-user install, no admin. The wizard follows the system language (English or 简体中文). `windows-amd64` is the same installer |
 | **macOS** | `Yoyo-*-darwin-universal.dmg` | Open the disk image and drag Yoyo into Applications |
 | **Linux** | `Yoyo-*-linux-amd64.AppImage`, `.deb`, or `.rpm` | `chmod +x` the AppImage, then double-click it |
 | **Android** | `Yoyo-*-android.apk` | The phone client. It works with Yoyo on a computer. See [Phone](#phone) |
@@ -194,7 +194,7 @@ Open [Releases](https://github.com/Shenchangxin/yoyo/releases/latest) and downlo
 Then:
 
 1. Open Yoyo. The first launch prepares a home: `%USERPROFILE%\.yoyo` on Windows, `~/.yoyo` elsewhere. Set `YOYO_HOME` to put it somewhere else.
-2. In Settings, paste an OpenAI-compatible API key. `YOYO_API_KEY` and `OPENAI_API_KEY` work too.
+2. On first launch a setup dialog asks for an OpenAI-compatible API key. You can skip it and add one later in Settings. `YOYO_API_KEY` and `OPENAI_API_KEY` work too.
 3. Open Today and say what it should watch first. To change code, pick a workspace folder in Settings. Code changes stay inside that folder.
 4. Type a task and name a file, a skill, or an agent with `@`. Writes and shell commands ask in that turn.
 5. Skills, Video, Study, and Idol open from the dock.

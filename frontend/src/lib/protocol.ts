@@ -458,6 +458,8 @@ export type Health = {
   videoWorkspace?: string;
   videoWorkspaceReady?: boolean;
   chatProviders?: ChatProvider[];
+  /** 后端算好的「是否已有可用的对话服务商」。字段缺失时为 undefined，调用方不能当成未配置。 */
+  chatConfigured?: boolean;
   paused?: boolean;
 };
 

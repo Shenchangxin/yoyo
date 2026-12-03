@@ -45,6 +45,7 @@ import { Inspector } from "./features/Inspector";
 import { FilePeek } from "./features/FilePeek";
 import { ChatDock } from "./features/ChatDock";
 import { About } from "./features/About";
+import { ProviderOnboarding, dismissProviderOnboard, providerOnboardDismissed } from "./features/settings/ProviderOnboarding";
 import { ConfirmDialog } from "./features/ConfirmDialog";
 import { MessageActions } from "./features/MessageActions";
 import { BootSkeleton } from "./features/BootSkeleton";
@@ -116,6 +117,15 @@ function WorkstationApp() {
   const copy = ws.copy;
   const popoutId = readPopoutId();
   const popout = !!popoutId;
+  /** 用户点过「以后再说」就不再弹。会话内用状态收起，跨启动靠 localStorage。 */
+  const [onboardLater, setOnboardLater] = useState(providerOnboardDismissed);
+  /** chatProviders 取到之前是 undefined，不能当成「没配置」。取到且为空才引导。 */
+  const needsProvider = ws.booted && !popout && !onboardLater && ws.health.chatConfigured === false;
+  /** 弹出后一直保持到用户处理。保存之后下一次 health 刷新会让 chatConfigured 变真，不能因此在连接测试失败时把弹窗收掉。 */
+  const [onboardLatched, setOnboardLatched] = useState(false);
+  useEffect(() => {
+    if (needsProvider) setOnboardLatched(true);
+  }, [needsProvider]);
   const [layout, setLayout] = useState(readLayout);
   const reviewFile = useUI((s) => s.reviewFile);
   const workReview = useUI((s) => s.workReview);
@@ -149,10 +159,7 @@ function WorkstationApp() {
     || (videoPane === "drama" && !!activeLane && activeLane !== "drama");
   const moduleLoading = useUI((s) => s.moduleLoading);
   const showHarnessLab = useUI((s) => s.showHarnessLab);
-  const [winFocused, setWinFocused] = useState(() => typeof document === "undefined" || document.hasFocus());
-  const idleAt = useRef(Date.now());
   const fileSearchGen = useRef(0);
-  const [now, setNow] = useState(() => Date.now());
   const [waking, setWaking] = useState(false);
   const sawBoot = useRef(false);
   const paneWas = useRef(videoPane);
@@ -168,20 +175,6 @@ function WorkstationApp() {
       return () => window.clearTimeout(t);
     }
   }, [ws.booted]);
-  useEffect(() => {
-    /** 窗口得到焦点时记下，并重置空闲起点。 */
-    const on = () => { setWinFocused(true); idleAt.current = Date.now(); };
-    /** 窗口失去焦点。 */
-    const off = () => setWinFocused(false);
-    window.addEventListener("focus", on);
-    window.addEventListener("blur", off);
-    const t = window.setInterval(() => setNow(Date.now()), 2000);
-    return () => {
-      window.removeEventListener("focus", on);
-      window.removeEventListener("blur", off);
-      window.clearInterval(t);
-    };
-  }, []);
   const feedRef = useRef({ id: ws.activeId, channel: ws.active?.channel, threads: ws.threads });
   feedRef.current = { id: ws.activeId, channel: ws.active?.channel, threads: ws.threads };
   useEffect(() => {
@@ -297,11 +290,8 @@ function WorkstationApp() {
     items: ws.presenceItems || ws.items,
     approvals: ws.approvals.length,
     moduleLoading,
-    windowFocused: winFocused,
-    idleMs: winFocused ? 0 : now - idleAt.current,
     waking,
-    now,
-  }), [ws.booted, ws.threadRunning, ws.presenceItems, ws.items, ws.approvals.length, moduleLoading, winFocused, now, waking]);
+  }), [ws.booted, ws.threadRunning, ws.presenceItems, ws.items, ws.approvals.length, moduleLoading, waking]);
 
   const sessionWs = ws.active?.workspace || ws.savedCfg.workspace;
   const toolRoot = sessionFsRoot(ws.active, sessionWs);
@@ -1256,6 +1246,12 @@ function WorkstationApp() {
             </DialogContent>
           </Dialog>
           <About open={ws.aboutOpen} info={ws.aboutInfo} onClose={() => ws.setAboutOpen(false)} />
+          <ProviderOnboarding
+            open={onboardLatched && !onboardLater}
+            onLater={() => { dismissProviderOnboard(); setOnboardLater(true); }}
+            onConnected={async () => { await ws.refresh(); setOnboardLatched(false); }}
+            onMore={() => { dismissProviderOnboard(); setOnboardLater(true); ws.openSettings("provider"); }}
+          />
           <ConfirmDialog
             open={!!ws.pendingDelete}
             title={copy.rail.delete}

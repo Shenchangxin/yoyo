@@ -15,8 +15,11 @@ export const loaders = {
   video: () => import("../features/video/VideoWorkshop"),
 } as const;
 
-/** 预加载的先后顺序：用户最可能先点开的在前。实验室和 Harness 最少用，放最后。 */
-const ORDER: (keyof typeof loaders)[] = ["skills", "settings", "learn", "video", "harness", "harbor", "evolve", "harnessLab"];
+/** 只预加载启动后最可能先点开的两个页面。video、harness 和各实验室的包体积在数 MB 以上，解析会占住主线程，改为点开时再加载。 */
+const ORDER: (keyof typeof loaders)[] = ["settings", "skills"];
+
+/** 启动完成后先等这么久再开始预加载，让首屏渲染和首批请求先落定。 */
+const START_DELAY_MS = 6000;
 
 let started = false;
 
@@ -29,7 +32,7 @@ function whenIdle(fn: () => void, timeout = 2000) {
 
 /**
  * preloadModules 一次只拉一个页面，每拉完一个再等下一个空闲，不和启动时的请求抢带宽。
- * 失败的忽略：用户真正打开时还会再试一次。整个应用生命周期里只跑一遍。
+ * 启动后先等 START_DELAY_MS 再开始。失败的忽略：用户真正打开时还会再试一次。整个应用生命周期里只跑一遍。
  */
 export function preloadModules() {
   if (started || typeof window === "undefined") return;
@@ -40,7 +43,7 @@ export function preloadModules() {
     const name = ORDER[i++];
     void loaders[name]().catch(() => {}).finally(() => whenIdle(next));
   };
-  whenIdle(next);
+  window.setTimeout(() => whenIdle(next), START_DELAY_MS);
 }
 
 /** preloadModule 立刻拉某一个页面。用在用户的手已经移到入口上、但还没点的时候。 */

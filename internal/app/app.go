@@ -605,6 +605,7 @@ func (a *App) Health() map[string]any {
 		"isolation_kind":        isolationKind(),
 		"models":                a.Config.Models,
 		"chat_providers":        a.ListChatProviders(),
+		"chat_configured":       a.ChatConfigured(),
 		"workspace_ready":       WorkspaceReady(a.Config.Workspace),
 		"video_workspace":       a.VideoWorkspace(),
 		"video_workspace_ready": WorkspaceReady(a.VideoWorkspace()),
