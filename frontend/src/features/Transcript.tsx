@@ -49,7 +49,7 @@ import { isLearnQuizItem, LearnQuizCard } from "./learn/cards/LearnQuizCard";
 import { BriefCard } from "./video/BriefCard";
 import { isVideoBriefItem } from "../lib/video-brief";
 import { classifyItem, errorCopy } from "../lib/error";
-import { ARTIFACT_PAGE, classifyToolPairs, flattenWorkProcess, foldAsks, hasConversation, hydrateLayout, isGroupCard, isGroupCardRow, isMemoryReceipt, isWakeReceipt, layoutRows, pairTools, processGroupLive, tailProcessPairs, type AgentPart, type LayoutRow } from "../lib/transcript-layout";
+import { ARTIFACT_PAGE, classifyToolPairs, flattenWorkProcess, foldAsks, hasConversation, hydrateLayout, isGroupCard, isGroupCardRow, isMemoryReceipt, isWakeReceipt, latestPerPath, layoutRows, pairTools, processGroupLive, tailProcessPairs, type AgentPart, type LayoutRow } from "../lib/transcript-layout";
 import { structureSig } from "../lib/stream-live";
 import { coerceCollapseTiming, coerceTranscriptView, presentationPolicyFor } from "../lib/presentation-policy";
 import { ScrollFollow, scrollMetrics } from "../lib/scroll-follow";
@@ -57,7 +57,7 @@ import { ProcessGroup, ToolLine } from "./transcript/ProcessGroup";
 import { SubagentCard } from "./transcript/SubagentCard";
 import { ArtifactBody } from "./transcript/FilePreview";
 import { openFilePreview, orchestratorTranscript, presentFiles } from "../lib/client";
-import { deliverablePaths, fileBase, fileKind, hidePaths, joinedPath, keyDeliverables, previewTarget } from "../lib/file-paths";
+import { deliverablePaths, fileBase, fileKind, hidePaths, joinedPath, keyDeliverables, previewTarget, uniquePaths } from "../lib/file-paths";
 import { taskFiles } from "./superagent/task-session";
 import { SandboxedFrame } from "./transcript/SandboxedFrame";
 import { PresenceStamp } from "./presence";
@@ -567,8 +567,7 @@ function stringList(raw: unknown): string[] {
 /** FilePathList 把这一轮点名的文件和工单实际写成的成品收成可预览的气泡。正文里没有路径时，按工单编号去工人日志里补。 */
 function FilePathList({ text, files, ticket }: { text: string; files?: string[]; ticket?: string }) {
   const actions = useContext(FileActions);
-  const named = [...keyDeliverables(files || []), ...deliverablePaths(text)];
-  const seeded = named.filter((path, index) => named.indexOf(path) === index);
+  const seeded = uniquePaths([...keyDeliverables(files || []), ...deliverablePaths(text)]);
   const [fetched, setFetched] = useState<string[]>([]);
   const seedKey = seeded.join("\n");
   useEffect(() => {
@@ -2110,7 +2109,7 @@ function ArtifactTimeline({
   const copy = useCopy();
   const [shown, setShown] = useState(ARTIFACT_PAGE);
   const classified = classifyToolPairs(pairTools(items));
-  const all = pairTools(items).filter((p) => classified.get(p.key) === "artifact");
+  const all = latestPerPath(pairTools(items).filter((p) => classified.get(p.key) === "artifact"));
   if (!all.length) return null;
   const { visible: pairs, hidden } = tailProcessPairs(all, shown);
   return (

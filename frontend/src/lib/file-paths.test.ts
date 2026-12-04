@@ -1,8 +1,23 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { filePathsIn, hidePaths, isBrowserPreviewPath, keyDeliverables, previewTarget } from "./file-paths.ts";
+import { filePathsIn, hidePaths, isBrowserPreviewPath, keyDeliverables, previewTarget, uniquePaths } from "./file-paths.ts";
 
 describe("file paths", () => {
+  it("collapses a relative, dotted and absolute spelling of one file into the absolute one", () => {
+    assert.deepEqual(
+      uniquePaths(["index.html", "./app/index.html", "C:\\game\\build\\app\\index.html", "README.md"]),
+      ["C:\\game\\build\\app\\index.html", "README.md"],
+    );
+  });
+
+  it("keeps two different files that share a name in different directories", () => {
+    assert.deepEqual(uniquePaths(["a/index.html", "b/index.html"]), ["a/index.html", "b/index.html"]);
+  });
+
+  it("keeps one entry when keyDeliverables sees the same file twice", () => {
+    assert.deepEqual(keyDeliverables(["C:\\g\\index.html", "c:/g/index.html"]).length, 1);
+  });
+
   it("keeps a windows path inside backticks and drops the following words", () => {
     const text = "双击 `C:\\Users\\scx\\Desktop\\game\\gugu-mart\\build\\app\\index.html` 即可玩";
     assert.deepEqual(filePathsIn(text), ["C:\\Users\\scx\\Desktop\\game\\gugu-mart\\build\\app\\index.html"]);

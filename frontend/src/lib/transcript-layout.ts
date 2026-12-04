@@ -336,6 +336,19 @@ export function processToolPairs(items: Item[]): ToolPair[] {
   return pairTools(items).filter((p) => p.call || p.result);
 }
 
+/** latestPerPath 同一个文件被多次写入时只留最后一对，位置取最后一次写入的位置。没有路径的产出（引用、截图、简报）原样保留。pairs 读取 key，传给 pairToolPath。 */
+export function latestPerPath(pairs: ToolPair[]): ToolPair[] {
+  const last = new Map<string, number>();
+  pairs.forEach((p, i) => {
+    const path = pairToolPath(p).toLowerCase();
+    if (path) last.set(path, i);
+  });
+  return pairs.filter((p, i) => {
+    const path = pairToolPath(p).toLowerCase();
+    return !path || last.get(path) === i;
+  });
+}
+
 /** PROCESS_PAGE 过程轨从尾部展开的行数，避免上百步的回合一次挂上每一行。 */
 export const PROCESS_PAGE = 60;
 /** ARTIFACT_PAGE 产出卡片从尾部挂载的张数，更早的文件留待一次点击。 */

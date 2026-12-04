@@ -1040,9 +1040,52 @@ func keyDeliverables(paths []string) []string {
 			rest = append(rest, path)
 		}
 	}
-	out := append(append(pages, docs...), rest...)
+	out := uniqueDeliverables(append(append(pages, docs...), rest...))
 	if len(out) > 6 {
 		out = out[:6]
+	}
+	return out
+}
+
+// deliverableKey 把路径写成可比较的形式：斜杠统一、去掉开头的 ./、不分大小写。
+func deliverableKey(path string) string {
+	slash := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(path), "\\", "/"))
+	return strings.TrimPrefix(slash, "./")
+}
+
+// sameDeliverable 在两个写法指向同一个文件时为真：完全相同，或较短的那个是较长路径结尾的那一段。
+func sameDeliverable(a, b string) bool {
+	if a == b {
+		return true
+	}
+	short, long := a, b
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	return strings.HasSuffix(long, "/"+short)
+}
+
+// uniqueDeliverables 把指向同一个文件的相对路径、绝对路径收成一个，留更完整的写法，顺序不变。
+func uniqueDeliverables(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	keys := make([]string, 0, len(paths))
+	for _, path := range paths {
+		key := deliverableKey(path)
+		at := -1
+		for i, have := range keys {
+			if sameDeliverable(have, key) {
+				at = i
+				break
+			}
+		}
+		switch {
+		case at < 0:
+			out = append(out, path)
+			keys = append(keys, key)
+		case len(key) > len(keys[at]):
+			out[at] = path
+			keys[at] = key
+		}
 	}
 	return out
 }

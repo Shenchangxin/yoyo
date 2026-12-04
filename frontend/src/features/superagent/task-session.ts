@@ -22,6 +22,8 @@ export function taskSessionItems(ticket: Ticket, lines: TaskLine[]): Item[] {
   let placed = -1;
   const shown = new Set<string>();
   const said = new Set<string>();
+  // 前面几次派工里出现过的行。前缀对不上时，只留还没出现过的行，不把整段历史再贴一遍。
+  const seenLines = new Set<string>();
   const out: Item[] = [];
   const place = (index: number) => {
     if (index > placed) placed = index;
@@ -44,7 +46,8 @@ export function taskSessionItems(ticket: Ticket, lines: TaskLine[]): Item[] {
     if (line.role === "user" && line.source === "assignment") {
       const body = (line.text || "").trim();
       const delta = assignmentDelta(prev, body);
-      const spoken = delta || (flat(body) !== flat(prev) ? body : "");
+      const spoken = delta || (flat(body) !== flat(prev) ? unseenLines(body, seenLines) : "");
+      markLines(body, seenLines);
       prev = body || prev;
       const before = cursor;
       cursor = peel(spoken, inputs, cursor, emit);
@@ -78,6 +81,26 @@ export function taskSessionItems(ticket: Ticket, lines: TaskLine[]): Item[] {
   }
   for (let i = placed + 1; i < inputs.length; i++) emit(i);
   return withClosing(out, ticket);
+}
+
+/** unseenLines 在这次派工正文和上一次对不上前缀时用：只留前几次派工里没出现过的行。正文被改写、输入被撤回都会走到这里。 */
+function unseenLines(body: string, seen: Set<string>): string {
+  return body
+    .split("\n")
+    .filter((row) => {
+      const key = flat(row);
+      return key !== "" && !seen.has(key);
+    })
+    .join("\n")
+    .trim();
+}
+
+/** markLines 记下这次派工正文里每一行，供后面的派工比对。 */
+function markLines(body: string, seen: Set<string>) {
+  for (const row of body.split("\n")) {
+    const key = flat(row);
+    if (key) seen.add(key);
+  }
 }
 
 /** flat 把空白收成一个空格，换行多少不影响是不是同一段话。 */
@@ -251,15 +274,10 @@ function lineItem(sessionId: string, line: TaskLine): Item {
 }
 
 function reportItems(ticket: Ticket): Item[] {
+  // 只看最近一次派工。续接后新一轮还没收束时，不把上一轮的完成报告翻出来贴在新轮次下面。
   const steps = ticket.assignments ?? [];
-  let step: Assignment | undefined;
-  for (let i = steps.length - 1; i >= 0; i--) {
-    if (reportLines(steps[i]).some(closingLine)) {
-      step = steps[i];
-      break;
-    }
-  }
-  if (!step) return [];
+  const step: Assignment | undefined = steps[steps.length - 1];
+  if (!step || !reportLines(step).some(closingLine)) return [];
   const lines = reportLines(step);
   let index = -1;
   for (let i = lines.length - 1; i >= 0; i--) {

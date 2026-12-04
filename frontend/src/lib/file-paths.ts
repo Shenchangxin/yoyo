@@ -72,7 +72,35 @@ export function keyDeliverables(paths: string[]): string[] {
     else if (/\.(md|markdown|txt|pdf|docx)$/i.test(clean)) docs.push(clean);
     else rest.push(clean);
   }
-  return [...html, ...docs, ...rest].slice(0, 6);
+  return uniquePaths([...html, ...docs, ...rest]).slice(0, 6);
+}
+
+function pathKey(path: string): string {
+  return path.trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+}
+
+/** sameFile 两个路径相同，或其中一个是另一个结尾的那一段（相对路径、单独文件名对绝对路径）。 */
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return long.endsWith(`/${short}`);
+}
+
+/** uniquePaths 把指向同一个文件的写法收成一个。同一个文件有绝对路径和相对路径时留更完整的那个，位置不变。 */
+export function uniquePaths(paths: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of paths) {
+    const path = raw.trim();
+    if (!path) continue;
+    const key = pathKey(path);
+    const at = out.findIndex((have) => sameFile(pathKey(have), key));
+    if (at < 0) {
+      out.push(path);
+    } else if (key.length > pathKey(out[at]).length) {
+      out[at] = path;
+    }
+  }
+  return out;
 }
 
 /** filePathsIn 收下绝对路径、带斜杠的相对路径和单独的文件名。更长的路径已经包含的文件名不再单独列出。 */
