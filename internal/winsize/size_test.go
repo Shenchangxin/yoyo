@@ -141,6 +141,25 @@ func TestOverflows(t *testing.T) {
 	}
 }
 
+// TestFillsWorkArea 锁住宽高都贴近工作区为真，只有一边贴近、明显更小或工作区未知为假。
+func TestFillsWorkArea(t *testing.T) {
+	if !FillsWorkArea(2560, 1392, 2560, 1392) {
+		t.Fatal("exact work area must count as filling")
+	}
+	if !FillsWorkArea(2552, 1384, 2560, 1392) {
+		t.Fatal("within slop must count as filling")
+	}
+	if FillsWorkArea(2560, 1100, 2560, 1392) {
+		t.Fatal("only one side filling must not count")
+	}
+	if FillsWorkArea(2099, 1180, 2560, 1440) {
+		t.Fatal("fitted default must not count as filling")
+	}
+	if FillsWorkArea(1600, 900, 0, 0) {
+		t.Fatal("unknown work area must not count")
+	}
+}
+
 // TestShouldRefitMigratesOldDefault 锁住 fitRev 0 和 2 会重适配，当前 fitRev 下的默认尺寸和操作者改过的尺寸保留，溢出即使 fitRev 已是当前值也重适配。
 func TestShouldRefitMigratesOldDefault(t *testing.T) {
 	fitW, fitH := Fit(2560, 1440, DefaultFrac)

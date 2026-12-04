@@ -241,6 +241,7 @@ type App struct {
 	schedStop  chan struct{}
 	updateStop chan struct{}
 	upd        *updateState
+	updMu      sync.Mutex // 护着 upd 的惰性创建，见 updLoad 和 updEnsure。
 
 	evalMu     sync.Mutex
 	lastEval   eval.RunReport

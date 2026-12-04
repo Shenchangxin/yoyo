@@ -92,6 +92,7 @@ BrandingText "${INFO_PRODUCTNAME} ${INFO_PRODUCTVERSION}"
 ####
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
 # !insertmacro MUI_PAGE_LICENSE "resources\eula.txt" # Adds a EULA page to the installer
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE yoyoConfirmClose # Offer to terminate a running Yoyo before files are replaced.
 !insertmacro MUI_PAGE_DIRECTORY # In which folder install page.
 !insertmacro MUI_PAGE_INSTFILES # Installing page.
 !insertmacro MUI_PAGE_FINISH # Finished installation page.
@@ -107,6 +108,7 @@ BrandingText "${INFO_PRODUCTNAME} ${INFO_PRODUCTVERSION}"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
 !include "strings.nsh"
+!include "running.nsh" # yoyoConfirmClose, used by the directory page above.
 
 ## The following two statements can be used to sign the installer and the uninstaller. The path to the binaries are provided in %1
 #!uninstfinalize 'signtool --file "%1"'

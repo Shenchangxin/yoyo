@@ -89,7 +89,14 @@ func runNSISHelper(specPath string) error {
 		return fmt.Errorf("update: apply spec missing installer")
 	}
 	appendHelperLog(specPath, "wait pid=%d installer=%s dest=%s", spec.WaitPID, spec.Installer, spec.DestDir)
-	waitForPID(spec.WaitPID, 90*time.Second)
+	if err := waitForPID(spec.WaitPID, 90*time.Second); err != nil {
+		appendHelperLog(specPath, "abort, parent still running: %v", err)
+		return err
+	}
+	// 父进程退出后，它留下的子进程或另一个实例仍可能占着 Yoyo.exe，静默安装器碰到占用只会失败。
+	if n := stopRunningInstances(spec.DestDir); n > 0 {
+		appendHelperLog(specPath, "stopped %d leftover process(es) under %s", n, spec.DestDir)
+	}
 	appendHelperLog(specPath, "parent gone, running installer")
 	err = runNSISInstaller(spec.Installer, spec.DestDir)
 	if err != nil {

@@ -58,6 +58,23 @@ func (a *App) writeKeymapFile() {
 	_ = os.WriteFile(filepath.Join(a.Home.Root, "keymap.yaml"), b, 0o644)
 }
 
+// updLoad 在 updMu 保护下返回当前的 upd，可能为 nil，不创建。upd 只会从 nil 变成非 nil，一旦拿到非 nil，后面直接读 a.upd 是安全的。
+func (a *App) updLoad() *updateState {
+	a.updMu.Lock()
+	defer a.updMu.Unlock()
+	return a.upd
+}
+
+// updEnsure 在 updMu 保护下返回 upd，还没有时先创建。定时轮询和 RPC 可能同时进入 CheckUpdate，创建必须只发生一次。
+func (a *App) updEnsure() *updateState {
+	a.updMu.Lock()
+	defer a.updMu.Unlock()
+	if a.upd == nil {
+		a.upd = &updateState{}
+	}
+	return a.upd
+}
+
 // updateState 保存检查阶段、进度、错误、上次检查、校验结果和已下载路径。busy 为真时 CheckUpdate 直接返回快照。notified 记住已经广播过的版本。
 type updateState struct {
 	mu        sync.Mutex
@@ -151,7 +168,7 @@ func (a *App) updateSnapshot() map[string]any {
 		"auto_check":        a.Config.UpdateAutoCheck,
 		"pubkey_configured": len(pub) == 32,
 	}
-	if a.upd == nil {
+	if a.updLoad() == nil {
 		out["phase"] = "idle"
 		return out
 	}
@@ -187,9 +204,7 @@ func (a *App) updateSnapshot() map[string]any {
 
 // CheckUpdate 校验已签名的频道 JSON。公钥长度不是 32 时错误为 update public key missing。检查超时 30 秒。未通过校验或不是更新版本则回到 idle。桌面系统在后台下载，其他系统当场下载。同一版本已有非空暂存文件则直接标为 ready。
 func (a *App) CheckUpdate() map[string]any {
-	if a.upd == nil {
-		a.upd = &updateState{}
-	}
+	a.updEnsure()
 	a.upd.mu.Lock()
 	if a.upd.busy {
 		a.upd.mu.Unlock()
@@ -324,7 +339,7 @@ func (a *App) finishUpdateErr(msg string) {
 // notifyUpdateReady 每个版本只向 Hub 发一次 system 事件。Hub 为空则只记下已通知的版本。
 // ver 与 upd.notified 相同则返回，否则记入 notified，并写入事件的 version、title 和 text。
 func (a *App) notifyUpdateReady(ver string) {
-	if a.upd == nil {
+	if a.updLoad() == nil {
 		return
 	}
 	a.upd.mu.Lock()
@@ -352,7 +367,7 @@ func (a *App) notifyUpdateReady(ver string) {
 // ApplyUpdate 把 phase 设为 applying，再调用 update.ApplyDownloaded。ErrQuitNeeded 和 ErrOpenedPackage 原样返回。其他错误把 phase 设为 error。
 // exe 传给 update.ApplyDownloaded。
 func (a *App) ApplyUpdate(exe string) error {
-	if a.upd != nil {
+	if a.updLoad() != nil {
 		a.upd.mu.Lock()
 		a.upd.phase = "applying"
 		a.upd.mu.Unlock()
@@ -360,7 +375,7 @@ func (a *App) ApplyUpdate(exe string) error {
 	diaglog.Info("update apply", "component", "update", "staging", a.StagingPath())
 	err := update.ApplyDownloaded(exe, filepath.Dir(a.StagingPath()))
 	if err != nil && !errors.Is(err, update.ErrQuitNeeded) && !errors.Is(err, update.ErrOpenedPackage) {
-		if a.upd != nil {
+		if a.updLoad() != nil {
 			a.upd.mu.Lock()
 			a.upd.phase = "error"
 			a.upd.err = err.Error()

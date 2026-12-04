@@ -13,6 +13,9 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/winsize"
 )
 
+// persistDebounce 是 PersistWindow 在最后一次移动或缩放事件之后等多久再落盘。
+const persistDebounce = 400 * time.Millisecond
+
 // WindowState 记下主窗口的位置、大小和是否最大化。FitRev 用来判断要不要按当前工作区重算尺寸。Refit 和 Recenter 不写入 window.json。
 type WindowState struct {
 	X        int  `json:"x"`
@@ -143,6 +146,7 @@ func markLost(saved *WindowState) {
 }
 
 // RestoreGeometry 没有 window.json 时返回按当前工作区拟合的尺寸，并标上 Refit。读到的宽高小于最小值时抬到 MinW 和 MinH。最大化的记录只做 markLost。ShouldRefit 为假时原样返回并 markLost，为真时换成拟合尺寸并标上 Refit。
+// 非最大化的记录若几乎铺满工作区、又比当前拟合尺寸大，也按 Refit 处理：这类记录多半是最大化过渡中写下的，原样还原会得到一个满屏却没最大化的窗口。
 // svc 传给 windowStatePath。
 func RestoreGeometry(svc *Service) WindowState {
 	aw, ah := primaryWorkArea()
@@ -172,7 +176,11 @@ func RestoreGeometry(svc *Service) WindowState {
 		markLost(&saved)
 		return saved
 	}
-	if !winsize.ShouldRefit(saved.W, saved.H, saved.FitRev, fittedW, fittedH, aw, ah) {
+	refit := winsize.ShouldRefit(saved.W, saved.H, saved.FitRev, fittedW, fittedH, aw, ah)
+	if !refit && winsize.FillsWorkArea(saved.W, saved.H, aw, ah) && (fittedW < saved.W || fittedH < saved.H) {
+		refit = true
+	}
+	if !refit {
 		markLost(&saved)
 		return saved
 	}
@@ -241,7 +249,23 @@ func ApplyLaunchGeometry(win application.Window, saved WindowState) {
 	win.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { apply() })
 }
 
-// saveWindowState 把当前位置、大小、是否最大化和当前 FitRev 写成 window.json。窗口为空、最小化、不可见，或坐标是隐藏哨兵时不写。
+// restoreBounds 返回最大化时要写进 window.json 的还原位置和大小。
+// 优先沿用 p 里已有的记录；记录缺失、损坏、坐标是隐藏哨兵或已经铺满工作区时，改用按工作区拟合的居中尺寸。这样取消最大化后不会回到满屏。
+// p 是 window.json 路径，win 用来取窗口所在屏幕的工作区。
+func restoreBounds(p string, win application.Window) (x, y, w, h int) {
+	aw, ah := screenWorkArea(win)
+	if b, err := os.ReadFile(p); err == nil {
+		var prev WindowState
+		if json.Unmarshal(b, &prev) == nil && prev.W > 0 && prev.H > 0 &&
+			!winsize.HiddenSentinel(prev.X, prev.Y) && !winsize.FillsWorkArea(prev.W, prev.H, aw, ah) {
+			return prev.X, prev.Y, prev.W, prev.H
+		}
+	}
+	w, h = winsize.Fit(aw, ah, winsize.DefaultFrac)
+	return (aw - w) / 2, (ah - h) / 2, w, h
+}
+
+// saveWindowState 把当前位置、大小、是否最大化和当前 FitRev 写成 window.json。最大化时只记 Max 标记，位置和大小沿用 restoreBounds 给出的还原值，不写最大化后的满屏尺寸。窗口为空、最小化、不可见，或坐标是隐藏哨兵时不写。
 // svc 传给 windowStatePath。
 func saveWindowState(svc *Service, win application.Window) {
 	if win == nil {
@@ -266,6 +290,9 @@ func saveWindowState(svc *Service, win application.Window) {
 		Max:    win.IsMaximised(),
 		FitRev: winsize.CurrentFitRev,
 	}
+	if st.Max {
+		st.X, st.Y, st.W, st.H = restoreBounds(p, win)
+	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
@@ -274,26 +301,34 @@ func saveWindowState(svc *Service, win application.Window) {
 	_ = os.WriteFile(p, b, 0o644)
 }
 
-// PersistWindow 在移动和缩放时保存几何，两次写入至少间隔 400 毫秒。正在退出时允许关闭并保存。CloseToTray 或桌面宠物开着时取消关闭、隐藏窗口并 refreshChrome。否则保存后让关闭继续。
+// PersistWindow 在移动和缩放时保存几何：每次事件都重置一个 400 毫秒的计时器，事件停下后保存一次最终状态（尾部防抖），不会再丢掉最后一次事件。关闭时先取消计时器再同步保存。正在退出时允许关闭并保存。CloseToTray 或桌面宠物开着时取消关闭、隐藏窗口并 refreshChrome。否则保存后让关闭继续。
 // svc 传给 saveWindowState、Quitting、CloseToTray、CompanionEnabled 和 refreshChrome。
 // win 登记 WindowDidMove、WindowDidResize 和 WindowClosing。关闭被取消时调用 Hide。
 func PersistWindow(svc *Service, win application.Window) {
-	var last time.Time
-	win.OnWindowEvent(events.Common.WindowDidMove, func(e *application.WindowEvent) {
-		if time.Since(last) < 400*time.Millisecond {
-			return
+	var (
+		mu    sync.Mutex
+		timer *time.Timer
+	)
+	schedule := func(*application.WindowEvent) {
+		mu.Lock()
+		defer mu.Unlock()
+		if timer != nil {
+			timer.Stop()
 		}
-		last = time.Now()
-		saveWindowState(svc, win)
-	})
-	win.OnWindowEvent(events.Common.WindowDidResize, func(e *application.WindowEvent) {
-		if time.Since(last) < 400*time.Millisecond {
-			return
+		timer = time.AfterFunc(persistDebounce, func() { saveWindowState(svc, win) })
+	}
+	cancelPending := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if timer != nil {
+			timer.Stop()
+			timer = nil
 		}
-		last = time.Now()
-		saveWindowState(svc, win)
-	})
+	}
+	win.OnWindowEvent(events.Common.WindowDidMove, schedule)
+	win.OnWindowEvent(events.Common.WindowDidResize, schedule)
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		cancelPending()
 		if svc.Quitting() {
 			saveWindowState(svc, win)
 			return

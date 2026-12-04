@@ -21,13 +21,18 @@ func startElevatedApply(exe, spec string) error {
 	return fmt.Errorf("update: nsis apply is windows-only")
 }
 
-// waitForPID 在非 Windows 上什么也不做。
+// waitForPID 在非 Windows 上什么也不做，返回 nil。
 // pid 赋给空白标识符，不另作使用。
 // timeout 赋给空白标识符，不另作使用。
-func waitForPID(pid int, timeout time.Duration) {
+func waitForPID(pid int, timeout time.Duration) error {
 	_ = pid
 	_ = timeout
+	return nil
 }
+
+// stopRunningInstances 在非 Windows 上什么也不做，返回 0。
+// destDir 本函数不读取。
+func stopRunningInstances(destDir string) int { return 0 }
 
 // runNSISInstaller 返回 "update: nsis apply is windows-only"。
 // installer 本函数不读取。

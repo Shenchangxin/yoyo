@@ -77,6 +77,16 @@ func Overflows(w, h, aw, ah int) bool {
 	return false
 }
 
+// FillsWorkArea 报告窗口是否几乎铺满工作区：宽和高都不小于工作区减 16。工作区宽或高小于等于 0 时为假。
+// Windows 上最大化的窗口会比工作区每边多出约 8 像素，Overflows 的容差放过了它，所以非最大化的记录要靠这个函数识别“满屏却没最大化”。
+// w、h 是窗口宽高，aw、ah 是工作区宽高。
+func FillsWorkArea(w, h, aw, ah int) bool {
+	if aw <= 0 || ah <= 0 {
+		return false
+	}
+	return w >= aw-overflowSlop && h >= ah-overflowSlop
+}
+
 // ToDIP 把物理像素换成设备无关像素。dpi 小于等于 96 时原样返回，负数也保留。否则按 px * 96 / dpi 取整。
 func ToDIP(px, dpi int) int {
 	if dpi <= 96 {

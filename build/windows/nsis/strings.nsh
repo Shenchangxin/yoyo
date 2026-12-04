@@ -16,6 +16,12 @@ LangString FINISH_TEXT ${LANG_SIMPCHINESE} "安装已经完成,点击「完成�
 LangString RUN_TEXT ${LANG_ENGLISH} "Run ${INFO_PRODUCTNAME}"
 LangString RUN_TEXT ${LANG_SIMPCHINESE} "运行 ${INFO_PRODUCTNAME}"
 
+# Running-instance prompt (directory page)
+LangString RUNNING_PROMPT ${LANG_ENGLISH} "${INFO_PRODUCTNAME} is still running, so its files cannot be replaced.$\r$\n$\r$\nTerminate it and continue? Unsaved work in ${INFO_PRODUCTNAME} will be lost."
+LangString RUNNING_PROMPT ${LANG_SIMPCHINESE} "${INFO_PRODUCTNAME} 正在运行,无法替换它的文件。$\r$\n$\r$\n是否终止它并继续安装?${INFO_PRODUCTNAME} 里未保存的内容会丢失。"
+LangString RUNNING_STUCK ${LANG_ENGLISH} "${INFO_PRODUCTNAME} did not exit. Close it from Task Manager and try again."
+LangString RUNNING_STUCK ${LANG_SIMPCHINESE} "${INFO_PRODUCTNAME} 没有退出。请在任务管理器里结束它,然后重试。"
+
 # Messages from wails_tools.nsh (see the WAILS_* defines in project.nsi)
 LangString WIN10_TEXT ${LANG_ENGLISH} "This product is only supported on Windows 10 (Server 2016) and later."
 LangString WIN10_TEXT ${LANG_SIMPCHINESE} "此产品只支持 Windows 10(Server 2016)及更高版本。"
