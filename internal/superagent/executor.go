@@ -670,8 +670,13 @@ func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 		}
 		e.Engine.AckInputs(ticketID, ids)
 	} else {
+		text := assignmentText(ticket, dir, e.mandateLine(ticket), e.groupLine(ticket))
+		if restored {
+			// 日志已经灌回去了：工人读过旧输入，这次只补新到的。
+			text = e.continuationText(ticketID, ticket, dir)
+		}
 		e.ackSnapshot(ticketID, ticket)
-		w.Followup(agentloop.UserMessage{Text: assignmentText(ticket, dir, e.mandateLine(ticket), e.groupLine(ticket)), Source: "assignment"})
+		w.Followup(agentloop.UserMessage{Text: text, Source: "assignment"})
 	}
 	stopSave := make(chan struct{})
 	defer close(stopSave)
@@ -1306,10 +1311,29 @@ func (e *Executor) ticketDir(ticketID string) (string, error) {
 	return dir, nil
 }
 
-// assignmentText 把 ticket 的编号、目录、任务组、授权说明和输入拼成派工正文。dir、group 或 mandate 为空时不写那一行。
+// assignmentText 把 ticket 的编号、目录、任务组、授权说明和全部输入拼成派工正文。dir、group 或 mandate 为空时不写那一行。
 func assignmentText(ticket Ticket, dir, mandate, group string) string {
+	var texts []string
+	for _, in := range ticket.Inputs {
+		if in.Text == "" || strings.TrimSpace(in.Text) == hostRestartNote {
+			continue
+		}
+		texts = append(texts, in.Text)
+	}
+	return assignmentBodyOf(ticket.ID, dir, mandate, group, texts)
+}
+
+// continuationText 是工人已经带着旧日志续接时的派工正文。旧输入它早就读过，这里只写还没投递的新输入，
+// 免得整段历史当成一条新消息再灌一遍。没有新输入时只剩工单头和报告提醒，任务页会把它整条滤掉。
+func (e *Executor) continuationText(ticketID string, ticket Ticket, dir string) string {
+	texts, _ := e.Engine.PendingInputs(ticketID)
+	return assignmentBodyOf(ticket.ID, dir, e.mandateLine(ticket), e.groupLine(ticket), texts)
+}
+
+// assignmentBodyOf 把工单头、目录、任务组、授权说明和 texts 拼成派工正文。
+func assignmentBodyOf(ticketID, dir, mandate, group string, texts []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "工单 %s\n", ticket.ID)
+	fmt.Fprintf(&b, "工单 %s\n", ticketID)
 	if dir != "" {
 		fmt.Fprintf(&b, "工作目录 %s\n", dir)
 	}
@@ -1321,11 +1345,8 @@ func assignmentText(ticket Ticket, dir, mandate, group string) string {
 		b.WriteString(mandate)
 		b.WriteByte('\n')
 	}
-	for _, in := range ticket.Inputs {
-		if in.Text == "" || strings.TrimSpace(in.Text) == hostRestartNote {
-			continue
-		}
-		b.WriteString(in.Text)
+	for _, text := range texts {
+		b.WriteString(text)
 		b.WriteByte('\n')
 	}
 	b.WriteString("完成后调用 orchestrator_report。")

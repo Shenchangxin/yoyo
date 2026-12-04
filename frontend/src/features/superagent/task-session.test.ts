@@ -204,6 +204,27 @@ describe("task session order", () => {
     ]);
   });
 
+  /** 续接后新一轮还没收束时，上一轮的完成报告不再贴到新轮次的消息下面。 */
+  it("does not resurface the previous round's closing report while the new round is still running", () => {
+    const rows = ticket([{ id: "in-7", text: "先定方向" }, { id: "in-9", text: "接着改配色" }]);
+    rows.assignments = [
+      { id: "asg-1", state: "ended", lines: [{ state: "ready", summary: "可以试玩了" }] },
+      { id: "asg-2", state: "running", lines: [] },
+    ];
+    const lines: TaskLine[] = [
+      { id: "a1", role: "user", source: "assignment", text: "先定方向" },
+      { id: "r1", role: "assistant", text: "先写页面" },
+      { id: "a2", role: "user", source: "assignment", text: "先定方向\n接着改配色" },
+      { id: "r2", role: "assistant", text: "正在调色" },
+    ];
+    assert.deepEqual(taskSessionItems(rows, lines).map((item) => item.text), [
+      "先定方向",
+      "先写页面",
+      "接着改配色",
+      "正在调色",
+    ]);
+  });
+
   /** 重启说明不再出现在任务会话里。 */
   it("drops the host restart note", () => {
     const rows = ticket([

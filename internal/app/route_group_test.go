@@ -297,6 +297,27 @@ func TestIntakeSuggestsSplit(t *testing.T) {
 	}
 }
 
+// TestKeyDeliverablesDedupesSpellings 锁住同一个文件的相对路径、./ 写法和绝对路径只留一个，不同目录下的同名文件不受影响。
+func TestKeyDeliverablesDedupesSpellings(t *testing.T) {
+	got := keyDeliverables([]string{
+		`index.html`,
+		`./build/app/index.html`,
+		`C:\work\game\build\app\index.html`,
+		`c:/work/game/README.md`,
+	})
+	want := []string{
+		`C:\work\game\build\app\index.html`,
+		`c:/work/game/README.md`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("deduped %q", got)
+	}
+	got = keyDeliverables([]string{`a/index.html`, `b/index.html`})
+	if !slices.Equal(got, []string{`a/index.html`, `b/index.html`}) {
+		t.Fatalf("same name in two directories %q", got)
+	}
+}
+
 // TestKeyDeliverables 锁住回报里的成品清单：网页和文稿留下，qa 截图和 assets 去掉，网页排在前面。
 func TestKeyDeliverables(t *testing.T) {
 	got := keyDeliverables([]string{

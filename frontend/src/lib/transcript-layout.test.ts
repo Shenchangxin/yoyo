@@ -9,7 +9,9 @@ import {
   isGroupCardRow,
   isMentionInject,
   isWakeReceipt,
+  latestPerPath,
   layoutRows,
+  pairTools,
   type AgentPart,
   type LayoutRow,
 } from "./transcript-layout.ts";
@@ -50,6 +52,29 @@ const write = (id: string) => [
 ];
 /** 一条助手正文。 */
 const assistant = (key: string, text: string) => item({ key, type: "assistant", text });
+
+/** 写任意路径的调用和结果。 */
+const writeTo = (id: string, path: string) => [
+  item({
+    key: `${id}:call`, type: "tool_call", name: "write_file",
+    payload: { id, name: "write_file", arguments: JSON.stringify({ path, content: "x" }) },
+  }),
+  item({ key: `${id}:result`, type: "tool_result", name: "write_file", text: "ok", payload: { id, name: "write_file" } }),
+];
+
+describe("latestPerPath", () => {
+  /** 同一个文件写了多次，只留最后一次，位置也取最后一次。 */
+  it("keeps only the last write of the same file", () => {
+    const pairs = pairTools([...writeTo("w1", "index.html"), ...writeTo("w2", "README.md"), ...writeTo("w3", "./index.html")]);
+    assert.deepEqual(latestPerPath(pairs).map((p) => p.key), ["w2", "w3"]);
+  });
+
+  /** 不同文件各留一张。 */
+  it("keeps different files apart", () => {
+    const pairs = pairTools([...writeTo("w1", "a/index.html"), ...writeTo("w2", "b/index.html")]);
+    assert.deepEqual(latestPerPath(pairs).map((p) => p.key), ["w1", "w2"]);
+  });
+});
 
 /** 取出第一行智能体里的部件。 */
 function agentParts(rows: LayoutRow[]): AgentPart[] {
