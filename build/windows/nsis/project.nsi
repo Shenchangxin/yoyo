@@ -134,8 +134,12 @@ Section
     !insertmacro wails.webview2runtime
 
     SetOutPath $INSTDIR
-    
+
+    Call yoyoReleaseSilent # Silent installs skip the directory page, so free Yoyo.exe here.
+
+    Call yoyoMoveAside # A running Yoyo.exe cannot be overwritten but can be renamed, so move it out of the way first.
     !insertmacro wails.files
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.old" # Best effort: stays locked while the old process runs; the next install or the uninstaller removes it. No /REBOOTOK, it would raise the reboot flag and the Finish page would offer a restart.
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"

@@ -30,6 +30,34 @@ Function yoyoKillRunning
     Pop $2
 FunctionEnd
 
+# yoyoReleaseSilent frees the install directory during silent installs (/S, the in-app updater), where no page runs.
+# Stop-Process is used without a process tree on purpose: the updater helper that started this installer may be an
+# older Yoyo.exe from $INSTDIR and is this installer's parent, so killing the tree would kill the installer too.
+Function yoyoReleaseSilent
+    IfSilent 0 done
+    System::Call 'Kernel32::SetEnvironmentVariable(t "YOYO_DIR", t "$INSTDIR")i.r0'
+    System::Call 'Kernel32::SetEnvironmentVariable(t "YOYO_EXE", t "${PRODUCT_EXECUTABLE}")i.r0'
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$t = Join-Path $$env:YOYO_DIR $$env:YOYO_EXE; Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq $$t } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"'
+    Pop $1
+    Pop $2
+    Sleep 1500
+  done:
+FunctionEnd
+
+# yoyoMoveAside renames an installed ${PRODUCT_EXECUTABLE} to ${PRODUCT_EXECUTABLE}.old before the new file is written.
+# Windows refuses to overwrite or delete a running image but allows renaming it, so this works even when the process
+# check above missed the instance (for example a process the installer is not allowed to inspect).
+# A failed rename is ignored: the file copy that follows then reports the real error as before.
+Function yoyoMoveAside
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 done
+    ClearErrors
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.old"
+    ClearErrors
+    Rename "$INSTDIR\${PRODUCT_EXECUTABLE}" "$INSTDIR\${PRODUCT_EXECUTABLE}.old"
+    ClearErrors
+  done:
+FunctionEnd
+
 # yoyoConfirmClose is the leave callback of the directory page. Abort keeps the user on that page.
 Function yoyoConfirmClose
     IfSilent done

@@ -15,6 +15,13 @@ import (
 
 const nsisApplyArg = "--yoyo-nsis-apply"
 
+const (
+	// nsisInstallAttempts 是静默安装器最多跑的次数，含第一次。
+	nsisInstallAttempts = 2
+	// nsisRetryDelay 是两次尝试之间等文件句柄释放的时间。
+	nsisRetryDelay = 2 * time.Second
+)
+
 type nsisApplySpec struct {
 	Installer string `json:"installer"`
 	DestDir   string `json:"dest,omitempty"`
@@ -48,7 +55,27 @@ func applyNSIS(installer, destDir string) error {
 		return err
 	}
 	// runas 经 consent.exe 在 GUI 作业外起进程，辅助进程在主程序退出后还在。隐藏的 cmd.exe 加 CreateProcess 提不起机器范围的 NSIS 安装器，而且没有界面。
-	return startElevatedApply(exe, specPath)
+	// 辅助进程不能直接用安装目录里的 Yoyo.exe：它运行期间会一直占着这个文件，安装器覆盖时就报"无法打开要写入的文件"。
+	helper, err := stageHelperCopy(exe, installer)
+	if err != nil {
+		return err
+	}
+	return startElevatedApply(helper, specPath)
+}
+
+// stageHelperCopy 把 exe 拷到 installer 旁边的 .helper-<pid>.exe 并返回该路径，提权辅助进程从这份副本启动，不再占用安装目录里的可执行文件。先尽力删掉以前留下的副本，删不掉的（仍在运行）忽略。
+// exe 是当前可执行文件。
+// installer 决定副本所在目录和名字前缀。
+func stageHelperCopy(exe, installer string) (string, error) {
+	stale, _ := filepath.Glob(installer + ".helper-*.exe")
+	for _, p := range stale {
+		_ = os.Remove(p)
+	}
+	helper := fmt.Sprintf("%s.helper-%d.exe", installer, os.Getpid())
+	if err := copyFile(exe, helper, 0o755); err != nil {
+		return "", fmt.Errorf("update: stage helper copy: %w", err)
+	}
+	return helper, nil
 }
 
 // nsisCmdLine 拼出静默安装命令：安装器路径加引号，再加 /S。destDir 非空时再加 /D=，目录本身不加引号。
@@ -98,10 +125,20 @@ func runNSISHelper(specPath string) error {
 		appendHelperLog(specPath, "stopped %d leftover process(es) under %s", n, spec.DestDir)
 	}
 	appendHelperLog(specPath, "parent gone, running installer")
-	err = runNSISInstaller(spec.Installer, spec.DestDir)
-	if err != nil {
-		appendHelperLog(specPath, "installer error: %v", err)
-		return err
+	// 静默安装器碰到文件被占用只会失败退出。再清一次残留进程后重试，覆盖杀毒软件或子进程晚退出的情况。
+	for attempt := 1; ; attempt++ {
+		err = runNSISInstaller(spec.Installer, spec.DestDir)
+		if err == nil {
+			break
+		}
+		appendHelperLog(specPath, "installer error (attempt %d): %v", attempt, err)
+		if attempt >= nsisInstallAttempts {
+			return err
+		}
+		if n := stopRunningInstances(spec.DestDir); n > 0 {
+			appendHelperLog(specPath, "stopped %d process(es) before retry", n)
+		}
+		time.Sleep(nsisRetryDelay)
 	}
 	appendHelperLog(specPath, "installer finished")
 	return nil
