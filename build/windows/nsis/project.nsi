@@ -126,6 +126,7 @@ ShowUninstDetails hide
 
 Function .onInit
    !insertmacro wails.checkArchitecture
+   Call yoyoReleaseSilent # Silent installs skip the directory page, so free Yoyo.exe here (exits with an error code if it cannot).
 FunctionEnd
 
 Section
@@ -135,7 +136,7 @@ Section
 
     SetOutPath $INSTDIR
 
-    Call yoyoReleaseSilent # Silent installs skip the directory page, so free Yoyo.exe here.
+    # Silent installs are freed in .onInit (yoyoReleaseSilent), before any file is touched.
 
     Call yoyoMoveAside # A running Yoyo.exe cannot be overwritten but can be renamed, so move it out of the way first.
     !insertmacro wails.files
