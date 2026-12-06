@@ -1,6 +1,6 @@
 {
 	"fixed": {
-		"file_version": "1.1.0"
+		"file_version": "1.1.1"
 	},
 	"info": {
 		"0409": {
@@ -9,7 +9,7 @@
 			"FileDescription": "Self-harnessing local agent workstation",
 			"LegalCopyright": "(c) 2026, Yoyo",
 			"ProductName": "Yoyo",
-			"ProductVersion": "1.1.0"
+			"ProductVersion": "1.1.1"
 		}
 	}
 }

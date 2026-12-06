@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -100,24 +101,49 @@ func stampWindowsInfo(path, product, fileVer string) error {
 	return os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
-// stampManifest 替换 assemblyIdentity 的 version。找不到则返回错误。
-// path 先读。没替换到时写进错误，否则按 0o644 写回。
+// manifestIdentity 匹配清单里 assemblyIdentity 的 version。
+// 只用它的第一处匹配：第一个是应用自己的，后面 dependency 里的 Common-Controls 等版本不能动。
+var manifestIdentity = regexp.MustCompile(`(<assemblyIdentity\b[^>]*\bversion=")[^"]+(")`)
+
+// stampManifest 替换应用自己的 assemblyIdentity 的 version。找不到则返回错误。
+// path 先读。没匹配到时写进错误，内容有变化才按 0o644 写回，所以重复执行不会失败。
 // asm 写进 assemblyIdentity 的 version 引号之间。
 func stampManifest(path, asm string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	re := regexp.MustCompile(`(<assemblyIdentity\b[^>]*\bversion=")[^"]+(")`)
-	out := re.ReplaceAll(b, []byte(`${1}`+asm+`${2}`))
-	if string(out) == string(b) {
+	out, ok := replaceFirst(b, manifestIdentity, asm)
+	if !ok {
 		return fmt.Errorf("%s: assemblyIdentity version not found", path)
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeIfChanged(path, b, out)
+}
+
+// replaceFirst 只把 re 第一次匹配的两个捕获组之间的内容换成 value。
+// 没有匹配时第二个返回值为 false。值本来就相同时照样返回 true，所以重复执行不会误报找不到。
+func replaceFirst(src []byte, re *regexp.Regexp, value string) ([]byte, bool) {
+	loc := re.FindSubmatchIndex(src)
+	if loc == nil {
+		return src, false
+	}
+	out := make([]byte, 0, len(src)+len(value))
+	out = append(out, src[:loc[3]]...)
+	out = append(out, value...)
+	out = append(out, src[loc[4]:]...)
+	return out, true
+}
+
+// writeIfChanged 内容有变化才按 0o644 写回，没变化就不碰文件。
+func writeIfChanged(path string, before, after []byte) error {
+	if bytes.Equal(before, after) {
+		return nil
+	}
+	return os.WriteFile(path, after, 0o644)
 }
 
 // stampPlist 替换 CFBundleShortVersionString 和 CFBundleVersion。任一键找不到则返回错误。
-// path 先读。任一键没替换到时写进错误，否则按 0o644 写回。
+// path 先读。任一键没匹配到时写进错误，内容有变化才按 0o644 写回。
 // ver 写进这两个键的 string 值。
 func stampPlist(path, ver string) error {
 	b, err := os.ReadFile(path)
@@ -125,20 +151,20 @@ func stampPlist(path, ver string) error {
 		return err
 	}
 	keys := []string{"CFBundleShortVersionString", "CFBundleVersion"}
-	out := string(b)
+	out := b
 	for _, key := range keys {
 		re := regexp.MustCompile(`(?s)(<key>` + regexp.QuoteMeta(key) + `</key>\s*<string>)[^<]+(</string>)`)
-		next := re.ReplaceAllString(out, `${1}`+ver+`${2}`)
-		if next == out {
+		next, ok := replaceFirst(out, re, ver)
+		if !ok {
 			return fmt.Errorf("%s: %s not found", path, key)
 		}
 		out = next
 	}
-	return os.WriteFile(path, []byte(out), 0o644)
+	return writeIfChanged(path, b, out)
 }
 
 // stampNFPM 替换 version 字段。文件不存在时返回 nil。找不到该字段则返回错误。
-// path 交给 os.ReadFile。不存在时返回 nil。没替换到时写进错误。父目录按 0o755 创建后再写回。
+// path 交给 os.ReadFile。不存在时返回 nil。没匹配到时写进错误。父目录按 0o755 创建后，内容有变化才写回。
 func stampNFPM(path, ver string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -147,19 +173,19 @@ func stampNFPM(path, ver string) error {
 		}
 		return err
 	}
-	re := regexp.MustCompile(`(?m)^version:\s*".*"`)
-	out := re.ReplaceAll(b, []byte(`version: "`+ver+`"`))
-	if string(out) == string(b) {
+	re := regexp.MustCompile(`(?m)(^version:\s*")[^"]*(")`)
+	out, ok := replaceFirst(b, re, ver)
+	if !ok {
 		return fmt.Errorf("%s: version field not found", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeIfChanged(path, b, out)
 }
 
 // stampNSIS 替换 INFO_PRODUCTVERSION。文件不存在时返回 nil。找不到则返回错误。
-// path 交给 os.ReadFile。不存在时返回 nil。没替换到时写进错误，否则按 0o644 写回。
+// path 交给 os.ReadFile。不存在时返回 nil。没匹配到时写进错误，内容有变化才按 0o644 写回。
 // ver 写进 INFO_PRODUCTVERSION 的引号之间。
 func stampNSIS(path, ver string) error {
 	b, err := os.ReadFile(path)
@@ -170,9 +196,9 @@ func stampNSIS(path, ver string) error {
 		return err
 	}
 	re := regexp.MustCompile(`(!define INFO_PRODUCTVERSION\s+")[^"]+(")`)
-	out := re.ReplaceAll(b, []byte(`${1}`+ver+`${2}`))
-	if string(out) == string(b) {
+	out, ok := replaceFirst(b, re, ver)
+	if !ok {
 		return fmt.Errorf("%s: INFO_PRODUCTVERSION not found", path)
 	}
-	return os.WriteFile(path, out, 0o644)
+	return writeIfChanged(path, b, out)
 }
