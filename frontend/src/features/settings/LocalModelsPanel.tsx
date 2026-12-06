@@ -12,6 +12,8 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { SettingRow, SettingSection, SettingSegmented, SettingValueRow } from "./SettingChrome";
 import { ProviderMark } from "./ProviderMark";
+import { useUI } from "../../lib/store";
+import { describeUnavailable, fillVars, hostBlocker, isBlocked, type HostBlocker, type UnavailableReason } from "./local-models-rules";
 import type { SettingsHost } from "./host";
 
 type LocalText = import("../../lib/copy").Copy["settings"]["localModels"];
@@ -43,6 +45,8 @@ type LocalModel = {
   source?: string;
   error_code?: string;
   error_detail?: string;
+  downloadable?: boolean;
+  unavailable?: UnavailableReason;
 };
 
 type LocalHost = {
@@ -167,6 +171,8 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   const version = view?.tool_version || view?.kit?.version;
   const hardware = hostLine(view?.host);
   const locked = kit === "downloading";
+  // 引擎就绪后，如果每一颗模型都被同一类整机原因拦住，顶部只说一次，卡片上不再逐个重复。
+  const blocker = kit === "ready" ? hostBlocker(models.map(toRuleModel)) : null;
 
   return (
     <>
@@ -260,6 +266,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
             ) : undefined
           }
         >
+          {blocker ? <HostBlockerCard blocker={blocker} text={text} checking={busy !== ""} onRecheck={() => void load(true).catch((e) => toast.error(errMessage(e)))} /> : null}
           {shown.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {shown.map((model) => (
@@ -267,6 +274,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
                   key={model.id}
                   model={model}
                   text={text}
+                  hostBlocked={blocker !== null}
                   busy={busy !== "" && busy !== model.id + "localmodels.cancel"}
                   onAct={(method) => void act(model.id, method)}
                 />
@@ -369,13 +377,17 @@ function ModelCard({
   model,
   text,
   busy,
+  hostBlocked,
   onAct,
 }: {
   model: LocalModel;
   text: LocalText;
   busy: boolean;
+  /** hostBlocked 为真时整机原因已经在页面顶部说过，卡片不再重复同一句。 */
+  hostBlocked: boolean;
   onAct: (method: string) => void;
 }) {
+  const blocked = isBlocked(toRuleModel(model));
   const name = model.display_name || model.name || model.id;
   const engine = model.engine_display_name || model.engine_label || model.engine || "";
   const working = model.state === "downloading" || model.state === "loading";
@@ -421,12 +433,15 @@ function ModelCard({
           text={text}
         />
       ) : null}
+      {blocked && !hostBlocked && model.unavailable ? (
+        <p className="text-ui-caption leading-[1.45] text-muted">{unavailableText(model.unavailable, text)}</p>
+      ) : null}
       {model.state === "failed" && (model.error_detail || model.error_code) ? (
         <p className="text-ui-caption leading-[1.45] text-muted">{reason(text.errors as Record<string, string>, model.error_code, model.error_detail)}</p>
       ) : null}
       <div className="mt-auto flex flex-wrap gap-2">
         {model.state === "absent" ? (
-          <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.download")}>{text.download}</Button>
+          <Button size="sm" variant="lift" disabled={busy || blocked} onClick={() => onAct("localmodels.download")}>{blocked ? text.hostBlock.unavailable : text.download}</Button>
         ) : null}
         {model.state === "idle" ? (
           <>
@@ -446,6 +461,42 @@ function ModelCard({
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** toRuleModel 取出判断「被拦住」要用的几个字段。 */
+function toRuleModel(model: LocalModel) {
+  return { state: model.state, downloadable: model.downloadable, unavailable: model.unavailable };
+}
+
+/** unavailableText 把工具包给的一条原因翻成当前语言的一句话。 */
+function unavailableText(reason: UnavailableReason, text: LocalText): string {
+  const described = describeUnavailable(reason, formatBytes);
+  const table = text.unavailable as Record<string, string>;
+  return fillVars(table[described.key] || table.generic, described.vars);
+}
+
+/** HostBlockerCard 在整台电脑都跑不了本地模型时，只在商店顶部说一次原因，并给出两条出路：改用云端模型，或处理好后重新检查。 */
+function HostBlockerCard({ blocker, text, checking, onRecheck }: { blocker: HostBlocker; text: LocalText; checking: boolean; onRecheck: () => void }) {
+  const openSettings = useUI((s) => s.openSettings);
+  const block = text.hostBlock;
+  const title = blocker.code === "DRIVER_UPDATE_REQUIRED" ? block.driverTitle : blocker.code === "RUNTIME_DEPENDENCY_MISSING" ? block.runtimeTitle : block.gpuTitle;
+  const hint = blocker.code === "DRIVER_UPDATE_REQUIRED" ? block.driverHint : blocker.code === "RUNTIME_DEPENDENCY_MISSING" ? block.runtimeHint : block.gpuHint;
+  return (
+    <section role="region" aria-label={block.region} className="mb-3 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
+      <div className="flex min-w-0 items-start gap-2">
+        <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" />
+        <div className="min-w-0 flex-1">
+          <div className="text-ui-body font-medium text-foreground">{title}</div>
+          <p className="mt-1 text-ui-footnote leading-[1.5] text-foreground">{unavailableText(blocker, text)}</p>
+          <p className="mt-1 text-ui-footnote leading-[1.5] text-muted">{hint}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="lift" onClick={() => openSettings("provider")}>{block.useCloud}</Button>
+        <Button size="sm" variant="ghost" disabled={checking} onClick={onRecheck}>{block.recheck}</Button>
+      </div>
+    </section>
   );
 }
 

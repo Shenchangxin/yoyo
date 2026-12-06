@@ -59,6 +59,23 @@ type GPU struct {
 	FreeBytes  uint64 `json:"free_bytes"`
 }
 
+// Unavailable 是工具包说一颗模型在这台电脑上下载不了的原因。
+// Code 之外的字段只在对应的原因下才有值。GPUVendor 只在 GPU_UNSUPPORTED 下出现，
+// 取值是 amd、intel、none 或 unknown。none 表示没有找到任何显卡。
+type Unavailable struct {
+	Code             string   `json:"code"`
+	GPUVendor        string   `json:"gpu_vendor,omitempty"`
+	MemoryKind       string   `json:"memory_kind,omitempty"`
+	NeedBytes        uint64   `json:"need_bytes,omitempty"`
+	HaveBytes        uint64   `json:"have_bytes,omitempty"`
+	RequiredCUDA     string   `json:"required_cuda,omitempty"`
+	DetectedCUDA     string   `json:"detected_cuda,omitempty"`
+	DriverVersion    string   `json:"driver_version,omitempty"`
+	MissingLibraries []string `json:"missing_libraries,omitempty"`
+	RequiredGlibc    string   `json:"required_glibc,omitempty"`
+	DetectedGlibc    string   `json:"detected_glibc,omitempty"`
+}
+
 // Model 是目录里的一颗聊天模型。
 type Model struct {
 	ID                string  `json:"id"`
@@ -90,6 +107,9 @@ type Model struct {
 	ErrorDetail       string  `json:"error_detail,omitempty"`
 	ServedModel       string  `json:"served_model,omitempty"`
 	BaseURL           string  `json:"base_url,omitempty"`
+	// Downloadable 和 Unavailable 来自工具包的 availability。Unavailable 只在这颗模型不能下载时有值。
+	Downloadable *bool        `json:"downloadable,omitempty"`
+	Unavailable  *Unavailable `json:"unavailable,omitempty"`
 	// APIKeyFile 是工具包写下的钥匙文件。不发给界面。
 	APIKeyFile string `json:"-"`
 }
@@ -207,6 +227,9 @@ func modelFrom(row map[string]any) Model {
 	if v, ok := row["fits_now"].(bool); ok {
 		model.FitsNow = &v
 	}
+	if avail, ok := row["availability"].(map[string]any); ok {
+		model.Downloadable, model.Unavailable = availabilityFrom(avail)
+	}
 	if errRow, ok := row["error"].(map[string]any); ok {
 		model.ErrorCode = str(errRow["code"])
 		model.ErrorDetail = first(str(errRow["detail"]), str(errRow["message"]))
@@ -221,6 +244,72 @@ func modelFrom(row map[string]any) Model {
 		model.State = "absent"
 	}
 	return model
+}
+
+var (
+	unavailableCodes = map[string]bool{
+		"MEMORY_INSUFFICIENT": true, "DISK_INSUFFICIENT": true, "PLATFORM_UNSUPPORTED": true,
+		"GPU_UNSUPPORTED": true, "DRIVER_UPDATE_REQUIRED": true, "RUNTIME_DEPENDENCY_MISSING": true,
+	}
+	gpuVendors  = map[string]bool{"amd": true, "intel": true, "none": true, "unknown": true}
+	memoryKinds = map[string]bool{"vram": true, "ram": true, "unified": true}
+)
+
+// maxMissingLibraries 是界面最多展示的缺失系统库个数。
+const maxMissingLibraries = 16
+
+// availabilityFrom 读一颗模型的 availability。没有 downloadable 字段时两个结果都为空。
+// 可以下载时不带原因。不认识的原因码收成 UNAVAILABLE，不认识的显卡厂商和内存种类只丢掉该字段。
+func availabilityFrom(row map[string]any) (*bool, *Unavailable) {
+	downloadable, has := row["downloadable"].(bool)
+	if !has {
+		return nil, nil
+	}
+	if downloadable {
+		return &downloadable, nil
+	}
+	raw, _ := row["reason"].(map[string]any)
+	code := str(raw["code"])
+	if !unavailableCodes[code] {
+		code = "UNAVAILABLE"
+	}
+	out := &Unavailable{
+		Code:          code,
+		NeedBytes:     u64(raw["need_bytes"]),
+		HaveBytes:     u64(raw["have_bytes"]),
+		RequiredCUDA:  clip(str(raw["required_cuda"]), 32),
+		DetectedCUDA:  clip(str(raw["detected_cuda"]), 32),
+		DriverVersion: clip(str(raw["driver_version"]), 64),
+		RequiredGlibc: clip(str(raw["required_glibc"]), 32),
+		DetectedGlibc: clip(str(raw["detected_glibc"]), 32),
+	}
+	if vendor := str(raw["gpu_vendor"]); gpuVendors[vendor] {
+		out.GPUVendor = vendor
+	}
+	if kind := str(raw["memory_kind"]); memoryKinds[kind] {
+		out.MemoryKind = kind
+	}
+	libs, _ := raw["missing_libraries"].([]any)
+	for _, item := range libs {
+		name := clip(str(item), 64)
+		if name == "" || containsString(out.MissingLibraries, name) {
+			continue
+		}
+		out.MissingLibraries = append(out.MissingLibraries, name)
+		if len(out.MissingLibraries) == maxMissingLibraries {
+			break
+		}
+	}
+	return &downloadable, out
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 func apiKey(row map[string]any) string {
