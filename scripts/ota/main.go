@@ -168,9 +168,9 @@ func readSHA256SUMS(path string) (map[string]string, error) {
 	return out, nil
 }
 
-// buildPlatforms 按版本拼安装包文件名。目录里没有的文件跳过，同一键已经写入后不再覆盖。缺少 Windows 安装包、macOS dmg 或 Linux AppImage 则失败。
+// buildPlatforms 按版本拼安装包文件名。目录里没有的文件跳过，同一键已经写入后不再覆盖。缺少 Windows 安装包或 macOS dmg 则失败。
 // ver 拼进文件名，并写进 ResolveURL 的 releases/v 路径。
-// dist 和文件名拼成要 Stat 的路径。缺少 windows-amd64、darwin-universal 或 linux-amd64 时写进错误。
+// dist 和文件名拼成要 Stat 的路径。缺少 windows-amd64 或 darwin-universal 时写进错误。
 // sums 按文件名取 SHA256。该值为空时返回错误。
 func buildPlatforms(ver, dist string, sums map[string]string) (map[string]update.Asset, error) {
 	type spec struct {
@@ -180,10 +180,7 @@ func buildPlatforms(ver, dist string, sums map[string]string) (map[string]update
 		{"windows-amd64", "Yoyo-" + ver + "-windows-x64-setup.exe", "nsis"},
 		{"windows-amd64", "Yoyo-" + ver + "-windows-amd64-setup.exe", "nsis"},
 		{"darwin-universal", "Yoyo-" + ver + "-darwin-universal.dmg", "dmg"},
-		{"linux-amd64", "Yoyo-" + ver + "-linux-amd64.AppImage", "appimage"},
 		{"windows-amd64-cli", "yoyo-cli-" + ver + "-windows-amd64.zip", "zip"},
-		{"linux-amd64-cli", "yoyo-cli-" + ver + "-linux-amd64.tar.gz", "tar.gz"},
-		{"linux-arm64-cli", "yoyo-cli-" + ver + "-linux-arm64.tar.gz", "tar.gz"},
 		{"darwin-amd64-cli", "yoyo-cli-" + ver + "-darwin-amd64.tar.gz", "tar.gz"},
 		{"darwin-arm64-cli", "yoyo-cli-" + ver + "-darwin-arm64.tar.gz", "tar.gz"},
 	}
@@ -214,9 +211,6 @@ func buildPlatforms(ver, dist string, sums map[string]string) (map[string]update
 	}
 	if _, ok := out["darwin-universal"]; !ok {
 		return nil, fmt.Errorf("ota: missing macOS dmg in %s", dist)
-	}
-	if _, ok := out["linux-amd64"]; !ok {
-		return nil, fmt.Errorf("ota: missing linux AppImage in %s", dist)
 	}
 	return out, nil
 }

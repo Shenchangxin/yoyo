@@ -98,6 +98,12 @@ func (m *Manager) launchFor(e Entry, item ItemConfig, d detection) (acp.Launch, 
 	for k, v := range secrets {
 		extraEnv[k] = v
 	}
+	if env, redacted := followChatEnv(item, e, m.opts.YoyoChat); len(env) > 0 {
+		for k, v := range env {
+			extraEnv[k] = v
+		}
+		values = append(values, redacted...)
+	}
 	if e.ID == "cursor" {
 		extraEnv = m.vetCursorKey(e.ID, extraEnv)
 	}

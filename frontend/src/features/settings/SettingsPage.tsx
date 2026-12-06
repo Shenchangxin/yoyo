@@ -36,6 +36,7 @@ import { GenerationCatalog } from "./GenerationCatalog";
 import { groupOfTab, isSettingsTab, resolveSettingsTarget, tabsInGroup } from "./registry";
 import { ModuleTabs } from "../shell/module-chrome";
 import { SettingsGlance } from "./SettingsGlance";
+import { LocalModelsSettings } from "./LocalModelsPanel";
 
 /** panelFor 是一页里排哪些面板。一页只管一件事；搬了家的区块在 registry 里记着新的页签。tab 决定取哪一页。host 交给各面板。 */
 function panelFor(tab: SettingsTab, host: SettingsHost): ReactNode {
@@ -57,6 +58,8 @@ function panelFor(tab: SettingsTab, host: SettingsHost): ReactNode {
           <BudgetSection host={host} />
         </>
       );
+    case "local":
+      return <LocalModelsSettings host={host} />;
     case "generation":
       return (
         <GenerationCatalog>

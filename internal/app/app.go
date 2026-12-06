@@ -33,9 +33,9 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/journal"
 	"github.com/Shenchangxin/yoyo/internal/kernel"
 	"github.com/Shenchangxin/yoyo/internal/learn"
+	"github.com/Shenchangxin/yoyo/internal/localmodels"
 	"github.com/Shenchangxin/yoyo/internal/mcpserve"
 	"github.com/Shenchangxin/yoyo/internal/memory"
-	"github.com/Shenchangxin/yoyo/internal/modelcatalog"
 	"github.com/Shenchangxin/yoyo/internal/observe"
 	"github.com/Shenchangxin/yoyo/internal/pages"
 	"github.com/Shenchangxin/yoyo/internal/personal"
@@ -77,11 +77,13 @@ type MCPServerConfig struct {
 
 // Config 是写进配置文件的应用设置。
 type Config struct {
-	Provider                string            `yaml:"provider" json:"provider"`
-	Model                   string            `yaml:"model" json:"model"`
-	BaseURL                 string            `yaml:"base_url" json:"base_url"`
-	Workspace               string            `yaml:"workspace" json:"workspace"`
-	VideoWorkspace          string            `yaml:"video_workspace" json:"video_workspace"`
+	Provider       string `yaml:"provider" json:"provider"`
+	Model          string `yaml:"model" json:"model"`
+	BaseURL        string `yaml:"base_url" json:"base_url"`
+	Workspace      string `yaml:"workspace" json:"workspace"`
+	VideoWorkspace string `yaml:"video_workspace" json:"video_workspace"`
+	// LocalModelsDir 是引擎工具包和模型权重的目录。空则用 runtime/localmodels。
+	LocalModelsDir          string            `yaml:"local_models_dir,omitempty" json:"local_models_dir,omitempty"`
 	AutoAllow               bool              `yaml:"auto_allow" json:"auto_allow"`
 	MaxBudgetUSD            float64           `yaml:"max_budget_usd" json:"max_budget_usd"`
 	USDPerMTok              float64           `yaml:"usd_per_mtok" json:"usd_per_mtok"`
@@ -257,7 +259,12 @@ type App struct {
 
 	// buddies 管外部 agent 的目录、安装、探测和登录；buddyMu 护着 Config.Buddies 的读写。
 	buddies *buddy.Manager
-	buddyMu sync.Mutex
+	// local 是本机推理工具包和已启动的聊天模型。localMu 护着投影指纹，进度事件不重复写连接库。
+	local         *localmodels.Library
+	localMu       sync.Mutex
+	localReady    string
+	localReadySet bool
+	buddyMu       sync.Mutex
 	// control 是外部工人调 orchestrator_* 的控制面，第一次登记时才监听本机回环地址。
 	control *mcpserve.Server
 	// buddyDial 换掉连 agent 的方式，探测、健康检查和外部工人都用它；nil 时启动真进程。测试换成同进程的假 agent。
@@ -496,7 +503,7 @@ func openAt(root, bundledEvals, role string) (*App, error) {
 	}
 	a.SweepExpiredSessions()
 	a.sealBriefs()
-	runtime.CatalogWindow = modelcatalog.WindowFor
+	a.configureLocalModels()
 	go a.warmModelCatalog()
 	a.startUpdateLoop()
 	diaglog.Info("app open", "component", "boot", "home", h.Root, "isolated", isolated(), "isolation_kind", isolationKind(), "crash_resume", a.crashResume())
@@ -726,6 +733,7 @@ func (a *App) Close() error {
 	a.stopLead()
 	a.stopOrchestrator()
 	a.closeBuddyWorkers()
+	a.closeLocalModels()
 	a.stopDeskLoop()
 	a.stopSchedule()
 	a.stopPersonal()

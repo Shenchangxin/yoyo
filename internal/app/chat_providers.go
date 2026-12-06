@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Shenchangxin/yoyo/internal/connection"
+	"github.com/Shenchangxin/yoyo/internal/localmodels"
 	"github.com/Shenchangxin/yoyo/internal/runtime"
 )
 
@@ -93,6 +94,9 @@ func (a *App) ChatConfigured() bool {
 // in 用来读并改写 Endpoint、Vendor、Name、Model、Models 和 ID；Vendor 为空则写成 custom，Name 为空则用 Vendor，Active 为 nil 时沿用已有连接的启用状态，并读 MakeDefault。
 // apiKey 去掉首尾空白后传给 Registry.Upsert。
 func (a *App) UpsertChatProvider(in ChatProviderIn, apiKey string) (ChatProvider, error) {
+	if localmodels.IsLocalConnection(in.ID) || strings.EqualFold(strings.TrimSpace(in.Vendor), "local") {
+		return ChatProvider{}, fmt.Errorf("local models are managed from the local models section")
+	}
 	r := a.connReg()
 	if r == nil {
 		return ChatProvider{}, fmt.Errorf("connection registry missing")
@@ -164,7 +168,7 @@ func (a *App) DeleteChatProvider(id string) error {
 	if err != nil {
 		return err
 	}
-	if len(list) <= 1 {
+	if len(list) <= 1 && !localmodels.IsLocalConnection(id) {
 		return fmt.Errorf("keep at least one chat provider")
 	}
 	defs := r.Defaults()
@@ -415,7 +419,7 @@ func (a *App) chatRoutes(meta SessionMeta) []runtime.ChatRoute {
 			return
 		}
 		cl := a.openAIForConn(c)
-		if cl == nil || strings.TrimSpace(cl.APIKey) == "" {
+		if cl == nil || (strings.TrimSpace(cl.APIKey) == "" && !cl.Loopback) {
 			return
 		}
 		seen[key] = true
@@ -489,10 +493,14 @@ func (a *App) openAIForConn(c connection.Connection) *runtime.OpenAIClient {
 			key = strings.TrimSpace(k)
 		}
 	}
-	if strings.TrimSpace(key) == "" {
+	if strings.TrimSpace(key) == "" && !localChatEndpoint(base) {
 		return nil
 	}
-	return runtime.NewOpenAIClient(base, key)
+	client := runtime.NewOpenAIClient(base, key)
+	if localChatEndpoint(base) {
+		client.Loopback = true
+	}
+	return client
 }
 
 // localChatEndpoint 在端点的主机是 localhost、127.0.0.1 或 ::1 时返回真。本机的模型服务可以不要密钥。

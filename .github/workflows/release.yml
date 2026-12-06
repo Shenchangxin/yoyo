@@ -83,9 +83,6 @@ jobs:
           - os: macos-latest
             goos: darwin
             goarch: universal
-          - os: ubuntu-24.04
-            goos: linux
-            goarch: amd64
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     defaults:
@@ -104,17 +101,6 @@ jobs:
 
       - name: Version parts
         run: echo "VERSION_NSIS=${VERSION%%-*}" >> "$GITHUB_ENV"
-
-      - name: Linux GTK / WebKit headers
-        if: matrix.goos == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config gcc \
-            libgtk-4-dev libwebkitgtk-6.0-dev \
-            libgtk-3-dev libwebkit2gtk-4.1-dev \
-            libwayland-dev \
-            wget file desktop-file-utils patchelf
 
       - name: Install NSIS
         if: matrix.goos == 'windows'
@@ -191,20 +177,6 @@ jobs:
           done
           exit 1
 
-      - name: Build Linux packages
-        if: matrix.goos == 'linux'
-        env:
-          GOARCH: amd64
-          NO_STRIP: "1"
-          GIT_COMMITTER_NAME: Yoyo
-          GIT_COMMITTER_EMAIL: noreply@users.noreply.github.com
-        run: |
-          set -euo pipefail
-          wails3 task linux:build "VERSION=${VERSION}" ARCH=amd64
-          wails3 task linux:create:appimage "VERSION=${VERSION}" ARCH=amd64
-          wails3 task linux:create:deb "VERSION=${VERSION}" ARCH=amd64
-          wails3 task linux:create:rpm "VERSION=${VERSION}" ARCH=amd64
-
       - name: Collect Windows installer
         if: matrix.goos == 'windows'
         shell: pwsh
@@ -229,36 +201,6 @@ jobs:
           fi
           mv "${dmgs[0]}" "dist/Yoyo-${VERSION}-darwin-universal.dmg"
 
-      - name: Collect Linux packages
-        if: matrix.goos == 'linux'
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          shopt -s nullglob
-          images=(bin/*.AppImage)
-          debs=(bin/*.deb)
-          rpms=(bin/*.rpm)
-          if (( ${#images[@]} < 1 )); then
-            echo "missing AppImage in bin/" >&2
-            ls -la bin >&2 || true
-            exit 1
-          fi
-          if (( ${#debs[@]} < 1 )); then
-            echo "missing .deb in bin/" >&2
-            ls -la bin >&2 || true
-            exit 1
-          fi
-          if (( ${#rpms[@]} < 1 )); then
-            echo "missing .rpm in bin/" >&2
-            ls -la bin >&2 || true
-            exit 1
-          fi
-          cp "${images[0]}" "dist/Yoyo-${VERSION}-linux-amd64.AppImage"
-          chmod +x "dist/Yoyo-${VERSION}-linux-amd64.AppImage"
-          cp "${debs[0]}" "dist/Yoyo-${VERSION}-linux-amd64.deb"
-          cp "${rpms[0]}" "dist/Yoyo-${VERSION}-linux-amd64.rpm"
-          ls -la dist
-
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.goos }}-${{ matrix.goarch }}
@@ -274,10 +216,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - goos: linux
-            goarch: amd64
-          - goos: linux
-            goarch: arm64
           - goos: windows
             goarch: amd64
           - goos: darwin
@@ -410,12 +348,11 @@ jobs:
 
             - **Windows x64:** `Yoyo-*-windows-x64-setup.exe` (same file as `windows-amd64`) — per-user installer, no admin. Finish page can launch Yoyo.
             - **macOS:** `Yoyo-*-darwin-universal.dmg` — open the disk image and drag Yoyo into Applications.
-            - **Linux:** `Yoyo-*-linux-amd64.AppImage` (chmod +x, double-click) or install the `.deb` / `.rpm`.
             - **Android:** `Yoyo-*-android.apk` — sideload it. The phone and the computer must be on the same LAN. In the desktop app, Settings → Advanced → Handheld, show the code, then allow the phone. Without the app, scan that same code with WeChat; after you allow it, the phone browser is the desktop UI and actions run on the computer.
 
             iOS needs a Mac and Apple signing, so this release does not include an installable IPA. HarmonyOS is the service-card source under `handheld/harmony`, not a store HAP. If the APK signing key changes, uninstall the old app before installing the new one.
 
-            CLI archives (`yoyo-cli-*`) are optional command-line builds. macOS is ad-hoc signed, not notarized. Windows and Linux packages are unsigned. In-app OTA reads signed latest.json from https://modelscope.ai/datasets/yoyo-agent/yoyo; applying stays a human step.
+            CLI archives (`yoyo-cli-*`) are optional command-line builds. macOS is ad-hoc signed, not notarized. Windows packages are unsigned. In-app OTA reads signed latest.json from https://modelscope.ai/datasets/yoyo-agent/yoyo; applying stays a human step.
           files: dist/*
           fail_on_unmatched_files: true
         env:
@@ -553,7 +490,7 @@ jobs:
               parts = line.split()
               if len(parts) >= 2:
                   sums[parts[-1]] = parts[0].lower()
-          for key in ("windows-amd64", "darwin-universal", "linux-amd64"):
+          for key in ("windows-amd64", "darwin-universal"):
               asset = remote["platforms"][key]
               want = sums[asset["filename"]]
               if asset["sha256"].lower() != want:

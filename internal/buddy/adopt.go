@@ -59,6 +59,7 @@ func (m *Manager) adoptYoyoChat(id string) {
 		cur := s.Items[id]
 		if cur.Model == "" && model != "" {
 			cur.Model = model
+			cur.ModelOrigin = ModelOriginAdopted
 		}
 		if name != "" && !slices.Contains(cur.Secrets, name) {
 			cur.Secrets = append(cur.Secrets, name)
@@ -123,6 +124,29 @@ func baseURLEnv(provider, endpoint string) (string, string) {
 	default:
 		return "OPENAI_BASE_URL", endpoint
 	}
+}
+
+// followChatEnv 在这项没有钉住模型时，把 yoyo 当前聊天的端点和钥匙放进这一次启动。
+// 不写回配置。官方地址不额外写端点变量。
+func followChatEnv(item ItemConfig, e Entry, chat func() (string, string, string, string)) (map[string]string, []string) {
+	if item.ModelOrigin == ModelOriginUser || chat == nil {
+		return nil, nil
+	}
+	_, provider, key, endpoint := chat()
+	env := map[string]string{}
+	if name, value := baseURLEnv(provider, endpoint); name != "" {
+		env[name] = value
+	}
+	key = strings.TrimSpace(key)
+	var redacted []string
+	if key != "" {
+		env[chatSecretName(e, provider)] = key
+		redacted = []string{key}
+	}
+	if len(env) == 0 {
+		return nil, nil
+	}
+	return env, redacted
 }
 
 // officialChatEndpoint 判断端点是不是这家的官方地址。空端点算官方。

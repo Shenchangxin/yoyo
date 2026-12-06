@@ -32,6 +32,7 @@ test("old links and moved sections land on the current page", () => {
   assert.deepEqual(resolveSettingsTarget("shortcuts"), { tab: "general", section: "shortcuts-map" });
   assert.deepEqual(resolveSettingsTarget("shortcuts", "shortcuts-map"), { tab: "general", section: "shortcuts-map" });
   assert.ok(!navTabs().some((t) => t.key === "shortcuts"), "shortcuts live on the general page");
+  assert.deepEqual(resolveSettingsTarget("provider", "provider-local"), { tab: "local", section: "local-engine" });
   assert.deepEqual(resolveSettingsTarget("nonsense"), { tab: "proactive", section: "" });
 });
 

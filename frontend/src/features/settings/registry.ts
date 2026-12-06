@@ -35,7 +35,7 @@ export const DEVELOPER_KEY = "yoyo.settings.developer";
 
 /**
  * SETTINGS_TABS 是现行页签，按分组顺序排。键不变：别的模块和旧链接按键打开。
- * 你的助手：简报与提醒、Yoyo 在跟的事。连接：应用与账号、聊天软件、手机。模型与服务：模型、创作服务。
+ * 你的助手：简报与提醒、Yoyo 在跟的事。连接：应用与账号、聊天软件、手机。模型与服务：模型、本地模型、创作服务。
  * 偏好：通用、外观、快捷键。隐私与关于：隐私与权限、关于。开发者：MCP 与插件、诊断与实验室。偶像页从偶像模块打开。
  */
 export const SETTINGS_TABS: readonly SettingsTabDef[] = [
@@ -45,6 +45,7 @@ export const SETTINGS_TABS: readonly SettingsTabDef[] = [
   { key: "messaging", group: "link", icon: "message" },
   { key: "handheld", group: "link", icon: "phone" },
   { key: "provider", group: "model", icon: "cpu" },
+  { key: "local", group: "model", icon: "cpu" },
   { key: "generation", group: "model", icon: "film" },
   { key: "general", group: "app", icon: "sliders" },
   { key: "appearance", group: "app", icon: "palette" },
@@ -77,6 +78,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: "personal-proposals", tab: "personal", titleKey: "personalProposals", keywords: "proposal send approval hash 发送审阅" },
   { id: "provider-account", tab: "provider", titleKey: "providerAccount", keywords: "api key base url vault" },
   { id: "provider-models", tab: "provider", titleKey: "providerModels", keywords: "model catalog context window" },
+  { id: "local-engine", tab: "local", titleKey: "localEngine", keywords: "local engine kit llama polystrata strata gpu download folder location 本地模型 引擎 端侧 下载位置" },
+  { id: "local-store", tab: "local", titleKey: "localStore", keywords: "local model store catalog download start stop qwen gemma 本地模型 模型商店 启动" },
   { id: "policy-budget", tab: "provider", titleKey: "policyBudget", keywords: "budget usd cost mtok spend cap 预算 花费 上限" },
   { id: "generation-studio", tab: "generation", titleKey: "generationStudio", keywords: "workshop language ffmpeg drama studio shorts 短片 remotion aspect publish 画幅 平台" },
   { id: "generation-canvas", tab: "generation", titleKey: "generationCanvas", keywords: "canvas protocol plugin channel kling veo seedream" },
@@ -148,6 +151,7 @@ const LEGACY_SECTIONS: Readonly<Record<string, string>> = {
   "advanced-danger": "advanced-updates",
   "provider-video": "generation-image",
   "generation-styles": "generation-studio",
+  "provider-local": "local-engine",
 };
 
 /** isSettingsTab 判断一个字符串是不是现行页签，包括不进侧栏的。v 与 t.key 比较是否相等。 */

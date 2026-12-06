@@ -113,7 +113,8 @@ export function ProviderSettings({ host }: { host: SettingsHost }) {
   const catalog = useModelCatalog((s) => s.catalog);
   const selected = draft?.id ? rows.find((p) => p.id === draft.id) : undefined;
   const dirty = !!draft && (!baseline || !sameDraft(draft, baseline));
-  const empty = rows.length === 0;
+  const cloud = rows.filter((p) => p.vendor !== "local" && !p.id.startsWith("local."));
+  const empty = cloud.length === 0;
 
   /** 重新拉取对话服务商。 */
   async function refresh() {
@@ -239,7 +240,7 @@ export function ProviderSettings({ host }: { host: SettingsHost }) {
             </Button>
           }
         >
-          {rows.map((p) => {
+          {cloud.map((p) => {
             const open = draft?.id === p.id;
             /** 点这一行：开着就收起，否则打开它的编辑器。 */
             const toggle = () => {

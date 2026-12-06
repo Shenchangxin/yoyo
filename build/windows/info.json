@@ -1,15 +1,15 @@
 {
 	"fixed": {
-		"file_version": "1.0.8"
+		"file_version": "1.0.9"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "1.0.8",
+			"Comments": "Self-harness agent",
 			"CompanyName": "Yoyo",
 			"FileDescription": "Self-harnessing local agent workstation",
 			"LegalCopyright": "(c) 2026, Yoyo",
 			"ProductName": "Yoyo",
-			"Comments": "Self-harness agent"
+			"ProductVersion": "1.0.9"
 		}
 	}
 }

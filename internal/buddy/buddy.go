@@ -11,6 +11,13 @@ import (
 // YoyoID 是内置 agent 的编号，永远排第一、永远在线。
 const YoyoID = "yoyo"
 
+const (
+	// ModelOriginUser 表示人在 Buddy 页钉住了模型。
+	ModelOriginUser = "user"
+	// ModelOriginAdopted 表示模型是从 yoyo 的聊天槽抄来的，之后仍跟着聊天槽走。
+	ModelOriginAdopted = "adopted"
+)
+
 // State 是一个 agent 在 Buddy 里的状态。
 type State string
 
@@ -43,16 +50,19 @@ type Settings struct {
 
 // ItemConfig 是一个 agent 的设置。密钥只记名字，值在 vault 的 buddy.<id>.<NAME>。
 type ItemConfig struct {
-	Disabled    bool              `yaml:"disabled,omitempty" json:"disabled,omitempty"`
-	Mode        string            `yaml:"mode,omitempty" json:"mode,omitempty"`
-	Args        []string          `yaml:"args,omitempty" json:"args,omitempty"`
-	Env         map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
-	Secrets     []string          `yaml:"secrets,omitempty" json:"secrets,omitempty"`
-	Reuse       []string          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
-	Model       string            `yaml:"model,omitempty" json:"model,omitempty"`
-	Approval    string            `yaml:"approval,omitempty" json:"approval,omitempty"`
-	MaxParallel int               `yaml:"max_parallel,omitempty" json:"max_parallel,omitempty"`
-	Strengths   string            `yaml:"strengths,omitempty" json:"strengths,omitempty"`
+	Disabled bool              `yaml:"disabled,omitempty" json:"disabled,omitempty"`
+	Mode     string            `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Args     []string          `yaml:"args,omitempty" json:"args,omitempty"`
+	Env      map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+	Secrets  []string          `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	Reuse    []string          `yaml:"reuse,omitempty" json:"reuse,omitempty"`
+	Model    string            `yaml:"model,omitempty" json:"model,omitempty"`
+	// ModelOrigin 是 model 的来源。user 是人在 Buddy 页保存过的，启动时不改。
+	// adopted 或空表示跟着 yoyo 当前的聊天模型，包括后来启动的本地模型。
+	ModelOrigin string `yaml:"model_origin,omitempty" json:"model_origin,omitempty"`
+	Approval    string `yaml:"approval,omitempty" json:"approval,omitempty"`
+	MaxParallel int    `yaml:"max_parallel,omitempty" json:"max_parallel,omitempty"`
+	Strengths   string `yaml:"strengths,omitempty" json:"strengths,omitempty"`
 	// NoHostCLI 为真时不把本机已装的 CLI 交给适配器，用适配器自带的那一个。
 	NoHostCLI bool `yaml:"no_host_cli,omitempty" json:"no_host_cli,omitempty"`
 }

@@ -123,6 +123,7 @@ export type SettingsTab =
   | "shortcuts"
   | "proactive"
   | "provider"
+  | "local"
   | "generation"
   | "policy"
   | "extensions"

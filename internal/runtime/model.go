@@ -94,10 +94,12 @@ type Client interface {
 }
 
 // OpenAIClient 把请求发到 BaseURL 下的 /chat/completions。
+// Loopback 为真时不发送 prompt_cache_key，本机推理服务不认识这个字段。
 type OpenAIClient struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+	Loopback   bool
 }
 
 // NormalizeBaseURL 去掉粘贴进来的空白和末尾斜杠，避免 ".../claw/v1 " 变成 ".../claw/v1 /chat/completions"。
@@ -192,7 +194,7 @@ func (c *OpenAIClient) doChat(ctx context.Context, req ChatRequest, stream bool,
 	if stream {
 		payload["stream_options"] = map[string]any{"include_usage": true}
 	}
-	if req.CacheKey != "" {
+	if req.CacheKey != "" && !c.Loopback {
 		payload["prompt_cache_key"] = req.CacheKey
 	}
 	if !req.ShowThinking {
@@ -244,6 +246,15 @@ func (c *OpenAIClient) postChat(ctx context.Context, payload map[string]any, str
 	}
 	if key, _ := payload["prompt_cache_key"].(string); key != "" {
 		httpReq.Header.Set("X-Prompt-Cache-Key", key)
+	}
+	var release func()
+	if c.Loopback {
+		var err error
+		release, err = acquireLoopback(ctx, c.BaseURL)
+		if err != nil {
+			return Message{}, err
+		}
+		defer release()
 	}
 	res, err := c.HTTPClient.Do(httpReq)
 	if err != nil {

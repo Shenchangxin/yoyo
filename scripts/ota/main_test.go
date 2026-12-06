@@ -22,8 +22,7 @@ func TestBuildSignedChannels(t *testing.T) {
 	files := []string{
 		"Yoyo-" + ver + "-windows-x64-setup.exe",
 		"Yoyo-" + ver + "-darwin-universal.dmg",
-		"Yoyo-" + ver + "-linux-amd64.AppImage",
-		"yoyo-cli-" + ver + "-linux-amd64.tar.gz",
+		"yoyo-cli-" + ver + "-darwin-arm64.tar.gz",
 	}
 	var sums string
 	for _, name := range files {
@@ -66,7 +65,7 @@ func TestBuildSignedChannels(t *testing.T) {
 	if m.Version != ver || m.Platforms["windows-amd64"].Kind != "nsis" {
 		t.Fatalf("%+v", m)
 	}
-	if m.Platforms["linux-amd64-cli"].Kind != "tar.gz" {
+	if m.Platforms["darwin-arm64-cli"].Kind != "tar.gz" {
 		t.Fatalf("cli %v", m.Platforms)
 	}
 	wantURL := "https://www.modelscope.ai/datasets/demo/yoyo-releases/resolve/master/releases/v" + ver + "/"

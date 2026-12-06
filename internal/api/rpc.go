@@ -1103,6 +1103,75 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 			return a.TestChatProvider(p.ID), nil
 		}
 		return a.TestProvider(), nil
+	case "localmodels.status":
+		var p struct {
+			Refresh bool `json:"refresh"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsStatus(ctx, p.Refresh)
+	case "localmodels.setRoot":
+		var p struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsSetRoot(p.Path)
+	case "localmodels.prepare":
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsPrepare(ctx)
+	case "localmodels.download":
+		var p struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsDownload(ctx, p.ID)
+	case "localmodels.load":
+		var p struct {
+			ID    string `json:"id"`
+			Force bool   `json:"force"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsLoad(ctx, p.ID, p.Force)
+	case "localmodels.unload":
+		var p struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsUnload(ctx, p.ID)
+	case "localmodels.remove":
+		var p struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsRemove(ctx, p.ID)
+	case "localmodels.cancel":
+		var p struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalModelsCancel(p.ID), nil
 	case "mcp.replace":
 		var p struct {
 			Servers []app.MCPServerConfig `json:"servers"`

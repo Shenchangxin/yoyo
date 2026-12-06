@@ -1,0 +1,614 @@
+/**
+ * 拥有：设置里「本地模型」这一页：推理引擎和下载位置，以及模型商店（下载、启动、停止、删除）。
+ * 不拥有：模型菜单。启动并探活之后，模型作为聊天连接出现在作曲栏。
+ */
+import { useEffect, useRef, useState } from "react";
+import { toast } from "../../lib/toast";
+import { useCopy } from "../../lib/i18n";
+import { videoCall } from "../../lib/client";
+import { errMessage } from "../../lib/normalize";
+import { cn } from "../../lib/utils";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { SettingRow, SettingSection, SettingSegmented, SettingValueRow } from "./SettingChrome";
+import { ProviderMark } from "./ProviderMark";
+import type { SettingsHost } from "./host";
+
+type LocalText = import("../../lib/copy").Copy["settings"]["localModels"];
+
+type LocalModel = {
+  id: string;
+  name: string;
+  display_name?: string;
+  engine?: string;
+  engine_label?: string;
+  engine_display_name?: string;
+  offload_mode?: string;
+  quant?: string;
+  download_bytes?: number;
+  memory_bytes?: number;
+  state: string;
+  fits_now?: boolean;
+  best_for_host?: boolean;
+  suitability_rank?: number;
+  estimated_tokens_per_second?: number;
+  recommended?: boolean;
+  context_tokens?: number;
+  progress?: number;
+  done_bytes?: number;
+  total_bytes?: number;
+  bytes_per_second?: number;
+  phase?: string;
+  step?: string;
+  source?: string;
+  error_code?: string;
+  error_detail?: string;
+};
+
+type LocalHost = {
+  ram_total_bytes?: number;
+  disk_free_bytes?: number;
+  gpus?: { name?: string; total_bytes?: number; free_bytes?: number }[];
+};
+
+type LocalKit = {
+  state?: string;
+  phase?: string;
+  name?: string;
+  engines?: string;
+  source?: string;
+  detail?: string;
+  version?: string;
+  path?: string;
+  bytes_done?: number;
+  bytes_total?: number;
+  bytes_per_second?: number;
+};
+
+type LocalView = {
+  available?: boolean;
+  reason?: string;
+  detail?: string;
+  tool_version?: string;
+  kit?: LocalKit;
+  host?: LocalHost;
+  models?: LocalModel[];
+};
+
+/** KitState 是推理引擎的唯一状态。checking 只在第一次拿到快照之前出现。 */
+type KitState = "checking" | "missing" | "downloading" | "ready" | "failed";
+
+type StoreFilter = "all" | "mine";
+
+/** POLL_MS 是下载和启动进行中读快照的间隔。 */
+const POLL_MS = 300;
+
+/** MINE 是已经在这台电脑上有动静的模型状态，「我的模型」只留这些。 */
+const MINE = new Set(["loaded", "loading", "downloading", "idle", "failed"]);
+
+/** LOAD_FAILURES 是启动阶段的失败码。权重已经在盘上，重试应当是再启动一次，而不是重新下载。 */
+const LOAD_FAILURES = new Set(["ENGINE_START_FAILED", "HEALTH_CHECK_FAILED", "OUT_OF_MEMORY", "LOAD_NO_ROOM"]);
+
+/** LocalModelsSettings 是「本地模型」页。host.refresh 在目录变化后刷新健康状态，host.onBrowse 选下载位置。 */
+export function LocalModelsSettings({ host }: { host: SettingsHost }) {
+  const copy = useCopy();
+  const text = copy.settings.localModels;
+  const [view, setView] = useState<LocalView | null>(null);
+  const [busy, setBusy] = useState("");
+  const [path, setPath] = useState("");
+  const [pathTouched, setPathTouched] = useState(false);
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState<StoreFilter>("all");
+  const viewRef = useRef(view);
+  const pendingRef = useRef(pending);
+  viewRef.current = view;
+  pendingRef.current = pending;
+  const savedPath = view?.kit?.path || "";
+
+  async function load(refresh: boolean) {
+    const next = (await videoCall("localmodels.status", { refresh })) as LocalView;
+    setView(next || { models: [] });
+    if ((next?.models || []).some((model) => model.state === "loaded")) await host.refresh?.();
+  }
+
+  useEffect(() => {
+    if (!pathTouched && savedPath) setPath(savedPath);
+  }, [savedPath, pathTouched]);
+
+  useEffect(() => {
+    // 第一次读失败也要落到「未准备」，不能一直停在空白。
+    void load(false).catch(() => setView((cur) => cur ?? { models: [] }));
+    const timer = window.setInterval(() => {
+      const current = viewRef.current;
+      const models = current?.models || [];
+      const hot =
+        models.some((m) => m.state === "downloading" || m.state === "loading") ||
+        current?.kit?.state === "downloading" ||
+        Object.keys(pendingRef.current).length > 0;
+      if (!hot) return;
+      void load(false).catch(() => undefined);
+    }, POLL_MS);
+    return () => {
+      window.clearInterval(timer);
+    };
+    // 只在打开时向工具包要一次目录。进行中的下载和启动靠轮询读内存里的快照。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function act(id: string, method: string, params: Record<string, unknown> = {}) {
+    const key = method.endsWith("prepare") ? "kit" : id;
+    const optimistic = method.endsWith("download") || method.endsWith("prepare") ? "downloading" : method.endsWith("load") ? "loading" : "";
+    if (optimistic) setPending((cur) => ({ ...cur, [key]: optimistic }));
+    setBusy(id + method);
+    try {
+      setView((await videoCall(method, { id, ...params })) as LocalView);
+      await host.refresh?.();
+    } catch (e) {
+      toast.error(explain(text.errors as Record<string, string>, e));
+    } finally {
+      if (optimistic) {
+        setPending((cur) => {
+          const next = { ...cur };
+          delete next[key];
+          return next;
+        });
+      }
+      setBusy("");
+    }
+  }
+
+  const kit = kitState(view, pending.kit === "downloading");
+  const models = [...(view?.models || [])].sort(byStatus).map((model) => {
+    const want = pending[model.id];
+    if (!want || model.state === "downloading" || model.state === "loading" || model.state === "loaded") return model;
+    return { ...model, state: want };
+  });
+  const shown = filter === "mine" ? models.filter((model) => MINE.has(model.state)) : models;
+  const version = view?.tool_version || view?.kit?.version;
+  const hardware = hostLine(view?.host);
+  const locked = kit === "downloading";
+
+  return (
+    <>
+      <SettingSection
+        id="local-engine"
+        title={copy.settings.sections.localEngine}
+        description={text.desc}
+        footnote={version ? `${text.tool} ${version}` : undefined}
+        headerActions={
+          <>
+            <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void load(true).catch((e) => toast.error(errMessage(e)))}>
+              {text.refresh}
+            </Button>
+            {kit === "missing" || kit === "failed" ? (
+              <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void act("", "localmodels.prepare")}>
+                {kit === "failed" ? text.retry : text.prepare}
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {kit === "checking" ? null : (
+          <EngineStatus
+            kit={kit}
+            view={view}
+            text={text}
+            onCancel={() => void act("kit", "localmodels.cancel")}
+          />
+        )}
+        <SettingRow stack title={text.location} description={text.locationHint}>
+          <div className="flex w-full items-center gap-2">
+            <Input
+              aria-label={text.location}
+              className="h-8 flex-1 font-mono text-ui-footnote"
+              value={pathTouched ? path : savedPath || path}
+              disabled={locked}
+              onChange={(e) => {
+                setPathTouched(true);
+                setPath(e.target.value);
+              }}
+            />
+            <Button
+              variant="lift"
+              disabled={locked}
+              onClick={async () => {
+                const picked = await host.onBrowse();
+                if (!picked) return;
+                setPathTouched(true);
+                setPath(picked);
+                await act("", "localmodels.setRoot", { path: picked });
+                setPathTouched(false);
+              }}
+            >
+              {copy.settings.browse}
+            </Button>
+            {pathTouched && path.trim() && path.trim() !== savedPath ? (
+              <Button
+                variant="lift"
+                disabled={locked}
+                onClick={async () => {
+                  await act("", "localmodels.setRoot", { path: path.trim() });
+                  setPathTouched(false);
+                }}
+              >
+                {text.useLocation}
+              </Button>
+            ) : null}
+          </div>
+        </SettingRow>
+        {hardware ? <SettingValueRow title={text.hardware} value={hardware} /> : null}
+      </SettingSection>
+
+      {kit === "checking" ? null : kit === "ready" ? (
+        <SettingSection
+          id="local-store"
+          bare
+          title={copy.settings.sections.localStore}
+          description={text.storeHint}
+          headerActions={
+            models.length > 0 ? (
+              <SettingSegmented
+                id="local-store-filter"
+                ariaLabel={text.store}
+                value={filter}
+                options={[
+                  { value: "all" as StoreFilter, label: text.filterAll },
+                  { value: "mine" as StoreFilter, label: text.filterMine },
+                ]}
+                onChange={setFilter}
+              />
+            ) : undefined
+          }
+        >
+          {shown.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {shown.map((model) => (
+                <ModelCard
+                  key={model.id}
+                  model={model}
+                  text={text}
+                  busy={busy !== "" && busy !== model.id + "localmodels.cancel"}
+                  onAct={(method) => void act(model.id, method)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{models.length === 0 ? text.empty : text.emptyMine}</p>
+          )}
+        </SettingSection>
+      ) : (
+        <SettingSection id="local-store" title={copy.settings.sections.localStore} description={text.storeHint}>
+          <SettingRow title={text.storeNeedsEngine} />
+        </SettingSection>
+      )}
+    </>
+  );
+}
+
+/** kitState 把后端的引擎状态和点击后还没回来的乐观状态合成一个。后端已经就绪或失败时以后端为准。 */
+function kitState(view: LocalView | null, optimisticPrepare: boolean): KitState {
+  if (!view) return "checking";
+  const state = view.kit?.state;
+  if (optimisticPrepare && state !== "ready" && state !== "failed") return "downloading";
+  if (state === "ready" || state === "downloading" || state === "failed") return state;
+  return "missing";
+}
+
+/** EngineStatus 是引擎区块里的状态行：就绪、未准备、失败或正在准备，同一时刻只画一种。 */
+function EngineStatus({ kit, view, text, onCancel }: { kit: KitState; view: LocalView | null; text: LocalText; onCancel: () => void }) {
+  const info = view?.kit;
+  if (kit === "downloading") {
+    const source = info?.source ? `${text.fromSource} ${info.source}` : "";
+    return (
+      <SettingRow stack title={kitTitle(info, text)} description={source}>
+        <div className="flex w-full flex-col gap-2">
+          <DownloadMeter
+            label={kitActivity(info, text)}
+            done={info?.bytes_done || 0}
+            total={info?.bytes_total || 0}
+            rate={info?.bytes_per_second || 0}
+            phase={info?.phase}
+            source={info?.bytes_done ? info.source : ""}
+            text={text}
+          />
+          <div>
+            <Button size="sm" variant="ghost" onClick={onCancel}>
+              {text.cancel}
+            </Button>
+          </div>
+        </div>
+      </SettingRow>
+    );
+  }
+  if (kit === "ready") {
+    return (
+      <SettingRow title={text.kitReady} description={info?.engines || text.engines}>
+        <StatusChip tone="loaded" label={text.downloaded} />
+      </SettingRow>
+    );
+  }
+  if (kit === "failed") {
+    return (
+      <SettingRow
+        title={text.kitFailed}
+        description={reason(text.errors as Record<string, string>, view?.reason, view?.detail || info?.detail)}
+      >
+        <StatusChip tone="failed" label={text.failed} />
+      </SettingRow>
+    );
+  }
+  return (
+    <SettingRow title={text.kitMissing} description={text.enginesHint}>
+      <StatusChip tone="absent" label={text.missing} />
+    </SettingRow>
+  );
+}
+
+/** StatusChip 是一个状态点加一个字。tone 取自模型或引擎的状态，同一状态在整页里长得一样。 */
+function StatusChip({ tone, label }: { tone: string; label: string }) {
+  const dot =
+    tone === "loaded"
+      ? "bg-accent"
+      : tone === "loading" || tone === "downloading"
+        ? "bg-accent/50 motion-safe:animate-pulse"
+        : tone === "failed"
+          ? "bg-red-500"
+          : tone === "idle"
+            ? "bg-muted"
+            : "border border-muted";
+  return (
+    <span className="inline-flex h-5 shrink-0 items-center gap-1.5 text-ui-caption text-muted">
+      <span aria-hidden className={cn("size-1.5 rounded-full", dot)} />
+      {label}
+    </span>
+  );
+}
+
+/** ModelCard 是商店里的一颗模型。每个状态只有一个主操作，进度只在进行中出现。 */
+function ModelCard({
+  model,
+  text,
+  busy,
+  onAct,
+}: {
+  model: LocalModel;
+  text: LocalText;
+  busy: boolean;
+  onAct: (method: string) => void;
+}) {
+  const name = model.display_name || model.name || model.id;
+  const engine = model.engine_display_name || model.engine_label || model.engine || "";
+  const working = model.state === "downloading" || model.state === "loading";
+  const facts = [
+    model.quant,
+    model.context_tokens ? formatTokens(model.context_tokens) : "",
+    model.download_bytes ? `${text.downloadSize} ${formatBytes(model.download_bytes)}` : "",
+    model.memory_bytes ? `${text.memoryNeed} ${formatBytes(model.memory_bytes)}` : "",
+    model.fits_now === true ? text.fits : model.fits_now === false ? text.tight : "",
+  ].filter(Boolean);
+  const failedAtLoad = model.state === "failed" && LOAD_FAILURES.has(model.error_code || "");
+  return (
+    <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
+      <div className="flex min-w-0 items-start gap-3">
+        <ProviderMark id={modelBrand(model)} className="size-10 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-ui-body font-medium text-foreground">{name}</span>
+            <StatusChip tone={model.state} label={stateLabel(model.state, text)} />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {engine ? <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-foreground">{text.engine} · {engine}</span> : null}
+            {model.estimated_tokens_per_second ? (
+              <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption tabular-nums text-muted">{Math.round(model.estimated_tokens_per_second)} tok/s</span>
+            ) : null}
+            {model.best_for_host ? (
+              <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-foreground">{text.bestForHost}</span>
+            ) : model.recommended ? (
+              <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-muted">{text.recommended}</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      {facts.length > 0 ? <p className="text-ui-footnote leading-[1.5] text-muted">{facts.join(" · ")}</p> : null}
+      {working ? (
+        <DownloadMeter
+          label={modelActivity(model, text)}
+          done={model.done_bytes || 0}
+          total={model.phase === "verify" ? model.total_bytes || model.done_bytes || 0 : model.total_bytes || 0}
+          rate={model.bytes_per_second || 0}
+          phase={model.phase}
+          source={model.done_bytes ? model.source : ""}
+          text={text}
+        />
+      ) : null}
+      {model.state === "failed" && (model.error_detail || model.error_code) ? (
+        <p className="text-ui-caption leading-[1.45] text-muted">{reason(text.errors as Record<string, string>, model.error_code, model.error_detail)}</p>
+      ) : null}
+      <div className="mt-auto flex flex-wrap gap-2">
+        {model.state === "absent" ? (
+          <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.download")}>{text.download}</Button>
+        ) : null}
+        {model.state === "idle" ? (
+          <>
+            <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.load")}>{text.start}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct("localmodels.remove")}>{text.remove}</Button>
+          </>
+        ) : null}
+        {model.state === "loaded" ? (
+          <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.unload")}>{text.stop}</Button>
+        ) : null}
+        {working ? <Button size="sm" variant="ghost" onClick={() => onAct("localmodels.cancel")}>{text.cancel}</Button> : null}
+        {model.state === "failed" ? (
+          <>
+            <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct(failedAtLoad ? "localmodels.load" : "localmodels.download")}>{text.retry}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct("localmodels.remove")}>{text.remove}</Button>
+          </>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function modelBrand(model: LocalModel): string {
+  const blob = `${model.id} ${model.name} ${model.display_name || ""}`.toLowerCase();
+  if (blob.includes("qwen")) return "qwen";
+  if (blob.includes("deepseek")) return "deepseek";
+  if (blob.includes("gemma") || blob.includes("gemini")) return "gemini";
+  if (blob.includes("kimi") || blob.includes("moonshot")) return "kimi";
+  if (blob.includes("glm") || blob.includes("chatglm")) return "zai";
+  if (blob.includes("grok")) return "grok";
+  if (blob.includes("gpt") || blob.includes("openai")) return "openai";
+  if (blob.includes("claude")) return "claude";
+  return "custom";
+}
+
+function stateLabel(state: string, text: LocalText): string {
+  switch (state) {
+    case "loaded":
+      return text.running;
+    case "idle":
+      return text.downloaded;
+    case "downloading":
+      return text.downloading;
+    case "loading":
+      return text.starting;
+    case "failed":
+      return text.failed;
+    default:
+      return text.missing;
+  }
+}
+
+function reason(errors: Record<string, string>, code?: string, detail?: string): string {
+  const known = code ? errors[code] : "";
+  if (known && detail && !detail.includes(code || "")) return `${known} ${detail}`;
+  return known || detail || "";
+}
+
+function explain(errors: Record<string, string>, err: unknown): string {
+  const raw = errMessage(err);
+  for (const code of Object.keys(errors)) {
+    if (raw.includes(code)) return errors[code];
+  }
+  return raw;
+}
+
+function byStatus(a: LocalModel, b: LocalModel): number {
+  return rank(a) - rank(b);
+}
+
+function rank(model: LocalModel): number {
+  const state = ["loaded", "loading", "downloading", "idle", "failed", "absent"].indexOf(model.state);
+  const base = state < 0 ? 9 : state;
+  const suit = model.suitability_rank && model.suitability_rank > 0 ? model.suitability_rank : 999;
+  return base * 100000 + (model.best_for_host ? 0 : 10000) + suit * 10 + (model.recommended ? 0 : 5) + (model.fits_now === false ? 1 : 0);
+}
+
+function hostLine(host?: LocalHost): string {
+  if (!host) return "";
+  const gpus = (host.gpus || [])
+    .filter((gpu) => gpu.name)
+    .map((gpu) => {
+      const total = formatBytes(gpu.total_bytes || 0);
+      const free = formatBytes(gpu.free_bytes || 0);
+      return free && total ? `${gpu.name} ${free} free / ${total}` : `${gpu.name} ${total}`;
+    });
+  const ram = host.ram_total_bytes ? `RAM ${formatBytes(host.ram_total_bytes)}` : "";
+  return [...gpus, ram].filter(Boolean).join(" · ");
+}
+
+function kitTitle(kit: LocalKit | undefined, text: LocalText): string {
+  const engines = kit?.engines || text.engines;
+  if (kit?.phase === "verify") return `${text.phaseVerify} · ${engines}`;
+  if (kit?.phase === "extract") return `${text.phaseExtract} · ${engines}`;
+  return `${text.phaseDownload} · ${engines}`;
+}
+
+function kitActivity(kit: LocalKit | undefined, text: LocalText): string {
+  if (kit?.phase === "verify") return text.phaseVerify;
+  if (kit?.phase === "extract") return text.phaseExtract;
+  if (!kit?.bytes_done && kit?.source) return `${text.connecting} ${kit.source}`;
+  return text.phaseDownload;
+}
+
+function modelActivity(model: LocalModel, text: LocalText): string {
+  if (model.phase === "verify") return text.checkingFile;
+  if (model.phase === "warm") return text.warmingUp;
+  if (model.state === "loading" || model.phase === "load") return text.starting;
+  if (model.step === "engine") return text.downloadingEngine;
+  if (!model.done_bytes && model.source) return `${text.connecting} ${model.source}`;
+  return text.downloadingWeights;
+}
+
+function DownloadMeter({
+  label,
+  done,
+  total,
+  rate,
+  phase,
+  source,
+  text,
+}: {
+  label: string;
+  done: number;
+  total: number;
+  rate: number;
+  phase?: string;
+  source?: string;
+  text: LocalText;
+}) {
+  const checking = phase === "verify";
+  const pct = checking ? 100 : total > 0 ? Math.min(100, (done / total) * 100) : 0;
+  const indeterminate = !checking && total <= 0;
+  const amount = total > 0 ? `${formatByteCount(done)} / ${formatByteCount(total)}` : done > 0 ? formatByteCount(done) : "";
+  const speed = !checking && rate > 0 ? `${formatByteCount(rate)}/s` : "";
+  const eta = !checking && rate > 0 && total > done ? remaining(Math.ceil((total - done) / rate), text.remaining) : "";
+  const bits = [!indeterminate ? `${Math.floor(pct)}%` : "", amount, speed, eta, source || ""].filter(Boolean);
+  return (
+    <div className="flex w-full flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 text-ui-caption">
+        <span className="min-w-0 truncate text-foreground">{label}</span>
+        <span className="shrink-0 tabular-nums text-muted">{bits.join(" · ")}</span>
+      </div>
+      <span
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={indeterminate ? undefined : Math.round(pct)}
+        className="block h-1.5 overflow-hidden rounded-full bg-border"
+      >
+        <span
+          className={indeterminate ? "block h-full w-[38%] rounded-full bg-accent motion-safe:animate-[yoyo-progress-slide_1.35s_ease-out_infinite]" : "block h-full rounded-full bg-accent transition-[width] duration-200"}
+          style={indeterminate ? undefined : { width: `${pct}%` }}
+        />
+      </span>
+    </div>
+  );
+}
+
+function remaining(seconds: number, word: string): string {
+  if (seconds < 60) return `${word} ${seconds}s`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${word} ${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest > 0 ? `${word} ${hours}h ${rest}m` : `${word} ${hours}h`;
+}
+
+function formatByteCount(n: number): string {
+  if (!n) return "0 B";
+  return formatBytes(n);
+}
+
+function formatBytes(n: number): string {
+  if (!n) return "";
+  if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(n % (1 << 30) === 0 ? 0 : 1)} GB`;
+  if (n >= 1 << 20) return `${Math.round(n / (1 << 20))} MB`;
+  return `${n} B`;
+}
+
+function formatTokens(n: number): string {
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}

@@ -704,6 +704,11 @@ func applyPatch(item *ItemConfig, p ConfigPatch) {
 	}
 	if p.Model != nil {
 		item.Model = strings.TrimSpace(*p.Model)
+		if item.Model == "" {
+			item.ModelOrigin = ModelOriginAdopted
+		} else {
+			item.ModelOrigin = ModelOriginUser
+		}
 	}
 	if p.Approval != nil {
 		item.Approval = *p.Approval
@@ -939,7 +944,15 @@ func (m *Manager) Approval(id string) string {
 	return firstNonEmpty(m.opts.Settings().Item(id).Approval, "yoyo")
 }
 
-// Model 返回人为这一项选的模型，没选时为空。
+// Model 返回这一项这次启动该用的模型。人钉住的用钉住的；其余跟着 yoyo 当前的聊天模型。
 func (m *Manager) Model(id string) string {
-	return m.opts.Settings().Item(id).Model
+	item := m.opts.Settings().Item(id)
+	if item.ModelOrigin == ModelOriginUser || m.opts.YoyoChat == nil {
+		return item.Model
+	}
+	model, _, _, _ := m.opts.YoyoChat()
+	if model = strings.TrimSpace(model); model != "" {
+		return model
+	}
+	return item.Model
 }
