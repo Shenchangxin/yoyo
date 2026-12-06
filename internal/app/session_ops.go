@@ -168,12 +168,12 @@ func (a *App) ListSessions() ([]SessionMeta, error) {
 	return out, nil
 }
 
-// decorateLive 填上队列长度。没在跑但队列非空时把 Interrupted 标为真。
-// m 用来读 ID，并写回 Queued；没在跑且队列非空时把 Interrupted 标为真。
+// decorateLive 填上队列长度。没在跑、但队列里还有回合，或上次退出时回合没跑完，把 Interrupted 标为真。
 func (a *App) decorateLive(m SessionMeta) SessionMeta {
 	q := a.QueueList(m.ID)
 	m.Queued = len(q)
-	if !a.Running(m.ID) && m.Queued > 0 {
+	parked := a.Threads != nil && a.Threads.Load(m.ID).ResumeInFlight
+	if !a.Running(m.ID) && (m.Queued > 0 || parked) {
 		m.Interrupted = true
 	}
 	return m

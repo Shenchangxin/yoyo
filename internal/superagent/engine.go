@@ -641,7 +641,32 @@ func (e *Engine) TakeResume(ticketID string) bool {
 // hostRestartNote 是旧版本重启时写进工单的那句。新的重启不再写它，展示时也把它滤掉。
 const hostRestartNote = "宿主重启了。先看工作目录、git 和 GitHub，不要重复已经做过的外部动作。"
 
+// parkInterrupted 收回上次启动时为了自动续跑而追加的空白派工。
+// 那一次还没有报告、也没有还没送到的话，就不是新任务：派工回到原来正在做的那一次，工人日志不动，也不开工。
+func (e *Engine) parkInterrupted() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, t := range e.tickets {
+		if t == nil || t.Ended != nil || !t.Resume || len(t.Undelivered) > 0 || len(t.Assignments) < 2 {
+			continue
+		}
+		last := len(t.Assignments) - 1
+		cur := t.Assignments[last]
+		prev := t.Assignments[last-1]
+		if cur.State != "pending" || len(cur.Reports) > 0 || strings.TrimSpace(cur.From) != "" || prev.State != "ended" {
+			continue
+		}
+		t.Assignments[last-1].State = "running"
+		t.Assignments = t.Assignments[:last]
+		t.Resume = false
+	}
+}
+
 // RecoverHost 结束仍标成 running 的派工，并按工单编号从旧到新返回要重开的工单。
+// 打开应用时不再调用它：空白的新派工会让还在做的任务看起来像刚开的。人要继续时，投递走原来的派工和日志。
 // 已有的会话日志会原样接上，不再追加一条新的任务说明。waiting、ready、blocked 和永久性的 failed 保持原样。连接中断这种暂时失败会重开。pending 的派工也包含在返回值里。
 func (e *Engine) RecoverHost() []string {
 	e.mu.Lock()

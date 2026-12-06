@@ -47,15 +47,17 @@ type Runtime struct {
 	readMiss     map[string]int
 	cursors      map[string]string
 	logs         map[string][]byte
-	report       func(ticketID, state, summary, question string)
-	notice       func(sessionID, text string)
-	profile      func() string
-	opener       Opener
-	agentLimit   func(agent string) int
-	agentName    func(agent string) string
-	roots        func(ticketID string) []string
-	skills       func() []SkillRef
-	onWake       func(session, group, state, digest string) error
+	// spoken 记下每张工单日志最近一句，按日志长度复用，避免每次刷界面都把整份日志解开。
+	spoken     map[string]spokenHit
+	report     func(ticketID, state, summary, question string)
+	notice     func(sessionID, text string)
+	profile    func() string
+	opener     Opener
+	agentLimit func(agent string) int
+	agentName  func(agent string) string
+	roots      func(ticketID string) []string
+	skills     func() []SkillRef
+	onWake     func(session, group, state, digest string) error
 	// wakes 是每个会话最近一小时里唤醒路由的时刻，只在内存里。
 	wakes map[string][]time.Time
 }
@@ -503,7 +505,9 @@ func (rt *Runtime) SetOnNotice(fn func(sessionID, text string)) {
 	rt.mu.Unlock()
 }
 
-// Start 每两秒跑一次 Pass。重复调用不会再开一条计时器。启动时先按从旧到新恢复被打断的派工。
+// Start 每两秒跑一次 Pass。重复调用不会再开一条计时器。
+// 打开时不改派工，也不开工。上次为了自动续跑追加的空白派工收回去，工人日志留在原来那一次上。
+// 换会话模型同样不碰工单、记忆和简报。人要接着做，在任务页再说一句，投递会把没送到的话送回原来的日志。
 func (rt *Runtime) Start() {
 	if rt == nil {
 		return
@@ -516,14 +520,12 @@ func (rt *Runtime) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	rt.cancel = cancel
 	eng := rt.eng
-	launch := eng.OnLaunch
 	effects := rt.effects
 	rt.mu.Unlock()
-	if eng != nil && launch != nil {
-		for _, id := range eng.RecoverHost() {
-			launch(id)
-		}
+	if eng != nil {
+		eng.parkInterrupted()
 	}
+	rt.save()
 	rt.recoverRejectedAsks()
 	if effects != nil {
 		effects.Pump(time.Now())
@@ -921,6 +923,16 @@ func (rt *Runtime) View() View {
 		return View{Health: err.Error(), Sources: sources, At: at, Tickets: []TicketRow{}, Threads: []ThreadRow{}, Queued: []TriggerRow{}, Evals: []EvalRow{}, Decisions: []DecisionRow{}, Executions: []ExecutionRow{}, Problems: []ProblemRow{}, Allowed: []string{}, Agents: []AgentLoad{}, Groups: []GroupRow{}}
 	}
 	view := buildView(snap, sources, health, at, workers)
+	rt.noteProgress(&view)
+	// 工人不在这个进程里时，派工即使还标着进行，界面也不把它当成正在输出。
+	// 打开应用、或上一句已经说完在等下一句，都是这种。人再说话时投递仍走原来的日志。
+	if exec != nil {
+		for i := range view.Tickets {
+			if exec.HasAgent(view.Tickets[i].ID) {
+				view.Tickets[i].Live = true
+			}
+		}
+	}
 	view.Prepare = prepare
 	view.Agents = agentLoads(view.Tickets, exec.AgentRunning())
 	if rt.effects != nil {

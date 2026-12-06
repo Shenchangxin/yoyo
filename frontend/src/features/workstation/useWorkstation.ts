@@ -166,13 +166,13 @@ function settled(endedAt: Record<string, number>, id: string): boolean {
 /** BOOT_TIMEOUT_MS 是第一次启动拉取会话、健康和配置的总时限。 */
 const BOOT_TIMEOUT_MS = 20000;
 
-/** 到点拒绝，错误文字是标签加 timed out。原承诺先结束就清掉计时器。p 调用 then。ms 传给 window.setTimeout。label 拼进字符串。 */
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+/** 到点或失败都交给 fallback，不让一条慢调用拖住整次启动，也不弹出「boot timed out」。p 调用 then。ms 传给 window.setTimeout。 */
+function orDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const t = window.setTimeout(() => resolve(fallback), ms);
     p.then(
       (v) => { window.clearTimeout(t); resolve(v); },
-      (e) => { window.clearTimeout(t); reject(e); },
+      () => { window.clearTimeout(t); resolve(fallback); },
     );
   });
 }
@@ -572,29 +572,33 @@ export function useWorkstation() {
     }
   }, []);
 
-  /** 第一次启动限时 BOOT_TIMEOUT_MS，之后 20000。首次冷启动时渲染线程和后端都在忙，8 秒太紧。弹出窗口只留那个会话。第一次失败才提示。结束时总会标成已启动。首次拿不到会话列表就先用空列表进界面，后面的刷新会补上。手册、归档、密钥和上次评测失败就跳过。 */
-  const refresh = useCallback(async () => {
+  /** 第一次启动每条调用限时 BOOT_TIMEOUT_MS，之后同样限时，但一条慢了只空着那一条，不把已经拿到的会话丢掉，也不弹超时。弹出窗口只留那个会话。结束时总会标成已启动。首次主会话和列表都空时再补拉一次。手册、归档、密钥和上次评测失败就跳过。
+   * topic 为 chat、config 或 session 时只刷新健康、配置和会话。换模型、本地模型探活都会发这些主题。
+   * 谱系、插件和归档很大，跟着重拉会把界面线程占住，模型芯片和今天、记忆都停在原地。 */
+  const refresh = useCallback(async (topic?: string) => {
     const first = !bootedRef.current;
+    const light = !first && (topic === "chat" || topic === "config" || topic === "session");
+    const budget = first ? BOOT_TIMEOUT_MS : 20000;
+    const noSessions: Awaited<ReturnType<typeof api.listSessions>> = [];
     try {
       const popNow = readPopoutId();
-      const main = popNow ? null : await withTimeout(api.mainSession(), first ? BOOT_TIMEOUT_MS : 20000, "main").catch(() => null);
-      const [h, c, listed, hs, pl] = await withTimeout(Promise.all([
-        api.health().catch(() => null),
-        api.getConfig().catch(() => null),
-        api.listSessions().catch((e) => {
-          if (first) return [] as Awaited<ReturnType<typeof api.listSessions>>;
-          throw e;
-        }),
-        api.harness().catch(() => ({})),
-        api.plugins().catch(() => ({})),
-      ]), first ? BOOT_TIMEOUT_MS : 20000, first ? "boot" : "refresh");
+      const main = popNow ? null : await orDeadline(api.mainSession(), budget, null);
+      const [h, c, listed, hs, pl] = await Promise.all([
+        orDeadline(api.health(), budget, null),
+        orDeadline(api.getConfig(), budget, null),
+        orDeadline(api.listSessions(), budget, noSessions),
+        light ? Promise.resolve(null) : orDeadline(api.harness(), budget, {}),
+        light ? Promise.resolve(null) : orDeadline(api.plugins(), budget, {}),
+      ]);
       const list = main?.id && !listed.some((t) => t.id === main.id) ? [main, ...listed] : listed;
       if (main?.id) mainIdRef.current = main.id;
       if (h) setHealth(h);
       if (c) setSavedCfg(c);
       setThreads(list);
-      setHarness(hs);
-      setPlugins(pl);
+      if (!light) {
+        setHarness(hs);
+        setPlugins(pl);
+      }
       setActive((cur) => {
         const pop = readPopoutId();
         if (pop) return list.find((t) => t.id === pop) || cur || list[0] || null;
@@ -602,18 +606,21 @@ export function useWorkstation() {
         return pickBootThread(list, ch, useUI.getState().lastThreadId(ch), cur, learnHold.current, mainIdRef.current, agentChosen.current);
       });
       setBooted(true);
-      try { setPlaybook(await api.playbook()); } catch { /* 可选，失败就跳过 */ }
-      try { setTree(await api.archive()); } catch { /* 可选，失败就跳过 */ }
-      try { setVault(await api.keyStatus()); } catch { /* 可选，失败就跳过 */ }
-      try {
-        const last = await api.lastEval();
-        if (last && (last.suite || last.Suite || last.results || last.Results)) setEvalReport(last);
-      } catch { /* 可选，失败就跳过 */ }
-      try {
-        const last = await api.lastEvolve();
-        if (last && (last.tried || last.Tried || last.compare || last.Compare || last.promoted || last.Promoted)) setEvolve(last);
-      } catch { /* 可选，失败就跳过 */ }
+      if (!light) {
+        try { setPlaybook(await api.playbook()); } catch { /* 可选，失败就跳过 */ }
+        try { setTree(await api.archive()); } catch { /* 可选，失败就跳过 */ }
+        try { setVault(await api.keyStatus()); } catch { /* 可选，失败就跳过 */ }
+        try {
+          const last = await api.lastEval();
+          if (last && (last.suite || last.Suite || last.results || last.Results)) setEvalReport(last);
+        } catch { /* 可选，失败就跳过 */ }
+        try {
+          const last = await api.lastEvolve();
+          if (last && (last.tried || last.Tried || last.compare || last.Compare || last.promoted || last.Promoted)) setEvolve(last);
+        } catch { /* 可选，失败就跳过 */ }
+      }
       await syncRunning();
+      if (first && !main && listed.length === 0) window.setTimeout(() => { void refresh(); }, 1000);
     } catch (e) {
       if (first) fail(e);
     } finally {
@@ -652,7 +659,7 @@ export function useWorkstation() {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { void loadModelCatalog(); }, []);
   useEffect(() => subscribeSessions(refresh), [refresh]);
-  useEffect(() => subscribeState(() => { void refresh(); }), [refresh]);
+  useEffect(() => subscribeState((topic) => { void refresh(topic); }), [refresh]);
   useEffect(() => {
     if (active) useUI.getState().rememberThread(active);
   }, [active?.id]);

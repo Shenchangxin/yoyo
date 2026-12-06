@@ -41,12 +41,14 @@ export function MainColumn({ children, className }: { children: ReactNode; class
   );
 }
 
-/** SidebarCard 是一条通透侧栏壳，高度撑满，本身不参与窗口拖拽。children 作为子节点渲染。className 传给 cn。 */
+/** SidebarCard 是侧栏壳，高度撑满，本身不参与窗口拖拽。用实底，不做背景模糊。
+ * 今天和记忆两秒刷一次，情绪球也一直在动。模糊层会把整条侧栏每一帧重新模糊，
+ * 本地模型占着显存时界面线程会停住，点选和列表都像没有加载。children 作为子节点渲染。className 传给 cn。 */
 export function SidebarCard({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div
       className={cn(
-        "glass-chrome no-drag flex h-full min-h-0 flex-col overflow-hidden",
+        "no-drag flex h-full min-h-0 flex-col overflow-hidden bg-sidebar",
         className,
       )}
     >

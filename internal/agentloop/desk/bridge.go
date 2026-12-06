@@ -26,7 +26,9 @@ type Bridge struct {
 	OnPrompt     func(prompt, completion int)
 	UserParts    []runtime.ContentPart
 	OpenStream   streamOpen
-	partsUsed    bool
+	// Shape 非空时在发给客户端之前整形消息，例如按窗口截掉过大的旧工具结果。返回的切片不能改动入参。
+	Shape     func(msgs []runtime.Message, tools []runtime.ToolJSON) []runtime.Message
+	partsUsed bool
 }
 
 // Complete 调用 Client。req 的消息和工具清单转成 runtime 的形状，Turn 和 Step 用来给这一次流编号。ctx 取消时把已说出的前缀交回去，并标成中断。
@@ -46,7 +48,7 @@ func (b *Bridge) Complete(ctx context.Context, req agentloop.Request) (agentloop
 	tools := toToolJSON(req.Tools)
 	chat := runtime.ChatRequest{
 		Model:        model,
-		Messages:     b.withParts(runtime.Legalize(toRuntimeMessages(req.Messages))),
+		Messages:     b.withParts(b.shape(runtime.Legalize(toRuntimeMessages(req.Messages)), tools)),
 		Tools:        tools,
 		MaxTokens:    maxTokens,
 		ShowThinking: b.ShowThinking,
@@ -131,6 +133,14 @@ func (b *Bridge) withParts(msgs []runtime.Message) []runtime.Message {
 		break
 	}
 	return msgs
+}
+
+// shape 交给 Shape 整形 msgs。没有 Shape 时原样返回。
+func (b *Bridge) shape(msgs []runtime.Message, tools []runtime.ToolJSON) []runtime.Message {
+	if b == nil || b.Shape == nil {
+		return msgs
+	}
+	return b.Shape(msgs, tools)
 }
 
 // cacheHead 取第一条非空系统消息。后来追加的提示留在历史里，不改这段头部，缓存键才能跨回合不变。

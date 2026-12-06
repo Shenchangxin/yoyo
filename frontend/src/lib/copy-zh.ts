@@ -1961,7 +1961,7 @@ export const zhCN = {
         GPU_UNSUPPORTED: "这块显卡不受支持。",
         DRIVER_UPDATE_REQUIRED: "先更新显卡驱动，再试一次。",
         RUNTIME_DEPENDENCY_MISSING: "缺一个运行依赖。",
-        LOAD_NO_ROOM: "显存不够。先停掉正在跑的模型。",
+        LOAD_NO_ROOM: "这颗模型现在启动不了。",
         DOWNLOAD_FAILED: "下载失败。",
         CHECKSUM_MISMATCH: "引擎工具包的校验没有通过。",
         NETWORK_UNAVAILABLE: "下载服务器没有连上。",

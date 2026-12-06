@@ -393,7 +393,7 @@ export function tasksBadge(tickets: Ticket[]): { count: number; person: boolean 
   return { count: runningCount(tickets), person: false };
 }
 
-/** ticketLine 是工单名下面那一句。在等回答时是那个问题，其余是最近一份给人看的报告。没有时为空。 */
+/** ticketLine 是工单名下面那一句。在等回答时是那个问题，其余是最近一份给人看的报告。报告还没写上时，用工人日志里最近一句。 */
 export function ticketLine(ticket: Ticket): string {
   if (ticket.stage !== "ended" && ticket.action === "answer" && ticket.attention?.trim()) return firstLine(ticket.attention);
   if (ticket.deliveryError?.trim() && ticket.stage !== "ended") return firstLine(ticket.deliveryError);
@@ -407,7 +407,7 @@ export function ticketLine(ticket: Ticket): string {
     const summary = steps[i].summary?.trim() || "";
     if (summary) return firstLine(summary);
   }
-  return "";
+  return firstLine(ticket.progress || "");
 }
 
 /** ticketNumber 取出 tkt- 后面的序号。认不出时为 0。 */

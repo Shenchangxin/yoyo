@@ -70,6 +70,8 @@ type LocalKit = {
 };
 
 type LocalView = {
+  /** rev 每出一份快照加一。更小的编号是更早的响应，不能盖掉已经显示的状态。 */
+  rev?: number;
   available?: boolean;
   reason?: string;
   detail?: string;
@@ -86,6 +88,9 @@ type StoreFilter = "all" | "mine";
 
 /** POLL_MS 是下载和启动进行中读快照的间隔。 */
 const POLL_MS = 300;
+
+/** WATCH_MS 是点了启动之后继续向工具包核对状态的时间。目录慢一拍时，界面不能停在启动前。 */
+const WATCH_MS = 120_000;
 
 /** MINE 是已经在这台电脑上有动静的模型状态，「我的模型」只留这些。 */
 const MINE = new Set(["loaded", "loading", "downloading", "idle", "failed"]);
@@ -105,14 +110,46 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   const [filter, setFilter] = useState<StoreFilter>("all");
   const viewRef = useRef(view);
   const pendingRef = useRef(pending);
+  const revRef = useRef(0);
+  const watchRef = useRef<Record<string, number>>({});
+  const diskAt = useRef(0);
   viewRef.current = view;
   pendingRef.current = pending;
   const savedPath = view?.kit?.path || "";
 
+  function apply(next: LocalView | null | undefined) {
+    if (!next) return;
+    const rev = next.rev || 0;
+    if (rev > 0 && rev < revRef.current) return;
+    if (rev > 0) revRef.current = rev;
+    setView((cur) => {
+      const curRev = cur?.rev || 0;
+      if (rev > 0 && curRev > rev) return cur;
+      return next;
+    });
+    for (const model of next.models || []) {
+      if (model.state === "loaded" || model.state === "failed") delete watchRef.current[model.id];
+    }
+    if ((next.models || []).some((model) => model.state === "loaded")) void host.refresh?.();
+  }
+
   async function load(refresh: boolean) {
-    const next = (await videoCall("localmodels.status", { refresh })) as LocalView;
-    setView(next || { models: [] });
-    if ((next?.models || []).some((model) => model.state === "loaded")) await host.refresh?.();
+    apply((await videoCall("localmodels.status", { refresh })) as LocalView);
+  }
+
+  function watching() {
+    const now = Date.now();
+    const models = viewRef.current?.models || [];
+    let hot = false;
+    for (const [id, until] of Object.entries(watchRef.current)) {
+      const model = models.find((item) => item.id === id);
+      if ((model && (model.state === "loaded" || model.state === "failed")) || until < now) {
+        delete watchRef.current[id];
+        continue;
+      }
+      hot = true;
+    }
+    return hot;
   }
 
   useEffect(() => {
@@ -120,33 +157,40 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   }, [savedPath, pathTouched]);
 
   useEffect(() => {
-    // 第一次读失败也要落到「未准备」，不能一直停在空白。
+    // 先用内存里的快照把页面撑起来，再向工具包要一次目录，已经在跑的模型才会显示成运行中。
     void load(false).catch(() => setView((cur) => cur ?? { models: [] }));
+    void load(true).catch(() => undefined);
     const timer = window.setInterval(() => {
       const current = viewRef.current;
       const models = current?.models || [];
-      const hot =
+      const live =
         models.some((m) => m.state === "downloading" || m.state === "loading") ||
         current?.kit?.state === "downloading" ||
         Object.keys(pendingRef.current).length > 0;
-      if (!hot) return;
-      void load(false).catch(() => undefined);
+      const armed = watching();
+      if (!live && !armed) return;
+      // 启动中读内存。目录还停在启动前时，隔一会儿再问工具包，避免把 Python 拉得太勤。
+      const askDisk = !live && armed;
+      if (askDisk && Date.now() - diskAt.current < 1500) return;
+      if (askDisk) diskAt.current = Date.now();
+      void load(askDisk).catch(() => undefined);
     }, POLL_MS);
     return () => {
       window.clearInterval(timer);
     };
-    // 只在打开时向工具包要一次目录。进行中的下载和启动靠轮询读内存里的快照。
+    // 打开时问一次目录。进行中的下载和启动靠轮询。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function act(id: string, method: string, params: Record<string, unknown> = {}) {
-    const key = method.endsWith("prepare") ? "kit" : id;
-    const optimistic = method.endsWith("download") || method.endsWith("prepare") ? "downloading" : method.endsWith("load") ? "loading" : "";
+    const verb = method.split(".").pop() || "";
+    const key = verb === "prepare" ? "kit" : id;
+    const optimistic = verb === "download" || verb === "prepare" ? "downloading" : verb === "load" ? "loading" : "";
+    if (verb === "load" && id) watchRef.current[id] = Date.now() + WATCH_MS;
     if (optimistic) setPending((cur) => ({ ...cur, [key]: optimistic }));
     setBusy(id + method);
     try {
-      setView((await videoCall(method, { id, ...params })) as LocalView);
-      await host.refresh?.();
+      apply((await videoCall(method, { id, ...params })) as LocalView);
     } catch (e) {
       toast.error(explain(text.errors as Record<string, string>, e));
     } finally {

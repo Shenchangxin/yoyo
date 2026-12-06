@@ -1172,6 +1172,12 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 			return nil, fmt.Errorf("app is not running")
 		}
 		return a.LocalModelsCancel(p.ID), nil
+	case "localmodels.stop":
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		a.StopLocalModels()
+		return map[string]any{"ok": true}, nil
 	case "mcp.replace":
 		var p struct {
 			Servers []app.MCPServerConfig `json:"servers"`

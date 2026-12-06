@@ -40,6 +40,8 @@ type Request struct {
 	Messages  []Message
 	Tools     []ToolSchema
 	MaxTokens int
+	// SessionID 是发出这次请求的代理标识。补全方用它找这个会话的落盘目录。
+	SessionID string
 	// Turn 是这一步所属的回合，写进实时流的帧。
 	Turn int
 	// Step 是回合内的步骤，从 1 起。
@@ -492,7 +494,7 @@ func (a *Agent) runStep(ctx context.Context, turn, step int, claimed []UserMessa
 	req := Request{
 		Provider: a.opts.Provider, Model: a.opts.Model,
 		Messages: a.session.Derive(), Tools: schemas, MaxTokens: a.opts.MaxTokens,
-		Turn: turn, Step: step,
+		SessionID: a.id, Turn: turn, Step: step,
 	}
 	live := a.opts.OnLive
 	// liveEnd 在这一步的助手消息已经追加之后调用，接收方才不会在正文消失和落盘之间出现空档。

@@ -143,7 +143,19 @@ func (b *toolBox) runCall(name string, call agentloop.ToolCall) agentloop.Result
 	if tools == nil {
 		return agentloop.Result{Text: "no tools", IsError: true}
 	}
-	return resultOf(tools.Call(name, call.Arguments))
+	res := resultOf(tools.Call(name, call.Arguments))
+	res.Text = b.clip(name, res.Text)
+	return res
+}
+
+// clip 把超过 runtime.WorkerResultRunes 的结果全文落盘，只把头尾和取回编号留给模型。
+// 没有落盘存储时只截断。短结果原样返回。
+func (b *toolBox) clip(name, text string) string {
+	var spill *runtime.Spill
+	if tools := b.get(); tools != nil {
+		spill = tools.Spill
+	}
+	return runtime.ClipResult(spill, name, text, runtime.WorkerResultRunes)
 }
 
 // runShell 在 agentloop.DefaultForeground 内等待命令。ctx 取消时前台等待结束。超时后命令继续在这一轮的上下文里跑，完成时 Steer 一条来源为 job 的消息。
@@ -168,6 +180,7 @@ func (b *toolBox) runShell(ctx context.Context, agent *agentloop.Agent, name str
 		if err != nil && text == "" {
 			text = err.Error()
 		}
+		text = b.clip(name, text)
 		if agent != nil {
 			agent.Steer(agentloop.UserMessage{Text: "job " + call.ID + " finished\n" + text, Source: "job"})
 		}
@@ -179,9 +192,9 @@ func (b *toolBox) runShell(ctx context.Context, agent *agentloop.Agent, name str
 			return agentloop.Result{Text: view.Err.Error(), IsError: true}, nil
 		}
 		if view.Err != nil {
-			return agentloop.Result{Text: view.Output, IsError: true}, nil
+			return agentloop.Result{Text: b.clip(name, view.Output), IsError: true}, nil
 		}
-		return agentloop.Result{Text: view.Output}, nil
+		return agentloop.Result{Text: b.clip(name, view.Output)}, nil
 	}
 	return agentloop.Result{Text: "command moved to background as " + call.ID}, nil
 }

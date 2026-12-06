@@ -53,7 +53,8 @@ export function TaskRead(props: {
   const [moved, setMoved] = useState(0);
   const seen = useRef("");
   const [stopArmed, setStopArmed] = useState(false);
-  const running = !!ticket && ticket.stage === "working" && ticket.action !== "queued";
+  // 只有工人真的在这个进程里才按输出的节奏读。派工还标着进行、人却已经关掉应用时，当它停在那儿。
+  const running = !!ticket && !!ticket.live;
   const wasRunning = useRef(running);
   useEffect(() => {
     seen.current = "";

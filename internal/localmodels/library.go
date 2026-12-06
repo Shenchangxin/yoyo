@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +43,9 @@ type Library struct {
 	kitRate     int64
 	noted       map[string]time.Time
 	onChange    func(View, []Ready)
+	rev         int64
 	closed      bool
+	closeOnce   sync.Once
 	wg          sync.WaitGroup
 	ctx         context.Context
 	stop        context.CancelFunc
@@ -306,17 +310,19 @@ func (l *Library) Cancel(id string) View {
 	return l.snapshot()
 }
 
-// Close 卸下已加载的模型并取消进行中的任务。
+// Close 停掉进行中的下载和加载，再让工具包卸下每一颗还在跑的模型。
+// llama-server 由工具包以 nohup 拉起，不在 yoyo 的进程树里。只结束 Python 留不住它，所以这里走 library unload --all。
+// 工具包没能停掉的引擎进程，再按部署目录里的 server.pid 收一次。可以重复调用。
 func (l *Library) Close() {
+	if l == nil {
+		return
+	}
+	l.closeOnce.Do(l.close)
+}
+
+func (l *Library) close() {
 	if l.stop != nil {
 		l.stop()
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	for _, model := range l.snapshot().Models {
-		if model.State == "loaded" && l.toolReady() {
-			_ = l.direct(ctx, Action{Name: ActionUnload, Model: model.ID})
-		}
 	}
 	l.mu.Lock()
 	l.closed = true
@@ -336,6 +342,12 @@ func (l *Library) Close() {
 	case <-done:
 	case <-time.After(3 * time.Second):
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if l.toolReady() {
+		_, _, _ = l.run(ctx, Action{Name: ActionUnloadAll}, nil)
+	}
+	reapDeployments(filepath.Join(l.root, "base", "deployments"))
 }
 
 func (l *Library) start(ctx context.Context, action Action, state string) (View, error) {
@@ -419,18 +431,95 @@ func (l *Library) job(ctx context.Context, action Action) {
 			}
 		}
 		l.finishOverlay(action.Model, "failed", code, detail)
-	} else {
-		l.mu.Lock()
-		delete(l.overlays, action.Model)
-		l.mu.Unlock()
+		probeCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		_ = l.refresh(probeCtx)
+		return
 	}
+	if action.Name == ActionLoad {
+		// 加载命令返回时，目录可能还写着 idle。先别拿掉「启动中」，否则界面会跳回启动前并停止轮询。
+		l.finishLoad(ctx, action.Model)
+		return
+	}
+	l.mu.Lock()
+	delete(l.overlays, action.Model)
+	l.mu.Unlock()
 	probeCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	_ = l.refresh(probeCtx)
-	if action.Name == ActionLoad {
-		l.confirmLoaded(probeCtx, action.Model)
+}
+
+// finishLoad 在目录确认 loaded 或 failed 之前，一直把这颗模型显示成启动中。
+func (l *Library) finishLoad(ctx context.Context, id string) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if ctx.Err() != nil {
+			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			return
+		}
+		refreshCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_ = l.refresh(refreshCtx)
+		cancel()
+		if ctx.Err() != nil {
+			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			return
+		}
+		state := l.modelState(id)
+		switch state {
+		case "loaded":
+			// 遮罩还写着启动中时，探活会以为目录不是 loaded 而直接返回。先拿掉遮罩再探。
+			l.clearOverlay(id)
+			l.confirmLoaded(ctx, id)
+			l.publish()
+			return
+		case "failed":
+			l.clearOverlay(id)
+			l.publish()
+			return
+		}
+		if time.Now().After(deadline) {
+			l.clearOverlay(id)
+			l.publish()
+			return
+		}
 		l.publish()
+		timer := time.NewTimer(400 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			return
+		case <-timer.C:
+		}
 	}
+}
+
+func (l *Library) modelState(id string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, model := range l.view.Models {
+		if model.ID == id {
+			return model.State
+		}
+	}
+	return ""
+}
+
+func (l *Library) otherLoaded(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, model := range l.view.Models {
+		if model.ID != id && model.State == "loaded" {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Library) clearOverlay(id string) {
+	l.mu.Lock()
+	delete(l.overlays, id)
+	l.mu.Unlock()
 }
 
 func (l *Library) confirmLoaded(ctx context.Context, id string) {
@@ -532,6 +621,44 @@ func (l *Library) refresh(ctx context.Context) error {
 	return nil
 }
 
+// retireUnanswered 把磁盘上仍写着已加载、但服务器已经不在的模型卸成未运行。
+// 否则选择框和启动检查都会把它当成还占着机器。
+func (l *Library) retireUnanswered(ctx context.Context) {
+	if l == nil || !l.toolReady() || l.jobsRunning() {
+		return
+	}
+	var ids []string
+	for _, model := range l.snapshot().Models {
+		if model.State == "failed" && model.ErrorCode == "HEALTH_CHECK_FAILED" {
+			ids = append(ids, model.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	changed := false
+	for _, id := range ids {
+		if ctx.Err() != nil || l.jobsRunning() {
+			return
+		}
+		if l.direct(ctx, Action{Name: ActionUnload, Model: id}) == nil {
+			changed = true
+		}
+	}
+	if changed {
+		_ = l.refresh(ctx)
+	}
+}
+
+func (l *Library) jobsRunning() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.jobs) > 0
+}
+
 // BackgroundRefresh 在工具包已经在磁盘上时刷新目录并探活已加载的模型。应用启动时调用。
 func (l *Library) BackgroundRefresh() {
 	if l == nil || !l.toolReady() {
@@ -543,6 +670,7 @@ func (l *Library) BackgroundRefresh() {
 			ctx = context.Background()
 		}
 		_, _ = l.Status(ctx, true)
+		l.retireUnanswered(ctx)
 	}()
 }
 
@@ -642,6 +770,9 @@ func (l *Library) noteLine(id, line string) {
 	default:
 		return
 	}
+	if code == "LOAD_NO_ROOM" {
+		detail = explainRoom(detail, l.otherLoaded(id))
+	}
 	l.mu.Lock()
 	cur := l.overlays[id]
 	phaseChanged := phase != "" && cur.phase != phase
@@ -700,7 +831,9 @@ func (l *Library) finishOverlay(id, state, code, detail string) {
 func (l *Library) snapshot() View {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.rev++
 	view := l.view
+	view.Rev = l.rev
 	view.Models = append([]Model(nil), l.view.Models...)
 	if view.Models == nil {
 		view.Models = []Model{}
@@ -828,6 +961,47 @@ func transientDownload(err error) bool {
 		return false
 	}
 	return strings.Contains(text, "urlopen") || strings.Contains(text, "10060") || strings.Contains(text, "timed out") || strings.Contains(text, "timeout") || strings.Contains(text, "connection")
+}
+
+// explainRoom 把工具包的 LOAD_NO_ROOM 说成这次真正缺的是内存还是显存。
+// 没有别的模型在跑时，不叫用户去停一个并不存在的进程。
+func explainRoom(detail string, otherRunning bool) string {
+	need, have, ok := roomBytes(detail)
+	switch {
+	case strings.Contains(detail, "system memory") && ok:
+		return fmt.Sprintf("要的是内存，不是显存。启动大约还要 %s 空闲内存，现在大约还有 %s。显卡上没有正在跑的本地模型。先关掉一些占内存的程序再试。", formatGiB(need), formatGiB(have))
+	case strings.Contains(strings.ToLower(detail), "gpu") && ok && otherRunning:
+		return fmt.Sprintf("显存不够。大约还要 %s，现在大约还有 %s。先停掉正在跑的模型。", formatGiB(need), formatGiB(have))
+	case strings.Contains(strings.ToLower(detail), "gpu") && ok:
+		return fmt.Sprintf("显存不够。大约还要 %s，现在大约还有 %s。没有别的本地模型在跑。", formatGiB(need), formatGiB(have))
+	case strings.Contains(detail, "system memory"):
+		return "要的是内存，不是显存。现在的空闲内存不够启动这颗模型。先关掉一些占内存的程序再试。"
+	default:
+		if strings.TrimSpace(detail) == "" {
+			return "这颗模型现在放不下。"
+		}
+		return detail
+	}
+}
+
+var roomBytePattern = regexp.MustCompile(`(\d+) bytes`)
+
+func roomBytes(detail string) (need, have uint64, ok bool) {
+	found := roomBytePattern.FindAllStringSubmatch(detail, 2)
+	if len(found) < 2 {
+		return 0, 0, false
+	}
+	n, err1 := strconv.ParseUint(found[0][1], 10, 64)
+	h, err2 := strconv.ParseUint(found[1][1], 10, 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return n, h, true
+}
+
+func formatGiB(n uint64) string {
+	gb := float64(n) / (1 << 30)
+	return strconv.FormatFloat(gb, 'f', 1, 64) + " GB"
 }
 
 func classifyDownloadError(err error) (string, string) {

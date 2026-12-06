@@ -38,10 +38,10 @@ export function TaskRow(props: { ticket: Ticket; onClick: () => void; hint?: str
       className="day-tile flex w-full items-start gap-3 px-4 py-3 text-left"
       onClick={props.onClick}
     >
-      {section === "working" && !ticket.held ? (
+      {section === "working" && !ticket.held && ticket.live ? (
         <span className="pulse-dot is-accent mt-[7px]" aria-hidden />
       ) : (
-        <span className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", failed ? "bg-danger" : section === "person" ? "bg-warning" : "bg-muted/50")} aria-hidden />
+        <span className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", failed ? "bg-danger" : section === "working" && !ticket.held ? "bg-accent" : section === "person" ? "bg-warning" : "bg-muted/50")} aria-hidden />
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-ui-body-l font-medium">{ticket.title || ticket.id}</span>
