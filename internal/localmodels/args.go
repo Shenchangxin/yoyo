@@ -9,12 +9,13 @@ type Action struct {
 }
 
 const (
-	ActionDownload = "download"
-	ActionLoad     = "load"
-	ActionUnload   = "unload"
-	ActionRemove   = "remove"
-	ActionRefresh  = "refresh"
-	ActionCancel   = "cancel"
+	ActionDownload  = "download"
+	ActionLoad      = "load"
+	ActionUnload    = "unload"
+	ActionUnloadAll = "unload-all"
+	ActionRemove    = "remove"
+	ActionRefresh   = "refresh"
+	ActionCancel    = "cancel"
 )
 
 // Arguments 拼出与 Linger tool.go 相同的命令行。Model 由调用方先校验。
@@ -23,6 +24,8 @@ func Arguments(baseDir string, action Action) []string {
 	switch action.Name {
 	case ActionRefresh:
 		return append(args, "status", "--base-dir", baseDir, "--json")
+	case ActionUnloadAll:
+		return append(args, "unload", "--all", "--base-dir", baseDir, "--json")
 	case ActionDownload:
 		return append(args, "download", action.Model, "--base-dir", baseDir, "--jsonl")
 	case ActionLoad:

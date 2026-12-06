@@ -228,7 +228,7 @@ func (a *App) stepDown(reason string) {
 }
 
 // leadDrainMax 是收尾最多等多久。手上的回合超过这个时间还没跑完，就照旧停掉让出：
-// 会话回合下次续跑，编排工单下次启动时按 RecoverHost 恢复，不会丢，只是这一轮被打断。
+// 会话回合和编排工单都留在原地，下次打开不会自己接着跑，等人点继续。
 const leadDrainMax = 3 * time.Minute
 
 // drainStep 是 daemon 看到桌面开着时的一拍。不再当场停掉后台，而是先收尾：

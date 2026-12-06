@@ -40,6 +40,7 @@ import { SessionIndex } from "./features/SessionIndex";
 import { HomeHero, HomeStarters } from "./features/HomeStage";
 import { ChatNotWorking, lastTurnFailed } from "./features/harness/ChatNotWorking";
 import { Composer } from "./features/Composer";
+import { decodeChatModel } from "./lib/models-dev";
 import { SessionHeader } from "./features/session-chrome/SessionHeader";
 import { Inspector } from "./features/Inspector";
 import { FilePeek } from "./features/FilePeek";
@@ -382,6 +383,27 @@ function WorkstationApp() {
     },
   };
 
+  /** 选模型只改这条会话的连接。主会话上这也是应用的默认。先改芯片，再写后端。
+   * 不整页重拉：谱系和归档很大，等它们回来时芯片会弹回旧模型，看起来像点了没反应。 */
+  const chooseModel = async (model: string) => {
+    const decoded = decodeChatModel(model);
+    const nextModel = decoded.model || model;
+    if (!ws.activeId) {
+      ws.setSavedCfg((cfg) => ({ ...cfg, model: nextModel }));
+      await ws.patchConfig({ model: nextModel });
+      return;
+    }
+    if (mainChat) {
+      ws.setSavedCfg((cfg) => ({ ...cfg, model: nextModel }));
+    } else if (ws.active) {
+      ws.setActive({ ...ws.active, model: nextModel, connectionId: decoded.providerId || ws.active.connectionId });
+    }
+    const t = await api.setSessionModel(ws.activeId, model);
+    ws.setActive(t);
+    ws.setThreads((list) => patchThread(list, t.id, t));
+    ws.refreshCtx();
+  };
+
   const composer = (
     <Composer
       draftKey={ws.draftKey}
@@ -403,18 +425,7 @@ function WorkstationApp() {
 
       onStop={ws.onStop}
       onSlash={(cmd, rest) => { void ws.onSlash(cmd, rest); }}
-      onModel={async (model) => {
-        // 空的创作桌还没有会话：先记成默认模型，下一条会话就用它。
-        if (!ws.activeId) {
-          await ws.patchConfig({ model });
-          return;
-        }
-        const t = await api.setSessionModel(ws.activeId, model);
-        ws.setActive(t);
-        ws.refreshCtx();
-        // 在主会话上换模型，后端把它设成了应用的默认。重新取一次配置和连接，芯片和设置页才对得上。
-        if (mainChat) await ws.refresh();
-      }}
+      onModel={(model) => { void chooseModel(model); }}
       ask={pendingAsk(ws.approvals, ws.activeId)}
       approvals={ws.approvals}
       onResolveAsk={ws.onResolve}
@@ -1348,12 +1359,7 @@ function WorkstationApp() {
                   onOpenAgent={() => ws.showConversation()}
                   onImproveThisChat={() => ws.openHarness("propose")}
                   onSlash={(cmd, rest) => { void ws.onSlash(cmd, rest); }}
-                  onModel={async (model) => {
-                    if (!ws.activeId) return;
-                    const t = await api.setSessionModel(ws.activeId, model);
-                    ws.setActive(t);
-                    ws.refreshCtx();
-                  }}
+                  onModel={(model) => { void chooseModel(model); }}
                   {...bindComposer}
                 />
               </div>
@@ -1362,6 +1368,7 @@ function WorkstationApp() {
         </>
       )}
     >
+      {ws.booted ? <div className="relative flex h-full min-h-0 min-w-0 flex-1">
       <Group
         id="yoyo-shell"
         groupRef={shellGroup}
@@ -1441,7 +1448,7 @@ function WorkstationApp() {
                 ) : null}
                 <ResizeHandle />
                 <Panel id="inspect" minSize="14" maxSize={peekOpen ? "28" : "48"} className="h-full min-h-0 min-w-0">
-                  <div className="glass-chrome h-full min-h-0 overflow-hidden" data-skin-pane>
+                  <div className="h-full min-h-0 overflow-hidden bg-background" data-skin-pane>
                     {three ? work : (
                       <ChatDock
                         items={ws.items}
@@ -1468,12 +1475,7 @@ function WorkstationApp() {
                         onOpenAgent={() => ws.showConversation()}
                         onImproveThisChat={() => ws.openHarness("propose")}
                         onSlash={(cmd, rest) => { void ws.onSlash(cmd, rest); }}
-                        onModel={async (model) => {
-                          if (!ws.activeId) return;
-                          const t = await api.setSessionModel(ws.activeId, model);
-                          ws.setActive(t);
-                          ws.refreshCtx();
-                        }}
+                        onModel={(model) => { void chooseModel(model); }}
                         {...bindComposer}
                       />
                     )}
@@ -1506,7 +1508,7 @@ function WorkstationApp() {
                 aria-label={copy.rail.collapse}
                 onClick={() => ws.setSidebarHover(false)}
               />
-              <div className="glass-chrome absolute inset-y-0 left-0 z-30 w-[min(20.5rem,92%)] pt-[env(safe-area-inset-top)] shadow-[var(--shadow-popover)]">
+              <div className="absolute inset-y-0 left-0 z-30 w-[min(20.5rem,92%)] bg-sidebar pt-[env(safe-area-inset-top)] shadow-[var(--shadow-popover)]">
                 <div className="h-full">{rail}</div>
               </div>
             </>
@@ -1514,7 +1516,7 @@ function WorkstationApp() {
         ) : (
           <div
             className={overlayRail
-              ? "glass-chrome absolute inset-y-0 left-0 z-20 w-[min(288px,90%)] shadow-[var(--shadow-popover)]"
+              ? "absolute inset-y-0 left-0 z-20 w-[min(288px,90%)] bg-sidebar shadow-[var(--shadow-popover)]"
               : "absolute inset-y-0 left-0 z-20 w-2"}
             onMouseEnter={() => ws.setSidebarHover(true)}
             onMouseLeave={() => ws.setSidebarHover(false)}
@@ -1523,6 +1525,7 @@ function WorkstationApp() {
           </div>
         )
       ) : null}
+      </div> : null}
     </AppFrame>
     </RailSlotContext.Provider>
     </PresenceLayer>

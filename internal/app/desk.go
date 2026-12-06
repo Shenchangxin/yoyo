@@ -14,6 +14,7 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/agentloop"
 	"github.com/Shenchangxin/yoyo/internal/agentloop/desk"
 	"github.com/Shenchangxin/yoyo/internal/buddy"
+	"github.com/Shenchangxin/yoyo/internal/runtime"
 	"github.com/Shenchangxin/yoyo/internal/superagent"
 )
 
@@ -269,7 +270,31 @@ func (m liveModel) Complete(ctx context.Context, req agentloop.Request) (agentlo
 	if req.OnDelta != nil {
 		bridge.OpenStream = textStream(req.OnDelta)
 	}
-	return bridge.Complete(ctx, req)
+	if req.SessionID == "" {
+		return bridge.Complete(ctx, req)
+	}
+	// 工人会话没有检查点压缩，每次发请求前按模型窗口整形。溢出时收紧一次再试。
+	window := runtime.EffectiveModelWindow(req.Model, m.app.Config.ContextWindow)
+	spill := m.workerSpill(req.SessionID)
+	aggressive := false
+	bridge.Shape = func(msgs []runtime.Message, tools []runtime.ToolJSON) []runtime.Message {
+		return runtime.WorkerShape(msgs, tools, window, spill, aggressive)
+	}
+	out, err := bridge.Complete(ctx, req)
+	if err != nil && ctx.Err() == nil && runtime.IsContextOverflow(err) {
+		aggressive = true
+		return bridge.Complete(ctx, req)
+	}
+	return out, err
+}
+
+// workerSpill 返回工人会话 sessionID 的落盘存储。没有家目录时返回 nil。
+// 目录与 mountWorker 里工具落盘用的一致，被整形换掉的结果用 recall_context 取得回来。
+func (m liveModel) workerSpill(sessionID string) *runtime.Spill {
+	if m.app == nil || m.app.Home == nil {
+		return nil
+	}
+	return runtime.BindSpill(m.app.Home.Root, "", sessionID)
 }
 
 // orchestratorShell 返回执行命令的函数。dir 非空时用它，否则用 fallback。command 交给系统 shell，最多跑 10 分钟。

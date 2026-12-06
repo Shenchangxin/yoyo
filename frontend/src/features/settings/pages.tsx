@@ -390,12 +390,6 @@ export function PolicySettings({ host }: { host: SettingsHost }) {
         <SettingRow title={copy.settings.autoAllow} description={copy.settings.autoAllowDesc}>
           <Switch checked={!!host.cfg.autoAllow} onCheckedChange={(v) => void host.patch({ autoAllow: v })} />
         </SettingRow>
-        <SettingRow title={copy.settings.crashResume} description={copy.settings.crashResumeDesc}>
-          <Switch
-            checked={host.cfg.crashResume !== false}
-            onCheckedChange={(v) => void host.patch({ crashResume: v })}
-          />
-        </SettingRow>
       </SettingSection>
 
       {/* 运行环境搬到开发者的「诊断与实验室」页（SettingsPage）。 */}

@@ -578,6 +578,7 @@ describe("tasks say who they wait on", () => {
     });
     assert.equal(ticketLine(row), "等你确认格式");
     assert.equal(ticketLine(ticket({ id: "tkt-9", stage: "working" })), "");
+    assert.equal(ticketLine(ticket({ id: "tkt-9", stage: "working", progress: "已确认菜单锁在顶部" })), "已确认菜单锁在顶部");
   });
 });
 

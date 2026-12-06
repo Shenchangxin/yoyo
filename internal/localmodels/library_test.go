@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -132,6 +134,10 @@ func TestArgumentsMatchLinger(t *testing.T) {
 	want := "-P -s -m localmodels library load qwen3-4b:Q4_K_M --unload other:Q4 --force --base-dir /base --jsonl"
 	if got != want {
 		t.Fatalf("args %s", got)
+	}
+	all := strings.Join(Arguments("/base", Action{Name: ActionUnloadAll}), " ")
+	if all != "-P -s -m localmodels library unload --all --base-dir /base --json" {
+		t.Fatalf("unload all %s", all)
 	}
 	if ValidModelID("-evil") || !ValidModelID("qwen3-4b:Q4_K_M") {
 		t.Fatal("model id rule")
@@ -335,6 +341,108 @@ func TestLoadHealthFailureStaysOutOfReady(t *testing.T) {
 	view, _ := lib.Status(context.Background(), false)
 	if len(lib.readyFrom(view)) != 0 {
 		t.Fatal("unhealthy model became ready")
+	}
+}
+
+func TestLoadStaysStartingUntilStatusCatchesUp(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	var statusN int
+	runner := scriptRunner{fn: func(args []string) (int, string) {
+		if contains(args, "status") {
+			statusN++
+			if statusN < 3 {
+				return 0, statusJSON(srv.URL+"/v1", "idle")
+			}
+			return 0, statusJSON(srv.URL+"/v1", "loaded")
+		}
+		return 0, ""
+	}}
+	lib := OpenWith(t.TempDir(), runner, nil)
+	lib.tool = localkit.Tool{Python: "python", ModuleDir: t.TempDir()}
+	defer lib.Close()
+	var mu sync.Mutex
+	var states []string
+	lib.OnChange(func(view View, _ []Ready) {
+		for _, model := range view.Models {
+			if model.ID != "m:Q4" {
+				continue
+			}
+			mu.Lock()
+			states = append(states, model.State)
+			mu.Unlock()
+		}
+	})
+	if _, err := lib.Load(context.Background(), "m:Q4", false); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, state := range states {
+			if state == "loaded" {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	for _, state := range states {
+		if state == "idle" {
+			t.Fatalf("starting fell back to idle: %v", states)
+		}
+	}
+}
+
+func TestCloseUnloadsRunningServersOnce(t *testing.T) {
+	var n int
+	lib := OpenWith(t.TempDir(), scriptRunner{fn: func(args []string) (int, string) {
+		if contains(args, "--all") {
+			n++
+		}
+		return 0, ""
+	}}, nil)
+	lib.tool = localkit.Tool{Python: "python", ModuleDir: t.TempDir()}
+	lib.Close()
+	lib.Close()
+	if n != 1 {
+		t.Fatalf("unload --all ran %d times", n)
+	}
+}
+
+func TestExplainRoomSaysWhichMemoryIsShort(t *testing.T) {
+	ram := explainRoom("spark needs 10364125184 bytes of system memory, exceeding 8050290688 bytes available", false)
+	if !strings.Contains(ram, "内存") || strings.Contains(ram, "先停掉") {
+		t.Fatal(ram)
+	}
+	gpu := explainRoom("m needs 12000000000 bytes of GPU memory, exceeding 4000000000 bytes available", false)
+	if !strings.Contains(gpu, "显存") || strings.Contains(gpu, "先停掉") {
+		t.Fatal(gpu)
+	}
+	busy := explainRoom("m needs 12000000000 bytes of GPU memory, exceeding 4000000000 bytes available", true)
+	if !strings.Contains(busy, "先停掉") {
+		t.Fatal(busy)
+	}
+}
+
+func TestReapIgnoresUnrelatedProcess(t *testing.T) {
+	dir := t.TempDir()
+	dep := filepath.Join(dir, "spark")
+	if err := os.MkdirAll(dep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dep, "server.pid"), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reapDeployments(dir)
+	if os.Getpid() <= 1 {
+		t.Fatal("pid")
+	}
+	if !engineProcess("llama-server.exe") || !engineProcess(`C:\engines\llama-server`) || engineProcess("python.exe") || engineProcess("yoyo.exe") {
+		t.Fatal("engine name rule")
 	}
 }
 

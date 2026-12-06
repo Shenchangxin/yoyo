@@ -93,9 +93,10 @@ export function WorkPane(props: {
   }, []);
   const load = useCallback(async () => {
     try {
-      await orchestratorDeliver().catch(() => undefined);
+      // 先把工单快照画出来。投递会落盘，放在前面时今天和记忆会一直停在「加载」。
       useNeeds.getState().setView(await orchestratorView());
       setErr("");
+      void orchestratorDeliver().catch(() => undefined);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
@@ -230,7 +231,7 @@ export function WorkPane(props: {
       </div>
       <DayScroll reading={reading} route={scrollRoute}>
           {err && tab !== "buddy" ? <p className="px-3 py-2 text-ui-footnote text-danger">{err}</p> : null}
-          {!view && !err && tab !== "buddy" ? <p className="px-3 py-3 text-ui-body text-muted">{copy.work.loading}</p> : null}
+          {!view && !err && (tab === "now" || tab === "tasks") ? <p className="px-3 py-3 text-ui-body text-muted">{copy.work.loading}</p> : null}
           {tab === "buddy" ? <BuddyPane /> : null}
           {view && tab === "now" ? (
             <Now

@@ -35,15 +35,30 @@ func (a *App) configureLocalModels() {
 		a.projectLocal(ready)
 	})
 	a.local = lib
+	// 上次进程留下的本地连接先拿掉。只有这次探活通过、正在跑的模型才会再出现在选择框里。
+	a.projectLocal(nil)
+	lib.BackgroundRefresh()
 }
 
-// closeLocalModels 卸下已加载的模型。没有库时直接返回。
-func (a *App) closeLocalModels() {
-	if a != nil && a.local != nil {
-		a.local.OnChange(nil)
-		a.local.Close()
-		a.local = nil
+// StopLocalModels 卸下已经启动的本地模型，并收掉工具包单独拉起的引擎进程。可以重复调用。
+func (a *App) StopLocalModels() {
+	if a == nil {
+		return
 	}
+	a.localMu.Lock()
+	lib := a.local
+	a.local = nil
+	a.localMu.Unlock()
+	if lib == nil {
+		return
+	}
+	lib.OnChange(nil)
+	lib.Close()
+}
+
+// closeLocalModels 在进程退出时卸下已加载的模型。
+func (a *App) closeLocalModels() {
+	a.StopLocalModels()
 }
 
 // LocalModelsSetRoot 把工具包和模型权重改存到 dir。目录必须是绝对路径。
@@ -185,6 +200,7 @@ func (a *App) projectLocal(ready []localmodels.Ready) {
 		if def == c.ID {
 			a.promoteNextChat()
 		}
+		a.releaseSessions(c.ID)
 	}
 	a.localReady = key
 	a.localReadySet = true
@@ -205,6 +221,30 @@ func readyFingerprint(ready []localmodels.Ready) string {
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\n", model.LibraryID, model.ServedModel, model.BaseURL, model.APIKey, model.ContextTokens)
 	}
 	return b.String()
+}
+
+// releaseSessions 把还指着这条已卸下连接的会话改到当前默认模型，避免选择框里留着一个已经没在跑的本地模型。
+func (a *App) releaseSessions(connID string) {
+	connID = strings.TrimSpace(connID)
+	if a == nil || connID == "" {
+		return
+	}
+	list, err := a.ListSessions()
+	if err != nil {
+		return
+	}
+	model, next := a.defaultChatSlot()
+	if next == connID {
+		return
+	}
+	for _, meta := range list {
+		if meta.ConnectionID != connID {
+			continue
+		}
+		meta.Model = model
+		meta.ConnectionID = next
+		_ = a.writeSession(meta)
+	}
 }
 
 // promoteNextChat 在当前默认连接被卸掉之后，把剩下的第一条聊天连接设为默认。

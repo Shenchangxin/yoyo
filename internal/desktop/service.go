@@ -1192,8 +1192,23 @@ func (s *Service) UpdateStatus() map[string]any {
 	return map[string]any{}
 }
 
-// Close 在工作者进程还在时杀掉它，并关掉工作者日志文件。
+// StopLocalModels 让同进程或工作者卸下本地模型。退出时调用，避免 llama-server 留在显卡上。
+func (s *Service) StopLocalModels() {
+	if s == nil {
+		return
+	}
+	if s.App != nil {
+		s.App.StopLocalModels()
+		return
+	}
+	if s.RPC != nil {
+		_, _ = s.call("localmodels.stop", nil)
+	}
+}
+
+// Close 先卸下本地模型。工作者进程还在时再杀掉它，并关掉工作者日志文件。
 func (s *Service) Close() {
+	s.StopLocalModels()
 	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
 	}

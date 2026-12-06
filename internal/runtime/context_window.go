@@ -200,6 +200,8 @@ func IsContextOverflow(err error) bool {
 		"request too large", "string too long", "reduce the length of the messages",
 		"max context length", "maximum context length",
 		"context overflow",
+		// llama.cpp 的服务端报法：exceed_context_size_error / exceeds the available context size。
+		"exceed_context_size", "exceeds the available context size",
 	} {
 		if strings.Contains(s, n) {
 			return true

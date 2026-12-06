@@ -16,7 +16,9 @@ var (
 )
 
 // View 是给设置页的一份快照。钥匙不在这里。
+// Rev 每生成一份快照就加一。界面丢掉编号更小的迟到响应，避免启动中的状态被更早的「未运行」盖回去。
 type View struct {
+	Rev         int64   `json:"rev,omitempty"`
 	Available   bool    `json:"available"`
 	Reason      string  `json:"reason,omitempty"`
 	Detail      string  `json:"detail,omitempty"`

@@ -61,6 +61,48 @@ func TestUserPersistsBeforeModel(t *testing.T) {
 	}
 }
 
+// TestOpenLeavesAnUnfinishedTurnParked 确认退出时没跑完的回合，重新打开后不进队列、也不自己开工，列表上标成中断。
+func TestOpenLeavesAnUnfinishedTurnParked(t *testing.T) {
+	home := t.TempDir()
+	a, err := Open(home, filepath.Join("..", "..", "evals"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := a.NewSession(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Threads.MarkTurnInFlight(sess.ID, true, false)
+	a.Enqueue(sess.ID, QueuedTurn{Text: "still waiting"})
+	a.Close()
+
+	b, err := Open(home, filepath.Join("..", "..", "evals"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.Running(sess.ID) {
+		t.Fatal("opened into a running turn")
+	}
+	queued := b.QueueList(sess.ID)
+	if len(queued) != 1 || queued[0].Text != "still waiting" || queued[0].Resume {
+		t.Fatalf("queue %+v", queued)
+	}
+	list, err := b.ListSessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hit SessionMeta
+	for _, m := range list {
+		if m.ID == sess.ID {
+			hit = m
+		}
+	}
+	if !hit.Interrupted {
+		t.Fatalf("not marked interrupted: %+v", hit)
+	}
+}
+
 // TestCrashResumeDoesNotDuplicateUser 确认用户行先落盘后，重新打开再以空消息继续，不会多出第二条用户事件。
 func TestCrashResumeDoesNotDuplicateUser(t *testing.T) {
 	home := t.TempDir()

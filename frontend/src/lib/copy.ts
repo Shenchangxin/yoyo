@@ -1960,7 +1960,7 @@ export const en = {
         GPU_UNSUPPORTED: "This GPU is not supported.",
         DRIVER_UPDATE_REQUIRED: "Update the GPU driver, then try again.",
         RUNTIME_DEPENDENCY_MISSING: "A runtime dependency is missing.",
-        LOAD_NO_ROOM: "Not enough GPU memory. Stop the running model first.",
+        LOAD_NO_ROOM: "This model cannot start right now.",
         DOWNLOAD_FAILED: "The download failed.",
         CHECKSUM_MISMATCH: "The engine kit failed its checksum.",
         NETWORK_UNAVAILABLE: "The download server did not answer.",

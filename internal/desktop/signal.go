@@ -23,22 +23,36 @@ func WatchSignals(gui *application.App, svc *Service, win application.Window) {
 	}()
 }
 
-// forceQuit 先 BeginQuit，保存窗口几何，销毁托盘，再 gui.Quit。1200 毫秒后若进程还在，os.Exit(0)。
-// svc 非 nil 时调用 BeginQuit。和 win 一起传给 saveWindowState。tray 非 nil 时销毁托盘。
-// win 和 svc 一起传给 saveWindowState。
+// forceQuit 先 BeginQuit，保存窗口几何，藏起窗口，卸下本地模型，再 gui.Quit。
+// llama-server 不在本进程树上，必须在 os.Exit 之前走 library unload。模型停不下来时最多等 15 秒。
+// Quit 之后再留 8 秒给其余子进程收尾，到点进程还在就 os.Exit(0)。
 func forceQuit(gui *application.App, svc *Service, win application.Window) {
 	if svc != nil {
 		svc.BeginQuit()
 	}
 	saveWindowState(svc, win)
+	if win != nil {
+		win.Hide()
+	}
 	if svc != nil && svc.tray != nil {
 		svc.tray.Destroy()
 		svc.tray = nil
 	}
+	stopped := make(chan struct{})
+	go func() {
+		if svc != nil {
+			svc.StopLocalModels()
+		}
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(15 * time.Second):
+	}
 	if gui != nil {
 		gui.Quit()
 	}
-	time.AfterFunc(1200*time.Millisecond, func() {
+	time.AfterFunc(8*time.Second, func() {
 		os.Exit(0)
 	})
 }

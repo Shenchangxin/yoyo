@@ -247,6 +247,88 @@ func stuckTurnError(events []agentloop.Event) int {
 	return last
 }
 
+// lastSpoken 是日志里最近一句已经说出的话。没有助手正文时，用最近一条不是成段数据的工具结果。
+func lastSpoken(body []byte) string {
+	events, _ := decodeLog(body)
+	lines := TranscriptLines(events)
+	tool := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		text := strings.TrimSpace(lines[i].Text)
+		if text == "" || lines[i].Role == "user" {
+			continue
+		}
+		if lines[i].Role == "assistant" {
+			return oneLine(text)
+		}
+		if tool == "" && lines[i].Role == "tool_result" && !strings.HasPrefix(text, "{") && !strings.HasPrefix(text, "[") {
+			tool = oneLine(text)
+		}
+	}
+	return tool
+}
+
+// spokenHit 是一张工单日志上次解开的那一句。n 和 tail 对得上就不用再解开整份日志。
+type spokenHit struct {
+	n    int
+	tail byte
+	text string
+}
+
+// noteProgress 给还没有报告的工单补上工人日志里的最近一句。只改这一次界面快照，不写回工单。
+// 日志没变长时用上次的那一句。界面两秒读一次，不能每次都把几十万字节的日志解开。
+func (rt *Runtime) noteProgress(view *View) {
+	if rt == nil || view == nil {
+		return
+	}
+	for i := range view.Tickets {
+		if assignmentSpoken(view.Tickets[i]) {
+			continue
+		}
+		if text := rt.cachedSpoken(view.Tickets[i].ID); text != "" {
+			view.Tickets[i].Progress = text
+		}
+	}
+}
+
+// cachedSpoken 返回 ticket 日志里最近一句。日志长度和末尾字节没变就用上次的结果。
+func (rt *Runtime) cachedSpoken(id string) string {
+	body := rt.loadWorkerLog(id)
+	n := len(body)
+	var tail byte
+	if n > 0 {
+		tail = body[n-1]
+	}
+	rt.mu.Lock()
+	hit, ok := rt.spoken[id]
+	rt.mu.Unlock()
+	if ok && hit.n == n && hit.tail == tail {
+		return hit.text
+	}
+	text := lastSpoken(body)
+	rt.mu.Lock()
+	if rt.spoken == nil {
+		rt.spoken = map[string]spokenHit{}
+	}
+	rt.spoken[id] = spokenHit{n: n, tail: tail, text: text}
+	rt.mu.Unlock()
+	return text
+}
+
+// assignmentSpoken 在这张工单已经有给人看的报告时为真。
+func assignmentSpoken(row TicketRow) bool {
+	for i := len(row.Assignments) - 1; i >= 0; i-- {
+		if strings.TrimSpace(row.Assignments[i].Summary) != "" {
+			return true
+		}
+		for _, line := range row.Assignments[i].Lines {
+			if strings.TrimSpace(line.Summary) != "" || strings.TrimSpace(line.Question) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // TranscriptLines 把工人日志收成会话行。派工包装、重试和后台完成不进对话。
 // 还没被下一步领走的新消息会先出现。只有停在错误上、后面没有再开口时，才把中断原因留在末尾。
 func TranscriptLines(events []agentloop.Event) []TranscriptLine {
@@ -473,7 +555,7 @@ func (e *Executor) restoreAgent(w Worker, ticketID string, marker *agentloop.Use
 	turn := 0
 	if e.LogLoad != nil {
 		events, turn = decodeLog(e.LogLoad(ticketID))
-		events = scrubRestartNotes(events)
+		events = clipStoredResults(scrubRestartNotes(events))
 	}
 	fresh := marker != nil && !hasMessage(events, marker.ID)
 	cut := lastHandover(events)
@@ -511,12 +593,38 @@ func (e *Executor) storeAgent(w Worker, ticketID string) {
 	if !ok {
 		return
 	}
-	body, _ := encodeLog(append(prefix, w.Session().Events()...))
+	events := w.Session().Events()
+	mark := markOf(w.Session(), len(prefix), events)
+	if e.unchanged(ticketID, mark) {
+		// 上次写盘之后没有新事件。收尾的草稿那时已经在日志里，照常撤掉。
+		e.drafts.settle(ticketID, settled)
+		return
+	}
+	body, _ := encodeLog(append(prefix, events...))
 	if len(body) == 0 {
 		return
 	}
 	e.LogSave(ticketID, body)
+	e.remember(ticketID, mark)
 	e.drafts.settle(ticketID, settled)
+}
+
+// unchanged 在 mark 和 ticketID 上一次写盘的标记相同时为真。
+func (e *Executor) unchanged(ticketID string, mark logMark) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	last, ok := e.saved[ticketID]
+	return ok && last == mark
+}
+
+// remember 记下 ticketID 这一次写盘的标记。
+func (e *Executor) remember(ticketID string, mark logMark) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.saved == nil {
+		e.saved = map[string]logMark{}
+	}
+	e.saved[ticketID] = mark
 }
 
 // setPrefix 记下 ticketID 交接之前的日志，以及之后写日志的会话 owner。

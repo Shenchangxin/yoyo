@@ -85,6 +85,66 @@ func TestRecoverHostSkipsSettled(t *testing.T) {
 	}
 }
 
+// TestStartLeavesARunningAssignment 锁住打开应用不把正在做的派工收成一条空白的新任务，也不开工。
+func TestStartLeavesARunningAssignment(t *testing.T) {
+	eng := NewEngine(autoPolicy())
+	id := accept(t, eng, "m1")
+	ticket, _ := eng.Ticket(id)
+	if err := eng.AssignmentStarted(id, ticket.Assignments[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	rt := &Runtime{eng: eng}
+	rt.Start()
+	t.Cleanup(rt.Stop)
+	again, _ := eng.Ticket(id)
+	if len(again.Assignments) != 1 || again.Assignments[0].State != "running" || again.Resume {
+		t.Fatalf("%+v resume %v", again.Assignments, again.Resume)
+	}
+}
+
+// TestStartFoldsABlankResumeRound 锁住上次启动留下的空白续跑派工在再次打开时收回，日志那一句仍出现在列表上。
+func TestStartFoldsABlankResumeRound(t *testing.T) {
+	eng := NewEngine(autoPolicy())
+	id := accept(t, eng, "m1")
+	ticket, _ := eng.Ticket(id)
+	if err := eng.AssignmentStarted(id, ticket.Assignments[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if ids := eng.RecoverHost(); len(ids) != 1 || ids[0] != id {
+		t.Fatalf("ids %v", ids)
+	}
+	eng.mu.Lock()
+	eng.tickets[id].Undelivered = nil
+	eng.mu.Unlock()
+	body, _ := encodeLog([]agentloop.Event{
+		{Type: agentloop.EventUser, Data: agentloop.UserMessage{Text: "工单 tkt-1\n原文", Source: "assignment"}},
+		{Type: agentloop.EventAssistant, Data: agentloop.Assistant{Text: "已确认菜单锁在顶部"}},
+	})
+	rt := &Runtime{eng: eng, logs: map[string][]byte{id: body}, exec: NewExecutor(eng, NewSlots(1), nil)}
+	rt.Start()
+	t.Cleanup(rt.Stop)
+	again, _ := eng.Ticket(id)
+	if len(again.Assignments) != 1 || again.Assignments[0].State != "running" || again.Resume {
+		t.Fatalf("%+v resume %v", again.Assignments, again.Resume)
+	}
+	view := rt.View()
+	if len(view.Tickets) != 1 || view.Tickets[0].Progress != "已确认菜单锁在顶部" || view.Tickets[0].Live {
+		t.Fatalf("%+v", view.Tickets)
+	}
+	eng.mu.Lock()
+	live := eng.tickets[id]
+	live.Assignments[0].State = "ended"
+	live.Resume = true
+	live.Undelivered = append(live.Undelivered, "in-9")
+	eng.addAssignment(live)
+	eng.mu.Unlock()
+	eng.parkInterrupted()
+	kept, _ := eng.Ticket(id)
+	if len(kept.Assignments) != 2 || kept.Assignments[1].State != "pending" || !kept.Resume {
+		t.Fatalf("undelivered round %+v resume %v", kept.Assignments, kept.Resume)
+	}
+}
+
 // TestRecoverHostRetriesADroppedConnection 锁住连接中断的派工在重启后续上，已经等人的失败保持原样。
 func TestRecoverHostRetriesADroppedConnection(t *testing.T) {
 	eng := NewEngine(autoPolicy())

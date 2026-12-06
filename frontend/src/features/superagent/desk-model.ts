@@ -23,6 +23,9 @@ export type Ticket = {
   inputs?: Input[]; follows?: Follow[]; assignments?: Assignment[];
   agent?: string; agentPinned?: boolean; usage?: Usage;
   group?: string; role?: string; dependsOn?: string[]; held?: string;
+  progress?: string;
+  /** live 为真表示工人此刻就在这个进程里。进行中但工人不在时不要呼吸动画，也不要按输出的频率读日志。 */
+  live?: boolean;
 };
 /** AgentLoad 是一个 agent 正在跑和排队的工单数。 */
 export type AgentLoad = { agent: string; running: number; queued: number };

@@ -828,6 +828,8 @@ func (appHost *routeHost) mountWorker(reg *agentloop.Registry, agent *agentloop.
 		roots = appHost.app.namedWorkRoots(ticketID, home)
 	}
 	tools := &runtime.WorkspaceTools{Workspace: dir, Home: home, SessionID: id, Caps: caps, Roots: roots}
+	// 落盘存储让超长的工具结果只留头尾，全文用 recall_context 取回。目录与 liveModel 里整形用的一致。
+	tools.Spill = runtime.BindSpill(home, dir, id)
 	if appHost.app != nil {
 		// 工人说明要求 @skill 时先 load_skill；不接上技能，这个工具找不到任何技能。
 		tools.Skills, tools.SkillDirs, tools.SkillMeta = runtime.MapSkills(appHost.app.collectSkills(""))

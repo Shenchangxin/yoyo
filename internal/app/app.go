@@ -282,7 +282,7 @@ type App struct {
 
 // Open 打开数据根目录并装配应用对象。
 // tcb fiber 里依次 Provide cas、journal、eval、vault、capability。同名已经注册则失败返回，不覆盖。
-// CrashResume 为真时，restoreRuns 之后对队列里还有回合的会话调用 resumeCrashed。
+// 打开时不自动续跑。上次没跑完的回合留在会话里，等人自己点继续。
 // root 传给 home.Open。
 // bundledEvals 传给 eval.NewEngine，并写入 BundledEvals。
 func Open(root, bundledEvals string) (*App, error) {
@@ -498,9 +498,6 @@ func openAt(root, bundledEvals, role string) (*App, error) {
 	}
 	a.configurePwsh()
 	a.configureBuddies()
-	if a.crashResume() {
-		a.resumeCrashed()
-	}
 	a.SweepExpiredSessions()
 	a.sealBriefs()
 	a.configureLocalModels()
@@ -856,7 +853,8 @@ func (a *App) ApplyStagedUpdate(exe string) error {
 	return a.ApplyUpdate(exe)
 }
 
-// restoreRuns 读取每个 .run.json：恢复授权模式和会话能力，把 steer 放回内存；回合仍在飞或有 ResumeText 时，在队列头插入一次 resume，并清掉 in-flight。它不看 CrashResume。
+// restoreRuns 读取每个 .run.json：恢复授权模式和会话能力，把 steer 放回内存。
+// 没跑完的回合只留着标记，不放进队列，也不开工。人点继续时再续。
 func (a *App) restoreRuns() {
 	if a.Threads == nil || a.Home == nil {
 		return
@@ -887,36 +885,5 @@ func (a *App) restoreRuns() {
 			a.steers[id] = append(a.steers[id], st.Steers...)
 			a.queueMu.Unlock()
 		}
-		if st.ResumeInFlight || strings.TrimSpace(st.ResumeText) != "" {
-			a.Threads.PrependQueue(id, session.QueuedTurn{ID: "q-resume", Plan: st.ResumePlan, Resume: true})
-			a.Threads.MarkTurnInFlight(id, false, false)
-		}
-	}
-}
-
-// resumeCrashed 对队列里还有回合的会话打日志并异步 kickQueue。日志写明跳过高风险授权，函数本身不改授权表。
-func (a *App) resumeCrashed() {
-	if a.Threads == nil || a.Home == nil {
-		return
-	}
-	entries, err := os.ReadDir(a.Home.Sessions())
-	if err != nil {
-		return
-	}
-	var ids []string
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".run.json") {
-			continue
-		}
-		id := strings.TrimSuffix(name, ".run.json")
-		if len(a.Threads.QueueList(id)) > 0 {
-			ids = append(ids, id)
-		}
-	}
-	for _, id := range ids {
-		diaglog.Warn("crash resume skips high-risk grants", "component", "policy", "session_id", id)
-		diaglog.Warn("crash resume", "component", "runtime", "session_id", id)
-		go a.kickQueue(id)
 	}
 }
