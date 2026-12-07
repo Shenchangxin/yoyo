@@ -259,11 +259,9 @@ func decisiveProbe(first, second probeHit) bool {
 		return false
 	}
 	secondRate := probeRate(second)
-	ratio := probeRate(first)
+	ratio := 1e9
 	if secondRate > 0 {
 		ratio = probeRate(first) / secondRate
-	} else {
-		ratio = 1e9
 	}
 	if second.bytes <= 0 {
 		return ratio >= 2

@@ -157,6 +157,7 @@ const remoteMethods = <RemoteMethod>[
   RemoteMethod('localmodels.prepare', '其他', false, false, []),
   RemoteMethod('localmodels.remove', '其他', false, false, ['id']),
   RemoteMethod('localmodels.status', '其他', false, false, ['refresh']),
+  RemoteMethod('localmodels.stop', '其他', false, false, []),
   RemoteMethod('localmodels.unload', '其他', false, false, ['id']),
   RemoteMethod('logs.diagnose', '其他', false, false, ['limit', 'session']),
   RemoteMethod('logs.export', '其他', false, false, ['dest']),
