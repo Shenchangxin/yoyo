@@ -8,6 +8,7 @@ import type { Item } from "./protocol";
 import {
   attachStreamFrame,
   eventFingerprint,
+  expandLiveItems,
   eventFromNotice,
   itemFromEvent,
   noticeCarriesInline,
@@ -55,6 +56,10 @@ export {
   unwrapEvent,
   /** eventText 从事件里取出纯文本，定义在 stream-fold。 */
   eventText,
+  /** expandLiveItems 把一帧合并的 items 拆开，定义在 stream-fold。 */
+  expandLiveItems,
+  /** liveQuietFor 事件流安静够久时为真，定义在 stream-fold。 */
+  liveQuietFor,
   /** userTurnCount 非引导的用户回合数，定义在 stream-fold。 */
   userTurnCount,
 } from "./stream-fold";
@@ -268,7 +273,7 @@ export function subscribeSession(
     const Events = await wailsEvents();
     if (!alive) return;
     if (Events?.On) {
-      const off = Events.On("yoyo:item", (e: any) => onLive(e));
+      const off = Events.On("yoyo:item", (e: any) => expandLiveItems(e, onLive));
       stopLive = typeof off === "function" ? off : () => {};
       await open();
       return;
@@ -351,9 +356,11 @@ export function subscribeItems(onItem: (item: Item) => void): () => void {
     const Events = await wailsEvents();
     if (!alive || !Events?.On) return;
     off = Events.On("yoyo:item", (e: any) => {
-      const notice = parseLiveNotice(e);
-      if (!notice.event) return;
-      onItem(attachStreamFrame(itemFromEvent(notice.event), notice.frame));
+      expandLiveItems(e, (one) => {
+        const notice = parseLiveNotice(one);
+        if (!notice.event) return;
+        onItem(attachStreamFrame(itemFromEvent(notice.event), notice.frame));
+      });
     });
   })();
   return () => {

@@ -5,6 +5,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../../lib/client";
+import { expandLiveItems } from "../../lib/stream-fold";
 import { videoItemOf } from "./video-item";
 
 /** CutCue 是一条字幕，带起止、文本和是否略过。 */
@@ -161,10 +162,12 @@ function listenFfmpeg() {
   void import("@wailsio/runtime").then(/** mod 取出 Events，没有 On 就不订。 */ (mod) => {
     const Events = (mod as { Events?: { On?: (name: string, cb: (ev: unknown) => void) => () => void } }).Events;
     if (!Events?.On) return;
-    Events.On("yoyo:item", /** ev 只认 ffmpeg 安装快照。 */ (ev) => {
-      const { kind, payload } = videoItemOf(ev);
-      if (kind !== "ffmpeg") return;
-      applyInstall(payload as FFmpegInstall, payload.ready === true || payload.phase === "ready");
+    Events.On("yoyo:item", /** ev 只认 ffmpeg 安装快照。一帧里的多条逐个看。 */ (ev) => {
+      expandLiveItems(ev, (one) => {
+        const { kind, payload } = videoItemOf(one);
+        if (kind !== "ffmpeg") return;
+        applyInstall(payload as FFmpegInstall, payload.ready === true || payload.phase === "ready");
+      });
     });
   }).catch(() => {});
 }

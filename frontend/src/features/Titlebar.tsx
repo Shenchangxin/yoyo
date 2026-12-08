@@ -140,7 +140,7 @@ export function Titlebar(props: {
           )}
         </button>
       ) : null}
-      <div className="h-full min-w-4 flex-1" aria-hidden />
+      <div className="h-full min-w-4 flex-1 self-stretch" data-nc="caption" aria-hidden />
       <div className="no-drag flex shrink-0 items-center gap-1">
         {props.onPause ? (
           <Tooltip content={props.paused ? copy.titlebar.resume : copy.titlebar.pause}>

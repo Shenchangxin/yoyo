@@ -3,7 +3,7 @@
  * 不拥有：任何学习状态。不在桌面壳里时什么也不做，调用方靠进入页面时的读取兜底。
  */
 
-import { unwrapEvent } from "./stream-fold";
+import { expandLiveItems, unwrapEvent } from "./stream-fold";
 
 /** LearnChange 是一次变化：哪一块、哪个对象、变化的种类。 */
 export type LearnChange = { scope: string; id: string; kind: string };
@@ -58,9 +58,11 @@ export function subscribeLearn(onChange: (change: LearnChange) => void): () => v
   let alive = true;
   void wailsEvents().then(/** Events 没有 On 就不订。 */ (Events) => {
     if (!alive || !Events?.On) return;
-    off = Events.On("yoyo:item", /** ev 不是学习事件时跳过。 */ (ev) => {
-      const change = learnChangeOf(ev);
-      if (change) onChange(change);
+    off = Events.On("yoyo:item", /** ev 不是学习事件时跳过。一帧里的多条逐个看。 */ (ev) => {
+      expandLiveItems(ev, (one) => {
+        const change = learnChangeOf(one);
+        if (change) onChange(change);
+      });
     });
   });
   return () => {

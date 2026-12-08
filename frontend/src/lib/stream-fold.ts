@@ -538,6 +538,30 @@ export function unwrapEvent(e: any, depth = 0): any {
   return e;
 }
 
+/** 最近一次实时条目到达的时间。轮询用它判断事件流是不是断了。 */
+let lastLiveAt = 0;
+
+/**
+ * expandLiveItems 把一帧里合并的 items 拆开，逐条交给 handle。没有 items 时原样交一条。
+ * 桌面把同一帧的多条通知收成 `{ items: [...] }`，单条仍是原来的信封。
+ */
+export function expandLiveItems(raw: unknown, handle: (one: unknown) => void): void {
+  const data = unwrapEvent(raw);
+  const items = data && typeof data === "object" && !Array.isArray(data) ? (data as { items?: unknown }).items : undefined;
+  if (Array.isArray(items)) {
+    if (items.length) lastLiveAt = Date.now();
+    for (const item of items) handle(item);
+    return;
+  }
+  lastLiveAt = Date.now();
+  handle(raw);
+}
+
+/** liveQuietFor 事件流安静了至少 ms 毫秒时为真。还没收到过事件时也算安静，好让兜底轮询先跑起来。 */
+export function liveQuietFor(ms: number): boolean {
+  return lastLiveAt === 0 || Date.now() - lastLiveAt >= ms;
+}
+
 /** eventText 从剥开后的事件取出纯文本。对象没有单独的文本字段时返回空串。raw 传给 unwrapEvent。 */
 export function eventText(raw: any): string {
   const d = unwrapEvent(raw);

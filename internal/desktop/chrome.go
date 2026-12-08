@@ -178,6 +178,17 @@ func InstallChrome(gui *application.App, win application.Window, svc *Service, n
 		}()
 	} else if svc.RPC != nil {
 		go func() {
+			p := &itemPump{emit: func(items []any) {
+				emitItems(gui, items)
+				for _, item := range items {
+					m, _ := item.(map[string]any)
+					typ, _ := m["type"].(string)
+					source, _ := m["source"].(string)
+					payload, _ := m["payload"].(map[string]any)
+					session, _ := m["session_id"].(string)
+					dispatch(typ, source, session, payload)
+				}
+			}}
 			for msg := range svc.RPC.Notify {
 				if msg.Method == "state.changed" {
 					gui.Event.Emit("yoyo:state", msg.Params)
@@ -186,29 +197,36 @@ func InstallChrome(gui *application.App, win application.Window, svc *Service, n
 				if msg.Method != "item.event" {
 					continue
 				}
-				gui.Event.Emit("yoyo:item", msg.Params)
 				var m map[string]any
-				_ = json.Unmarshal(msg.Params, &m)
-				typ, _ := m["type"].(string)
-				source, _ := m["source"].(string)
-				payload, _ := m["payload"].(map[string]any)
-				session, _ := m["session_id"].(string)
-				dispatch(typ, source, session, payload)
+				if json.Unmarshal(msg.Params, &m) != nil {
+					continue
+				}
+				p.add(m)
 			}
+			p.flush()
 		}()
 	}
 }
 
-// pumpDesktopEvents 用容量 256 的通道把 Hub 事件转成 yoyo:item，载荷是 app.NoticeOf，并调用 dispatch。
+// pumpDesktopEvents 用容量 256 的通道把 Hub 事件收成一批 yoyo:item。一帧里的多条合成一次发送，载荷仍是 app.NoticeOf。
 // 通道满时，KeepHubEvent 为假的事件丢掉。为真的再试一次，仍满则也丢掉。保留的类型有 turn_end、turn_start、step_start、step_end、error、approval、user、inject、inbox，source 为 update 的 system，以及 assistant 流的 start 和 end。带 delta 的事件不保留。
 // gui 用来发出 yoyo:item。
 func pumpDesktopEvents(gui *application.App, ch <-chan trace.Event, dispatch func(typ, source, session string, payload map[string]any)) {
 	emit := make(chan trace.Event, 256)
 	go func() {
+		p := &itemPump{emit: func(items []any) {
+			notices := make([]any, 0, len(items))
+			for _, item := range items {
+				ev := item.(trace.Event)
+				notices = append(notices, app.NoticeOf(ev))
+				dispatch(string(ev.Type), ev.Source, ev.SessionID, ev.Payload)
+			}
+			emitItems(gui, notices)
+		}}
 		for ev := range emit {
-			gui.Event.Emit("yoyo:item", app.NoticeOf(ev))
-			dispatch(string(ev.Type), ev.Source, ev.SessionID, ev.Payload)
+			p.add(ev)
 		}
+		p.flush()
 	}()
 	for ev := range ch {
 		select {
@@ -223,6 +241,7 @@ func pumpDesktopEvents(gui *application.App, ch <-chan trace.Event, dispatch fun
 			}
 		}
 	}
+	close(emit)
 }
 
 // showWindow 调用 Raise，把窗口从最小化或屏幕外拉回来并聚焦。
