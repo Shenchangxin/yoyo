@@ -380,6 +380,7 @@ export function ThreadRail(props: {
         {props.isolated ? <span className="rounded-full bg-lift px-1.5 py-0.5 text-ui-badge text-muted">{copy.rail.isolated}</span> : props.isolationKind && props.isolationKind !== "none" ? (
           <span className="rounded-full bg-lift px-1.5 py-0.5 text-ui-badge text-muted" title={copy.rail.isolator}>{props.isolationKind.replace(/_/g, " ")}</span>
         ) : null}
+        <div className="h-full min-w-4 flex-1 self-stretch" data-nc="caption" aria-hidden />
         <Tooltip content={copy.rail.collapse} side="bottom">
           <button
             type="button"

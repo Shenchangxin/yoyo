@@ -6,19 +6,19 @@ import { chrome, isMac, showCaptionButtons } from "../../lib/chrome";
 import { cn } from "../../lib/utils";
 import { useCopy } from "../../lib/i18n";
 
-// WindowControls 在 macOS 或不该显示标题按钮时不渲染。三个按钮分别调用 chrome.minimise、toggleMaximise 和 close。
+// WindowControls 在 macOS 或不该显示标题按钮时不渲染。data-nc 交给 Windows 做系统命中测试，点击不经过页面。Linux 没有这套命中测试，仍调用 chrome.minimise、toggleMaximise 和 close。
 export function WindowControls() {
   const copy = useCopy();
   if (isMac() || !showCaptionButtons()) return null;
   return (
     <div className="ml-1.5 flex items-center gap-0.5 pr-0.5">
-      <Cap aria-label={copy.window.minimise} title={copy.window.minimise} onClick={() => chrome.minimise()}>
+      <Cap data-nc="minimize" aria-label={copy.window.minimise} title={copy.window.minimise} onClick={() => chrome.minimise()}>
         <Minus className="size-3.5" strokeWidth={1.6} />
       </Cap>
-      <Cap aria-label={copy.window.maximise} title={copy.window.maximise} onClick={() => chrome.toggleMaximise()}>
+      <Cap data-nc="maximize" aria-label={copy.window.maximise} title={copy.window.maximise} onClick={() => chrome.toggleMaximise()}>
         <Square className="size-3" strokeWidth={1.6} />
       </Cap>
-      <Cap aria-label={copy.window.close} title={copy.window.close} onClick={() => chrome.close()} danger>
+      <Cap data-nc="close" aria-label={copy.window.close} title={copy.window.close} onClick={() => chrome.close()} danger>
         <X className="size-3.5" strokeWidth={1.6} />
       </Cap>
     </div>

@@ -7,6 +7,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import wails from "@wailsio/runtime/plugins/vite";
+import { wailsRuntimePatch } from "./wails/runtime-plugin.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -281,7 +282,7 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   optimizeDeps: {
-    exclude: ["@ffmpeg/core", "@ffmpeg/ffmpeg"],
+    exclude: ["@ffmpeg/core", "@ffmpeg/ffmpeg", "@wailsio/runtime"],
     include: ["streamdown"],
   },
   define: {
@@ -298,5 +299,5 @@ export default defineConfig({
     strictPort: true,
     cors: true,
   },
-  plugins: [standDevPack(), characterCastDevPack(), streamdownHighlight(), tailwindcss(), react(), keepGoEmbed(), ...(wailsReady ? [wails("./bindings")] : [])],
+  plugins: [wailsRuntimePatch(), standDevPack(), characterCastDevPack(), streamdownHighlight(), tailwindcss(), react(), keepGoEmbed(), ...(wailsReady ? [wails("./bindings")] : [])],
 });

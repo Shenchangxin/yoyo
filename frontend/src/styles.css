@@ -434,6 +434,12 @@ html[data-browser="1"] .drag {
   app-region: no-drag;
 }
 
+/* Windows 把这些矩形交给系统命中测试。渲染进程卡住时，最小化、最大化和关闭仍然由窗口过程处理。 */
+[data-nc="caption"] { --wails-non-client-region: caption; }
+[data-nc="minimize"] { --wails-non-client-region: minimize; }
+[data-nc="maximize"] { --wails-non-client-region: maximize; }
+[data-nc="close"] { --wails-non-client-region: close; }
+
 [data-separator] {
   flex: 0 0 0px !important;
   width: 0 !important;
@@ -1957,10 +1963,8 @@ html.dark .code-hl span {
 }
 
 .glass-chrome {
-  background: var(--glass);
+  background: color-mix(in srgb, var(--sidebar) 92%, var(--background));
   box-shadow: inset 0 1px 0 var(--stroke);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
 }
 
 .stage-panel {
@@ -1976,14 +1980,12 @@ html.dark .code-hl span {
 }
 
 .stage-header {
-  background: var(--glass);
+  background: var(--sidebar);
   border-bottom: 0;
   box-shadow: inset 0 -1px 0 var(--border), inset 0 1px 0 var(--stroke);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.35);
 }
 html.light .stage-header {
-  background: rgba(232, 236, 244, 0.58);
+  background: var(--sidebar);
   box-shadow: inset 0 -1px 0 rgba(28, 31, 38, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
@@ -2399,8 +2401,6 @@ html.companion .app-wallpaper {
 html[data-skin-wallpaper="1"]:not(.companion) .app-shell-root,
 html[data-skin-wallpaper="1"]:not(.companion) .stage-panel,
 html[data-skin-wallpaper="1"]:not(.companion) .stage-island,
-html[data-skin-wallpaper="1"]:not(.companion) .stage-header,
-html[data-skin-wallpaper="1"]:not(.companion) .glass-chrome,
 html[data-skin-wallpaper="1"]:not(.companion) .home-stage,
 html[data-skin-wallpaper="1"]:not(.companion) #main-stage,
 html[data-skin-wallpaper="1"]:not(.companion) #main-stage > *,

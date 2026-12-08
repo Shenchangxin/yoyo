@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast, onToastError } from "../../lib/toast";
 import * as api from "../../lib/client";
 import { bannerError } from "../../lib/error";
-import { BROWSE_TRANSCRIPT_TURNS, HOT_TRANSCRIPT_TURNS, catchUpSession, dropTurnErrors, eventText, foldLiveIntoSeed, foldTurnErrors, lastUserTurns, replayEvents, subscribeItems, subscribeSession, subscribeSessions, subscribeState, subscribeStopped, unwrapEvent, userTurnCount, withLiveTail } from "../../lib/stream";
+import { BROWSE_TRANSCRIPT_TURNS, HOT_TRANSCRIPT_TURNS, catchUpSession, dropTurnErrors, eventText, expandLiveItems, foldLiveIntoSeed, foldTurnErrors, lastUserTurns, liveQuietFor, replayEvents, subscribeItems, subscribeSession, subscribeSessions, subscribeState, subscribeStopped, unwrapEvent, userTurnCount, withLiveTail } from "../../lib/stream";
 import { ConversationFold } from "../../lib/conversation-fold";
 import { deriveTurnStatus } from "../../lib/turn-status";
 import { pendingOutline, neighborTurn, itemMatchesTurn, itemTurnKey, isOutlineActive, outlineStatus, outlineTurnKey, turnJumpAliases, type OutlineTurn } from "../../lib/turn-outline";
@@ -762,14 +762,20 @@ export function useWorkstation() {
     if (inspTab !== "trace" && inspTab !== "context") return;
     void refreshTrace();
     if (!threadRunning) return;
-    const timer = window.setInterval(() => { void refreshTrace(); }, 4000);
+    const timer = window.setInterval(() => {
+      if (!liveQuietFor(1500)) return;
+      void refreshTrace();
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [inspector, inspTab, refreshTrace, threadRunning]);
 
   useEffect(() => {
     if (!activeId || !threadRunning) return;
     if (inspector && (inspTab === "trace" || inspTab === "context")) return;
-    const timer = window.setInterval(() => { void refreshTrace(); }, 4000);
+    const timer = window.setInterval(() => {
+      if (!liveQuietFor(1500)) return;
+      void refreshTrace();
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [activeId, threadRunning, refreshTrace, inspector, inspTab]);
 
@@ -805,9 +811,11 @@ export function useWorkstation() {
         offs.push(Events.On("yoyo:doctor", (info: any) => { setDoctor(unwrapEvent(info) || {}); openSettings("advanced", "advanced-doctor"); }));
         offs.push(Events.On("yoyo:logs", (info: any) => { setLogs(unwrapEvent(info) || {}); openSettings("advanced", "advanced-logs"); }));
         offs.push(Events.On("yoyo:item", (ev: any) => {
-          const { kind, payload } = videoItemOf(ev);
-          if (kind === "video_route") handlers.current.route(payload);
-          if (kind === "cut_state") handlers.current.cut(payload);
+          expandLiveItems(ev, (one) => {
+            const { kind, payload } = videoItemOf(one);
+            if (kind === "video_route") handlers.current.route(payload);
+            if (kind === "cut_state") handlers.current.cut(payload);
+          });
         }));
       } catch {
         /* 不在桌面壳里 */
@@ -1048,6 +1056,8 @@ export function useWorkstation() {
     if (!anyRun) return;
     let alive = true;
     const t = window.setInterval(async () => {
+      // 事件还在进时不跟着重拉。审批卡片由条目本身触发，这里只在事件流断了以后补运行状态和丢掉的尾部。
+      if (!liveQuietFor(1500)) return;
       await syncRunning();
       if (!alive || !activeId) return;
       const [live, offers] = await Promise.all([
@@ -1058,7 +1068,6 @@ export function useWorkstation() {
       setRunning((m) => ({ ...m, [activeId]: live && !settled(endedAt.current, activeId) }));
       setApprovals(offers);
       api.contextUsage(activeId).then(setCtx).catch(() => {});
-      /** 进行中的回合可能丢了尾事件。正在跑时拉一次环，让对话在这一轮轮询里跟上，而不是干等通知。 */
       if (live) catchUpSession(activeId);
     }, 1500);
     return () => {

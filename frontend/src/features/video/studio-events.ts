@@ -2,6 +2,7 @@
  * 本文件拥有视频工作台对后台事件的订阅。配音、合成、生图、一键成片有进展时服务端推 studio_state，成片台做画面时推 film_state，界面据此重读。
  * 不拥有任何工程状态，只把编号和载荷交给回调。不在桌面壳里时什么也不做，调用方靠兜底轮询。
  */
+import { expandLiveItems } from "../../lib/stream-fold";
 import { videoItemOf } from "./video-item";
 
 /** 尝试拿到 Wails 事件。不在桌面壳里时返回空。 */
@@ -20,11 +21,13 @@ export function subscribeVideoEvents(kinds: string[], onEvent: (kind: string, id
   let alive = true;
   void wailsEvents().then(/** Events 没有 On 就不订。 */ (Events) => {
     if (!alive || !Events?.On) return;
-    off = Events.On("yoyo:item", /** ev 用 videoItemOf 拆开，只认 kinds 里的种类。 */ (ev) => {
-      const { kind, payload } = videoItemOf(ev);
-      if (!kinds.includes(kind)) return;
-      const id = String(payload.id || "");
-      if (id) onEvent(kind, id, payload);
+    off = Events.On("yoyo:item", /** ev 用 videoItemOf 拆开，只认 kinds 里的种类。一帧里的多条逐个看。 */ (ev) => {
+      expandLiveItems(ev, (one) => {
+        const { kind, payload } = videoItemOf(one);
+        if (!kinds.includes(kind)) return;
+        const id = String(payload.id || "");
+        if (id) onEvent(kind, id, payload);
+      });
     });
   });
   return () => {
