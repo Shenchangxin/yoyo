@@ -155,6 +155,7 @@ func engineMirror() string {
 
 // ensureNetHook 写一个 sitecustomize：优先 IPv4，连接超时再试几次。
 // 工具包从 GitHub 拉推理引擎时，一条连接超时就会放弃整次下载。
+// Windows 上再包住 subprocess：目录刷新会调用 nvidia-smi，Python 自己没有控制台时，这个子进程会另开一个黑框。
 func ensureNetHook(root string) string {
 	dir := filepath.Join(root, "py")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -173,6 +174,7 @@ func ensureNetHook(root string) string {
 
 const netHook = `import errno
 import socket
+import sys
 import time
 
 _getaddrinfo = socket.getaddrinfo
@@ -215,4 +217,20 @@ def _connect_retry(address, timeout=None, source_address=None, *args, **kwargs):
 
 socket.getaddrinfo = _ipv4_first
 socket.create_connection = _connect_retry
+
+if sys.platform == "win32":
+    import subprocess
+
+    _Popen = subprocess.Popen
+    _CREATE_NEW_CONSOLE = 0x00000010
+    _CREATE_NO_WINDOW = 0x08000000
+
+    class _QuietPopen(_Popen):
+        def __init__(self, *args, **kwargs):
+            flags = int(kwargs.get("creationflags") or 0)
+            if flags & _CREATE_NEW_CONSOLE == 0:
+                kwargs["creationflags"] = flags | _CREATE_NO_WINDOW
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = _QuietPopen
 `
