@@ -27,6 +27,17 @@ func TestLiveBoardGrowsThenSettles(t *testing.T) {
 	}
 }
 
+// TestLiveBoardDropForgetsTheRound 锁住这一轮离开时，没收尾的草稿也一起丢掉。
+func TestLiveBoardDropForgetsTheRound(t *testing.T) {
+	var b liveBoard
+	now := time.Now()
+	b.apply("t1", agentloop.LiveText{Turn: 1, Step: 1, Text: "写到一半"}, now)
+	b.drop("t1")
+	if _, ok := b.draft("t1", now); ok {
+		t.Fatal("dropped draft must be gone")
+	}
+}
+
 // TestLiveBoardKeepsDraftEndedAfterSave 锁住落盘之后才收尾的那一条不会被这次落盘撤掉。
 func TestLiveBoardKeepsDraftEndedAfterSave(t *testing.T) {
 	var b liveBoard

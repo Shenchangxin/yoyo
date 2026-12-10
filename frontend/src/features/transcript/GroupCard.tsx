@@ -17,7 +17,7 @@ import { useBuddy } from "../buddy/buddy-store";
 import { ticketAgent } from "../superagent/agent-model";
 import type { Group, Ticket } from "../superagent/desk-model";
 import { memberHint } from "../superagent/GroupRow";
-import { refreshNeeds, showGroup, showTask, useNeeds } from "../superagent/needs";
+import { refreshNeeds, showGroup, showTask, useGroupSnap } from "../superagent/needs";
 import {
   askingMember,
   durationLabel,
@@ -66,20 +66,19 @@ export function GroupCard({ item }: { item: Item }) {
   const copy = useCopy();
   const t = copy.transcript;
   const list = useBuddy((s) => s.list);
-  const view = useNeeds((s) => s.view);
-  const mounted = useNeeds((s) => s.paneMounted);
   const gid = String(item.payload?.group || "");
+  const snap = useGroupSnap(gid);
+  const mounted = snap.mounted;
   const anchors = anchorMembers(item.payload?.members);
-  const live = view?.groups?.find((row) => row.id === gid) ?? null;
+  const live = snap.live;
   const active = !!live && groupActive(live.state);
   useEffect(() => {
     if (!active || mounted) return;
     const timer = window.setInterval(() => { void refreshNeeds(); }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [active, mounted]);
-  const byId = new Map((view?.tickets ?? []).map((row) => [row.id, row]));
   const members: Ticket[] = live
-    ? live.tickets.flatMap((id) => byId.get(id) ?? [])
+    ? snap.tickets
     : anchors.map((m) => ({ id: m.ticket, stage: "", action: "", person: false, origin: "", title: m.title, agent: m.agent, role: m.role, dependsOn: m.dependsOn }));
   const mode = (live?.mode || String(item.payload?.mode || "")) === "compare" ? copy.tasks.groupCompare : copy.tasks.groupSplit;
   const title = live?.title || String(item.payload?.title || "") || gid;

@@ -333,13 +333,46 @@ class StreamingRenderer {
   }
 }
 
+/** 已解析的正文最多隔这么久重排一次。其间新到的字先以纯文本接在后面。 */
+const streamPaintMs = 120;
+
 /** 流式正文：冻结块按代挂上，尾部交给 TailMarkdown，末尾一个光标。更早的块和超长尾部默认折起。text 传给 renderer.current.render。quiet 为真时才继续。 */
 function StreamingMarkdown({ text, quiet }: { text: string; quiet?: boolean }) {
   const copy = useCopy();
   const [open, setOpen] = useState(false);
+  const [painted, setPainted] = useState(text);
+  const textRef = useRef(text);
+  const paintedRef = useRef(text);
+  const paintTimer = useRef(0);
+  textRef.current = text;
+  useEffect(() => {
+    const current = text;
+    const base = paintedRef.current;
+    if (current.length < base.length || !current.startsWith(base)) {
+      if (paintTimer.current) {
+        window.clearTimeout(paintTimer.current);
+        paintTimer.current = 0;
+      }
+      paintedRef.current = current;
+      setPainted(current);
+      return;
+    }
+    if (current === base || paintTimer.current) return;
+    paintTimer.current = window.setTimeout(() => {
+      paintTimer.current = 0;
+      const next = textRef.current;
+      paintedRef.current = next;
+      setPainted(next);
+    }, streamPaintMs);
+  }, [text]);
+  useEffect(() => () => {
+    if (paintTimer.current) window.clearTimeout(paintTimer.current);
+  }, []);
   const renderer = useRef<StreamingRenderer | null>(null);
   if (!renderer.current) renderer.current = new StreamingRenderer();
-  const { frozen, tail, generation } = renderer.current.render(text);
+  const base = text.startsWith(painted) ? painted : text;
+  const pending = base === text ? "" : text.slice(base.length);
+  const { frozen, tail, generation } = renderer.current.render(base);
   const hiddenBlocks = Math.max(0, frozen.length - streamLiveBlocks);
   const tailCut = tail.length > streamLiveTail ? tail.length - streamLiveTail : 0;
   const folded = hiddenBlocks > 0 || tailCut > 0;
@@ -369,6 +402,7 @@ function StreamingMarkdown({ text, quiet }: { text: string; quiet?: boolean }) {
         </div>
       ) : null}
       {shownTail ? <TailMarkdown key={`tail-${generation}`} text={shownTail} /> : null}
+      {pending ? <span className="whitespace-pre-wrap">{pending}</span> : null}
       <span className="md-stream-caret ml-px inline-block h-[1.05em] w-[0.45em] translate-y-px bg-foreground/55" aria-hidden />
     </div>
   );

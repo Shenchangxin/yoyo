@@ -318,6 +318,49 @@ func TestKeyDeliverablesDedupesSpellings(t *testing.T) {
 	}
 }
 
+// TestHandoffFilesBringsTicketProducts 锁住汇报带回工单目录里已经写成的文件。相对路径补成工单目录下的绝对路径。
+// 命令写出来、工具结果没报路径的文件也在。人的项目目录不会被整棵扫进来。
+func TestHandoffFilesBringsTicketProducts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tickets", "tkt-9")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "beijing-weather-2026-12-10.md"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("晴"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "qa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "qa", "shot.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Clean(filepath.Join(dir, name))
+	got := handoffFiles(dir, nil)
+	if !slices.Equal(got, []string{want}) {
+		t.Fatalf("scan %q", got)
+	}
+	got = handoffFiles(dir, []string{name, "missing.md"})
+	if !slices.Equal(got, []string{want}) {
+		t.Fatalf("claimed %q", got)
+	}
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "secret.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if files := handoffFiles(plain, nil); len(files) != 0 {
+		t.Fatalf("scanned a project %q", files)
+	}
+	other := filepath.Join(t.TempDir(), "brief.md")
+	if err := os.WriteFile(other, []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = handoffFiles(plain, []string{other})
+	if !slices.Equal(got, []string{filepath.Clean(other)}) {
+		t.Fatalf("named %q", got)
+	}
+}
+
 // TestKeyDeliverables 锁住回报里的成品清单：网页和文稿留下，qa 截图和 assets 去掉，网页排在前面。
 func TestKeyDeliverables(t *testing.T) {
 	got := keyDeliverables([]string{

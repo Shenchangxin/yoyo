@@ -619,10 +619,15 @@ func (e *Executor) retire(ticketID string, w Worker) {
 // runAssignment 准备目录、选工人，再跑这一轮。准备失败就结束工单，不自动重试。
 func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 	var liveToken int
+	var worker Worker
 	defer e.Slots.Free(ticketID)
 	defer e.dropAgent(ticketID)
 	defer func() {
 		e.endLive(ticketID, liveToken)
+		if worker != nil {
+			e.storeAgent(worker, ticketID)
+		}
+		e.drafts.drop(ticketID)
 		e.closeIfEnded(ticketID)
 	}()
 	dir, err := e.ensureWorkDir(ticketID)
@@ -652,6 +657,7 @@ func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 		e.failOpen(ticketID, agent, err)
 		return
 	}
+	worker = w
 	e.Slots.Running(ticketID)
 	e.mu.Lock()
 	old := e.swapWorkerLocked(ticketID, agent, w)
@@ -704,6 +710,10 @@ func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 			return
 		} else if again {
 			continue
+		}
+		// 工单已经收束，这一轮就结束。不再为后台命令留在执行中，晚到的输出也不再开新回合。
+		if e.ticketEnded(ticketID) {
+			return
 		}
 		if e.busyLeft(ticketID, jobs) == 0 {
 			if e.takeHeld(ticketID) {
@@ -971,7 +981,7 @@ func terminalReport(state, question string) bool {
 	}
 }
 
-// HasAgent 在 ticketID 的工人已经创建、还没关掉时为真。
+// HasAgent 在 ticketID 的工人已经创建、还没关掉时为真。工人留着等下一句时也算有，不代表这一轮还在输出。
 func (e *Executor) HasAgent(ticketID string) bool {
 	if e == nil {
 		return false
@@ -979,6 +989,43 @@ func (e *Executor) HasAgent(ticketID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.agents[ticketID] != nil || e.workers[ticketID] != nil
+}
+
+// Executing 报告这一轮派工是否还在 runAssignment 里。工人留着等下一句时为假。
+func (e *Executor) Executing(ticketID string) bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.live[ticketID]
+}
+
+// currentWorker 返回 ticketID 现在的工人。没有时为 nil。
+func (e *Executor) currentWorker(ticketID string) Worker {
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.workerLocked(ticketID)
+}
+
+// ticketEnded 报告工单是不是已经收束。收束后这一轮不再继续等。
+func (e *Executor) ticketEnded(ticketID string) bool {
+	if e == nil || e.Engine == nil {
+		return false
+	}
+	ticket, ok := e.Engine.Ticket(ticketID)
+	return ok && ticket.Ended != nil
+}
+
+// flushWorker 把 ticketID 当前工人的会话写下来。报告回到主会话之前先落盘，任务页和交接读到的是同一份。
+func (e *Executor) flushWorker(ticketID string) {
+	if e == nil {
+		return
+	}
+	e.storeAgent(e.currentWorker(ticketID), ticketID)
 }
 
 // DeliverPending 把还没投递的输入送进 ticketID 的代理。代理还没创建时返回 ErrLater。
@@ -1243,6 +1290,7 @@ func (e *Executor) reportToolWith(ticketID string, planGate bool) agentloop.Tool
 			if err != nil {
 				return agentloop.Result{Text: err.Error(), IsError: true}, nil
 			}
+			e.flushWorker(ticketID)
 			if e.OnReport != nil && terminalReport(body.State, body.Question) {
 				e.OnReport(ticketID, body.State, body.Summary, body.Question)
 			}
@@ -1279,7 +1327,8 @@ func (e *Executor) shellTool(agent *agentloop.Agent, ticketID string) agentloop.
 				if err != nil && text == "" {
 					text = err.Error()
 				}
-				if agent != nil {
+				// 工单已经收束时，这条输出不再叫醒工人。命令本身继续跑完，但不会把任务会话重新开成进行中。
+				if agent != nil && !e.ticketEnded(ticketID) {
 					agent.Steer(agentloop.UserMessage{Text: "job " + call.ID + " finished\n" + text, Source: "job"})
 				}
 				e.endBackground(ticketID)
