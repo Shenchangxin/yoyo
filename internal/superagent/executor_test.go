@@ -71,20 +71,48 @@ func TestHumanSlotAndBusyLaunch(t *testing.T) {
 }
 
 // TestLaunchReportEndsTicket 锁住接受后的派工会跑到 ready，工单以 completed 结束。
+// 工人对象还留着等下一句，但这一轮已经停下：界面不再把它当成正在输出，半句草稿也不留下。
 func TestLaunchReportEndsTicket(t *testing.T) {
 	eng := NewEngine(autoPolicy())
-	ex := NewExecutor(eng, NewSlots(2), scriptModel{fn: func(context.Context, agentloop.Request) (agentloop.Assistant, error) {
+	var ticketID string
+	var ex *Executor
+	ex = NewExecutor(eng, NewSlots(2), scriptModel{fn: func(context.Context, agentloop.Request) (agentloop.Assistant, error) {
+		if ticketID != "" {
+			ex.drafts.apply(ticketID, agentloop.LiveText{Turn: 1, Step: 1, Text: "写到一半"}, time.Now())
+		}
 		return agentloop.Assistant{ToolCalls: []agentloop.ToolCall{{
 			ID: "r1", Name: "orchestrator_report", Arguments: `{"state":"ready","summary":"done"}`,
 		}}}, nil
 	}})
 	eng.OnLaunch = func(id string) {
+		ticketID = id
 		if err := ex.Launch(id); err != nil {
 			t.Errorf("launch %s: %v", id, err)
 		}
 	}
 	id := accept(t, eng, "m1")
 	waitOutcome(t, eng, id, "completed")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		_, writing := ex.LiveLine(id)
+		if !ex.Executing(id) && !writing {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ex.Executing(id) {
+		t.Fatal("finished round still executing")
+	}
+	if _, ok := ex.LiveLine(id); ok {
+		t.Fatal("draft survived the finished round")
+	}
+	if !ex.HasAgent(id) {
+		t.Fatal("builtin worker should stay for the next message")
+	}
+	view := (&Runtime{eng: eng, exec: ex}).View()
+	if len(view.Tickets) != 1 || view.Tickets[0].Live {
+		t.Fatalf("live %+v", view.Tickets)
+	}
 }
 
 // TestBackgroundShellThenReport 锁住超过前台预算的命令会在完成后把输出送回，再由报告结束工单。
@@ -146,6 +174,37 @@ func waitOutcome(t *testing.T, eng *Engine, ticketID, outcome string) {
 	}
 	ticket, _ := eng.Ticket(ticketID)
 	t.Fatalf("ticket %+v", ticket)
+}
+
+// TestWrittenFilesReadsTheOpenSession 锁住报告发生时，还没落盘的写入也能从当前会话里读到。
+func TestWrittenFilesReadsTheOpenSession(t *testing.T) {
+	eng := NewEngine(autoPolicy())
+	id := accept(t, eng, "m1")
+	dir := filepath.Join(t.TempDir(), "tickets", id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "beijing-weather-2026-12-10.md"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("晴"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eng.SetDirectory(id, dir, id)
+	ex := NewExecutor(eng, NewSlots(1), nil)
+	ag := agentloop.New("w", nil, nil, agentloop.Options{})
+	ag.Session().Append(agentloop.EventToolResult, 1, 1, agentloop.ToolResultEvent{
+		ID: "c1", Name: "write_file", Text: "wrote " + name,
+	})
+	ex.mu.Lock()
+	ex.agents[id] = ag
+	ex.mu.Unlock()
+	rt := &Runtime{eng: eng, exec: ex}
+	got := rt.WrittenFiles(id)
+	if len(got) != 1 || got[0] != name {
+		t.Fatalf("%v", got)
+	}
+	if rt.TicketDirectory(id) != dir {
+		t.Fatal(rt.TicketDirectory(id))
+	}
 }
 
 // TestTicketDirsStayApart 锁住两张工单各有一个目录，坏编号写不出执行根。

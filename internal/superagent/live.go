@@ -94,6 +94,16 @@ func (b *liveBoard) mark() int {
 	return b.n
 }
 
+// drop 在这一轮派工离开时丢掉草稿。回合已经结束，不再把半句当成还在写。
+func (b *liveBoard) drop(ticket string) {
+	if ticket == "" {
+		return
+	}
+	b.mu.Lock()
+	delete(b.drafts, ticket)
+	b.mu.Unlock()
+}
+
 // settle 在日志落盘之后撤掉已经收尾的草稿。只撤落盘前就已收尾的：那之后才收尾的那条，日志里还没有。
 func (b *liveBoard) settle(ticket string, n int) {
 	b.mu.Lock()

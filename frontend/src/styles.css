@@ -2484,6 +2484,10 @@ html[data-skin] .app-grain {
   .app-grain { display: none !important; }
   html { --glass-blur: 0px !important; }
 }
+/* 出字时拿掉这层全屏噪声。高分屏上它要和正在长高的正文每一帧合成。停下来再铺回去。 */
+html[data-streaming="1"] .app-grain {
+  display: none !important;
+}
 
 /* The wordmark keeps its own face, so the UI face can change without redrawing the brand. */
 .yoyo-mark {

@@ -3,9 +3,11 @@
  * 不拥有：条目怎么算，那在 needs-model.ts；也不拥有怎么处理一条，那由调用方做。
  */
 
+import { useRef } from "react";
 import { create } from "zustand";
+
 import { orchestratorView, reviewQueue } from "../../lib/client";
-import type { DeskView } from "./desk-model";
+import type { DeskView, Group, Ticket } from "./desk-model";
 import { EMPTY_QUEUE, needItems, normalizeQueue, type NeedItem, type ReviewQueue } from "./needs-model";
 
 export type { NeedItem, NeedKind, ReviewQueue } from "./needs-model";
@@ -122,6 +124,27 @@ export async function refreshQueue(): Promise<void> {
   if (queue && typeof queue === "object") useNeeds.getState().setQueue(normalizeQueue(queue));
 }
 
+const NO_TICKETS: Ticket[] = [];
+
+function ticketFace(ticket: Ticket): string {
+  return [ticket.id, ticket.stage, ticket.action, ticket.title, ticket.live ? "1" : "0", ticket.person ? "1" : "0"].join("\t");
+}
+
+function ticketKey(ticket: Ticket | null): string {
+  return ticket ? ticketFace(ticket) : "";
+}
+
+function ticketsFace(tickets: Ticket[]): string {
+  let out = "";
+  for (const ticket of tickets) out += ticketFace(ticket) + "\n";
+  return out;
+}
+
+function groupFace(group: Group | null): string {
+  if (!group) return "";
+  return [group.id, group.state, group.title, group.mode, String(group.done), String(group.total)].join("\t");
+}
+
 /** useNeedItems 订阅快照，返回排好的条目。 */
 export function useNeedItems(): NeedItem[] {
   const view = useNeeds((s) => s.view);
@@ -129,7 +152,75 @@ export function useNeedItems(): NeedItem[] {
   return needItems(view, queue);
 }
 
-/** useNeedCount 是底部坞和标签上的数字，等于今天页列出的条数。 */
+function useStable<T>(key: string, read: () => T): T {
+  const cache = useRef<{ key: string; value: T } | null>(null);
+  if (!cache.current || cache.current.key !== key) cache.current = { key, value: read() };
+  return cache.current.value;
+}
+
+function focusTicketOf(s: NeedsState): Ticket | null {
+  return s.focusTask ? s.view?.tickets?.find((row) => row.id === s.focusTask) ?? null : null;
+}
+
+function focusGroupOf(s: NeedsState): Group | null {
+  return s.focusGroup ? s.view?.groups?.find((row) => row.id === s.focusGroup) ?? null : null;
+}
+
+function memberTickets(s: NeedsState, gid: string): { live: Group | null; tickets: Ticket[] } {
+  const live = s.view?.groups?.find((row) => row.id === gid) ?? null;
+  const all = s.view?.tickets ?? NO_TICKETS;
+  const tickets = live
+    ? live.tickets.flatMap((id) => {
+      const row = all.find((ticket) => ticket.id === id);
+      return row ? [row] : [];
+    })
+    : NO_TICKETS;
+  return { live, tickets };
+}
+
+/** useNeedCount 是底部坞和标签上的数字。条数没变时不重画主窗口。 */
 export function useNeedCount(): number {
-  return useNeedItems().length;
+  return useNeeds((s) => needItems(s.view, s.queue).length);
+}
+
+/** useFocusTicket 是放到中间的那张工单。只在阶段、动作、标题或是否还在跑变了时换对象。 */
+export function useFocusTicket(): Ticket | null {
+  const key = useNeeds((s) => ticketKey(focusTicketOf(s)));
+  return useStable(key, () => focusTicketOf(useNeeds.getState()));
+}
+
+/** useFocusGroup 是放到中间的任务组。进度数字和状态没变时不重画。 */
+export function useFocusGroup(): Group | null {
+  const key = useNeeds((s) => groupFace(focusGroupOf(s)));
+  return useStable(key, () => focusGroupOf(useNeeds.getState()));
+}
+
+/** useDeskTickets 只在正在看任务组时返回工单。主会话打字时这份列表保持不动。 */
+export function useDeskTickets(): Ticket[] {
+  const key = useNeeds((s) => (s.focusGroup ? ticketsFace(s.view?.tickets ?? NO_TICKETS) : ""));
+  return useStable(key, () => {
+    const s = useNeeds.getState();
+    return s.focusGroup ? s.view?.tickets ?? NO_TICKETS : NO_TICKETS;
+  });
+}
+
+/** useOpenTickets 是没按窗口过滤的工单。阶段和标题没变时不重画。 */
+export function useOpenTickets(): Ticket[] {
+  const key = useNeeds((s) => ticketsFace(s.view?.tickets ?? NO_TICKETS));
+  return useStable(key, () => useNeeds.getState().view?.tickets ?? NO_TICKETS);
+}
+
+export type GroupSnap = { mounted: boolean; live: Group | null; tickets: Ticket[] };
+
+/** useGroupSnap 是对话里一张任务组卡片要的那一小组。别的工单在变时不重画这张卡。 */
+export function useGroupSnap(gid: string): GroupSnap {
+  const key = useNeeds((s) => {
+    const got = memberTickets(s, gid);
+    return `${s.paneMounted ? 1 : 0}\n${groupFace(got.live)}\n${ticketsFace(got.tickets)}`;
+  });
+  return useStable(key, () => {
+    const s = useNeeds.getState();
+    const got = memberTickets(s, gid);
+    return { mounted: s.paneMounted, live: got.live, tickets: got.tickets };
+  });
 }

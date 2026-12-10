@@ -306,6 +306,34 @@ func (rt *Runtime) TicketTexts(id string) []string {
 	return out
 }
 
+// TicketDirectory 返回工单的工作目录。还没准备好时为空串。
+func (rt *Runtime) TicketDirectory(ticketID string) string {
+	if rt == nil || rt.eng == nil {
+		return ""
+	}
+	ticket, ok := rt.eng.Ticket(ticketID)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(ticket.Directory)
+}
+
+// WrittenFiles 是工人写过的路径，最近写的在前。还在这一轮里时读它的会话，否则读已经落下的日志。
+func (rt *Runtime) WrittenFiles(ticketID string) []string {
+	if rt == nil || strings.TrimSpace(ticketID) == "" {
+		return nil
+	}
+	if rt.exec != nil {
+		if w := rt.exec.currentWorker(ticketID); w != nil && w.Session() != nil {
+			if files := TicketFiles(TranscriptLines(w.Session().Events())); len(files) > 0 {
+				return files
+			}
+		}
+	}
+	events, _ := decodeLog(rt.loadWorkerLog(ticketID))
+	return TicketFiles(TranscriptLines(events))
+}
+
 // WorkerTranscript 返回这张工单已经落下的会话。还没有日志时为空。
 func (rt *Runtime) WorkerTranscript(ticketID string) []TranscriptLine {
 	if rt == nil || strings.TrimSpace(ticketID) == "" {
@@ -924,11 +952,11 @@ func (rt *Runtime) View() View {
 	}
 	view := buildView(snap, sources, health, at, workers)
 	rt.noteProgress(&view)
-	// 工人不在这个进程里时，派工即使还标着进行，界面也不把它当成正在输出。
-	// 打开应用、或上一句已经说完在等下一句，都是这种。人再说话时投递仍走原来的日志。
+	// 只有这一轮还在 runAssignment 里，才算正在输出。工人留着等下一句时不算。
+	// 打开应用、或上一句已经说完，都是这种。人再说话时投递仍走原来的日志。
 	if exec != nil {
 		for i := range view.Tickets {
-			if exec.HasAgent(view.Tickets[i].ID) {
+			if exec.Executing(view.Tickets[i].ID) {
 				view.Tickets[i].Live = true
 			}
 		}

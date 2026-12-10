@@ -31,7 +31,7 @@ import { runDeskFeed, setDeskSession } from "./features/superagent/desk-feed";
 import { briefPhrases, WorkPane } from "./features/superagent/WorkPane";
 import { TaskPage } from "./features/superagent/TaskPage";
 import { GroupPage } from "./features/superagent/GroupPage";
-import { refreshNeeds, useNeedCount, useNeeds } from "./features/superagent/needs";
+import { refreshNeeds, useDeskTickets, useFocusGroup, useFocusTicket, useNeedCount, useNeeds } from "./features/superagent/needs";
 import { useBuddyFeed } from "./features/buddy/buddy-store";
 import { applyProactiveLevel, briefDeskOf, briefTimesOf, cacheBriefTimes, cachedBriefTimes, parseProactiveLevel } from "./lib/proactive";
 import { copy as liveCopy } from "./lib/i18n";
@@ -114,6 +114,14 @@ export default function App() {
 /** 按当前表面决定显示对话、设置、技能、页面、偶像、视频或 harness。启动完成后闪 900 毫秒。焦点每 2 秒刷新一次空闲时间。 */
 function WorkstationApp() {
   const ws = useWorkstation();
+  useEffect(() => {
+    const root = document.documentElement;
+    if (ws.threadRunning) root.dataset.streaming = "1";
+    else delete root.dataset.streaming;
+    return () => {
+      delete root.dataset.streaming;
+    };
+  }, [ws.threadRunning]);
   useSettingsHash();
   const copy = ws.copy;
   const popoutId = readPopoutId();
@@ -199,9 +207,9 @@ function WorkstationApp() {
   }, [ws.booted, popout]);
   const [taskId, setTaskId] = useState("");
   const needCount = useNeedCount();
-  const focusTicket = useNeeds((s) => (s.focusTask ? s.view?.tickets?.find((t) => t.id === s.focusTask) ?? null : null));
-  const focusGroup = useNeeds((s) => (s.focusGroup ? s.view?.groups?.find((g) => g.id === s.focusGroup) ?? null : null));
-  const deskTickets = useNeeds((s) => s.view?.tickets);
+  const focusTicket = useFocusTicket();
+  const focusGroup = useFocusGroup();
+  const deskTickets = useDeskTickets();
   useEffect(() => {
     if (!ws.booted || popout) return;
     void refreshNeeds();

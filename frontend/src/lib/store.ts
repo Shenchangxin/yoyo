@@ -140,6 +140,9 @@ function readDrafts(): Record<string, string> {
   }
 }
 
+let draftTimer = 0;
+let draftPending: Record<string, string> | null = null;
+
 /** 把非空草稿写回本地。写入失败时忽略。drafts 传给 Object.entries。 */
 function writeDrafts(drafts: Record<string, string>) {
   try {
@@ -151,6 +154,27 @@ function writeDrafts(drafts: Record<string, string>) {
   } catch {
     /* 配额不足时忽略 */
   }
+}
+
+/** 按键先改内存里的草稿。停手约 400 毫秒，或窗口离开时，再写本地。 */
+function scheduleDraftWrite(drafts: Record<string, string>) {
+  draftPending = drafts;
+  if (draftTimer) return;
+  draftTimer = window.setTimeout(flushDraftWrite, 400);
+}
+
+function flushDraftWrite() {
+  if (draftTimer) {
+    window.clearTimeout(draftTimer);
+    draftTimer = 0;
+  }
+  const pending = draftPending;
+  draftPending = null;
+  if (pending) writeDrafts(pending);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushDraftWrite);
 }
 
 /** 忙时 Enter 的默认动作。queue 排到下一轮，steer 插进当前这一步。 */
@@ -560,14 +584,14 @@ export const useUI = create<UIState>((set, get) => ({
   setDraft: (key, value) =>
     set((s) => {
       const drafts = { ...s.drafts, [key]: value };
-      writeDrafts(drafts);
+      scheduleDraftWrite(drafts);
       return { drafts };
     }),
   /** 合并一批草稿并持久化。patch 展开传递。 */
   patchDrafts: (patch) =>
     set((s) => {
       const drafts = { ...s.drafts, ...patch };
-      writeDrafts(drafts);
+      scheduleDraftWrite(drafts);
       return { drafts };
     }),
   /** 折叠或展开侧栏。展开时清掉悬停展开。v 用 typeof 看类型，作为分支结果，被调用，并传入 s.sidebarCollapsed。 */

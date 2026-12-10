@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"sort"
@@ -967,7 +968,7 @@ func (appHost *routeHost) relayReport(ticketID, state, summary, question string)
 			extra["role"] = role
 		}
 	}
-	if files := keyDeliverables(superagent.TicketFiles(rt.WorkerTranscript(ticketID))); len(files) > 0 {
+	if files := handoffFiles(rt.TicketDirectory(ticketID), rt.WrittenFiles(ticketID)); len(files) > 0 {
 		extra["files"] = files
 	}
 	for _, sid := range sids {
@@ -1026,6 +1027,112 @@ func handoffAsk(row superagent.TicketRow) (state, summary, question string, ok b
 		state = "blocked"
 	}
 	return state, summary, question, true
+}
+
+// handoffFiles 把工人写过的路径收成主会话能打开的成品。相对路径按工单目录补全，只留已经落在磁盘上的文件。
+// 工单自己的目录里，即使用命令写出来、工具结果没报路径，也一并带上。别的目录只认工具点名并且确实存在的文件。
+func handoffFiles(dir string, claimed []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(path string) {
+		path = strings.TrimSpace(path)
+		if path == "" || seen[path] {
+			return
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	for _, path := range claimed {
+		add(existingDeliverable(dir, path))
+	}
+	if ticketFolder(dir) {
+		for _, path := range folderDeliverables(dir) {
+			add(path)
+		}
+	}
+	return keyDeliverables(out)
+}
+
+// existingDeliverable 把 path 收成已经存在的普通文件。相对路径接到 dir 上。认不出或还没写出来时为空串。
+func existingDeliverable(dir, path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || strings.ContainsAny(path, "\r\n") {
+		return ""
+	}
+	abs := path
+	if !filepath.IsAbs(path) {
+		if strings.TrimSpace(dir) == "" {
+			return ""
+		}
+		abs = filepath.Join(dir, path)
+	}
+	abs = filepath.Clean(abs)
+	st, err := os.Stat(abs)
+	if err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return abs
+}
+
+// ticketFolder 在 dir 是某张工单自己的工作目录时为真。人点名的项目目录不是，避免把整个仓库扫进汇报。
+func ticketFolder(dir string) bool {
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if dir == "" || dir == "." {
+		return false
+	}
+	return strings.EqualFold(filepath.Base(filepath.Dir(dir)), "tickets")
+}
+
+// folderDeliverables 列出工单目录里能交给人的成品。截图目录、依赖和点开头的目录不进去。
+func folderDeliverables(dir string) []string {
+	var out []string
+	type item struct {
+		path  string
+		depth int
+	}
+	queue := []item{{path: dir}}
+	seen := 0
+	for len(queue) > 0 && len(out) < 32 && seen < 200 {
+		cur := queue[0]
+		queue = queue[1:]
+		entries, err := os.ReadDir(cur.path)
+		if err != nil {
+			continue
+		}
+		var dirs []string
+		for _, ent := range entries {
+			seen++
+			name := ent.Name()
+			path := filepath.Join(cur.path, name)
+			if ent.IsDir() {
+				if cur.depth >= 3 || skipDeliverableFolder(name) {
+					continue
+				}
+				dirs = append(dirs, path)
+				continue
+			}
+			info, err := ent.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if keptDeliverable(path) && !skippedDeliverable(path) {
+				out = append(out, path)
+			}
+		}
+		for _, path := range dirs {
+			queue = append(queue, item{path: path, depth: cur.depth + 1})
+		}
+	}
+	return out
+}
+
+func skipDeliverableFolder(name string) bool {
+	switch strings.ToLower(name) {
+	case "qa", "node_modules", "assets", ".git":
+		return true
+	default:
+		return strings.HasPrefix(name, ".")
+	}
 }
 
 // keyDeliverables 从工人写过的路径里留下能打开的成品。qa 截图、assets 和依赖不算。网页和文稿排在前面，最多 6 个。

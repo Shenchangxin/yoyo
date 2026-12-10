@@ -164,7 +164,7 @@ type TicketRow struct {
 	Held      string   `json:"held,omitempty"`
 	// Progress 是工人日志里最近一句已经说出的话。报告还没写上时，列表用它，避免进行中的任务看起来像刚开的。
 	Progress string `json:"progress,omitempty"`
-	// Live 为真表示这张工单的工人此刻就在这个进程里。派工还标着进行，但工人已经不在时为假：
+	// Live 为真表示这一轮派工还在跑。工人留着等下一句，或这一轮已经说完时为假：
 	// 列表不要再画呼吸点，任务页也不要按正在输出的频率去读日志。
 	Live bool `json:"live,omitempty"`
 }

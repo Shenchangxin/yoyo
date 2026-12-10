@@ -15,7 +15,7 @@ import { getLocale, useCopy } from "../../lib/i18n";
 import { cn } from "../../lib/utils";
 import { ticketAgent } from "../superagent/agent-model";
 import { DAY_INPUT, DayArea, DayBack, DayField, DayInput, DayMore, DayPill, DayRound, DayRow, DaySwitch, DayText } from "../superagent/day-ui";
-import { useNeeds } from "../superagent/needs";
+import { useNeeds, useOpenTickets } from "../superagent/needs";
 import { taskStatus } from "../superagent/TaskPage";
 import { AgentAvatar, ApprovalField, BuddyCard, BuddyConfirms, BuddyMore, BuddyNote, BuddyPrimary, KeyField, ModelField } from "./BuddyParts";
 import { buddyConfigure, buddyDo, buddyLogin } from "./buddy-actions";
@@ -57,7 +57,7 @@ function PathLine({ path, c }: { path: string; c: BuddyCopy }) {
 /** Tasks 列出这一项手上没结束的工单。点一条就把那张工单放到中间的对话里。 */
 function Tasks({ v }: { v: BuddyView }) {
   const copy = useCopy();
-  const tickets = useNeeds((s) => s.view?.tickets);
+  const tickets = useOpenTickets();
   const mine = (tickets ?? []).filter((t) => t.stage !== "ended" && ticketAgent(t) === v.id);
   if (!mine.length) return null;
   return (
