@@ -158,8 +158,8 @@ func (s *Store) OperatorPin(budget int) string {
 	set := s.pinSet(now)
 	s.mu.Unlock()
 	w := pinWriter{budget: budget}
-	w.group("Said by the operator:\n", pinLines(set.said, now))
-	w.group("Preferences:\n", pinLines(set.prefs, now))
+	w.group("Said by the operator:\n", pinLinesID(set.said, now))
+	w.group("Preferences:\n", pinLinesID(set.prefs, now))
 	var system []string
 	if joined := strings.Join(nonEmpty(set.os, set.zone), ", "); joined != "" {
 		system = append(system, "system: "+joined)
@@ -175,6 +175,16 @@ func (s *Store) OperatorPin(budget int) string {
 const staleAfter = 90 * 24 * time.Hour
 
 // pinLines 是写进提示词的每一行。超过 staleAfter 的带上「as of 日子」。日子是绝对的，不会每天变，前缀缓存不受影响。
+func pinLinesID(items []Item, now time.Time) []string {
+	lines := pinLines(items, now)
+	for i := range lines {
+		if items[i].ID != "" {
+			lines[i] += " [" + items[i].ID + "]"
+		}
+	}
+	return lines
+}
+
 func pinLines(items []Item, now time.Time) []string {
 	out := make([]string, 0, len(items))
 	for _, it := range items {

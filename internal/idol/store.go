@@ -39,6 +39,7 @@ func newID() string {
 // Store 把 State 放在 dir/state.json，图片放在 dir/blobs。mu 盖住 state 和写盘。
 type Store struct {
 	mu    sync.Mutex
+	gate  sync.Mutex
 	dir   string
 	path  string
 	state State
@@ -157,6 +158,16 @@ func (st State) clone() State {
 		out.Conversations[i] = c
 	}
 	out.Memories = append([]Memory(nil), st.Memories...)
+	out.Proposals = append([]Proposal(nil), st.Proposals...)
+	for i := range out.Proposals {
+		out.Proposals[i].Supersedes = append([]string(nil), st.Proposals[i].Supersedes...)
+	}
+	out.Pending = make([]Exchange, len(st.Pending))
+	for i, ex := range st.Pending {
+		ex.History = append([]Record(nil), ex.History...)
+		ex.Reply = append([]Segment(nil), ex.Reply...)
+		out.Pending[i] = ex
+	}
 	out.Affinity = append([]Affinity(nil), st.Affinity...)
 	out.Inventory = append([]Stock(nil), st.Inventory...)
 	out.Lore = append([]Lore(nil), st.Lore...)

@@ -47,7 +47,7 @@ Yoyo 已经有一条正确的产品轴线：
 | 轴 | 光谱 | Yoyo 今天 |
 | --- | --- | --- |
 | 压缩时机 | Gemini ~50% → Qwen 70% → Copilot 80% 异步 / 95% 阻塞 → Codex / Amp ~90% → OpenCode 溢出缓冲 → Claude 多层无单一百分比 | 启发式 `window - 16k - 13k`；没有百分比；没有异步预压缩 |
-| 记忆深度 | OpenCode 无持久记忆 → Markdown 文件（Claude/Codex/Gemini）→ Copilot SQLite+向量+出处 | `memory.json` + `YOYO.memory.md` + session notes，三套未分层 |
+| 记忆深度 | OpenCode 无持久记忆 → Markdown 文件（Claude/Codex/Gemini）→ Copilot SQLite+向量+出处 | `memory.json` 是主账本（人能打开的数组，事件在 `memory.events.jsonl`）。`YOYO.memory.md` 只给评测一条路径提示，正文不进桌面聊天。session notes 是另一套窗口抄本 |
 | 子代理 | 浅（OpenCode）→ Claude 隔离窗口 → Copilot fleet + 小模型 | `task` depth≤2，但 child `MaxTurns=8` / `MaxToolMessages=12` |
 | 可观测 | 弱 → Copilot `session.compaction_*` + OTel + `preCompact` | `ShapeReport` + UI meter；无 cache hit、无压缩质量、无 hook |
 | 扩展 | 配置文件 → Claude/Copilot hooks | `.yoyo/hooks.json` 有 pre/stop；无 `preCompact` |
@@ -216,7 +216,7 @@ Claude 压缩后重读最多 5 个热文件、再注入 plan 和 skill。Yoyo �
 
 **C6. Session notes 语义是错的**
 
-`Objective` = 最后一条非控制 user 消息，不是任务目标。多轮「再改一下」会覆盖原始目标。`Decisions` 不提取。`Files` 是 tool 参数里的 path 并集，不是「当前磁盘上这些文件的哪一版还有效」。`persistWorkingMemory` 把 notes **和** `YOYO.memory.md` 拼进 2000 rune——仓库记忆和会话草稿抢同一预算，长 MEMORY.md 会把 notes 挤掉。
+`Objective` = 最后一条非控制 user 消息，不是任务目标。多轮「再改一下」会覆盖原始目标。`Decisions` 不提取。`Files` 是 tool 参数里的 path 并集，不是「当前磁盘上这些文件的哪一版还有效」。session notes 单独占 2000 rune。`YOYO.memory.md` 不拼进这段；长期事实在 `memory.json`，主会话画像上限 2000 字节，工人针上限 1500 字节。
 
 #### P1 — 生产产品已经有、Yoyo 只有雏形
 
@@ -246,8 +246,8 @@ WorkBuddy L2、Gemini 的文件档位：同一 path 读十次只留最新。Yoyo
 
 | 层 | 现在 | 问题 |
 | --- | --- | --- |
-| Profile | `memory.ProfilePin(800)`，staging 需人 promote | 对，但不会自动从会话提炼 |
-| 仓库 MEMORY.md | 塞进 notes 2000 | 应是 pin 或 DCD 文件，不该和 session notes 抢预算 |
+| Profile | `memory.ProfileUse(2000)`，工人另有 `OperatorPin(1500)`。打开库时清掉 staging，写入即留下 | 对，但不会自动从会话提炼 |
+| 仓库 MEMORY.md | 评测提示里只有路径，桌面聊天不内联正文 | 长期事实写 `memory.json`，不和 session notes 抢预算 |
 | Session notes | spill `notes` | 启发式，且 objective 被覆盖 |
 | `memory_search` | 工具 | 不会按当前任务意图召回（研究前沿；不要假装有） |
 
@@ -393,8 +393,8 @@ Harbor 永不走 3–7 的 LLM 分支；评测继续 `Compact()`。
 
 | 层 | 进窗口方式 | 谁写 | 审批 |
 | --- | --- | --- | --- |
-| Profile | Pins，≤800B，非 staging | 人 promote | 已有 |
-| Project MEMORY.md | Pins 独立槽，≤4k rune，**不进 notes** | 人 / 模型 `memory_write` | `memory_write` |
+| Profile | 主会话 Pins，≤2000 字节；工人针 ≤1500 字节。打开库时清掉 staging | 写入即留下，来源区分你说的和推断 | 已有 |
+| 长期事实 | `memory.json`，不进 notes | 人 / 模型 `memory_write` | `memory_write` |
 | Session notes | Dynamic tail，修 C6 | 内核每检查点 | 无（untrusted） |
 | Episodic | 冷；`memory_search` | 会话结束可选子代理巩固（Codex 模式，P2） | 写要审批 |
 | Spill | 冷 | 内核 | 无 |

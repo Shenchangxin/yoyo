@@ -366,6 +366,30 @@ func TestTurnAndWorkFlag(t *testing.T) {
 	if hist.Current == nil || len(hist.Current.Records) != 1 || hist.Current.Records[0].WorkText != "整理桌面上的文件" {
 		t.Fatalf("history %+v", hist.Current)
 	}
+	if len(st.View().MemoriesFor(saved.ID)) != 0 || len(st.View().ProposalsFor(saved.ID)) != 0 {
+		t.Fatal("a turn must only queue the exchange")
+	}
+	if len(st.View().Pending) != 1 {
+		t.Fatalf("queue %+v", st.View().Pending)
+	}
+	eng.Consolidate(context.Background(), false)
+	if len(st.View().Pending) != 1 {
+		t.Fatal("a closed window must leave the queue")
+	}
+	eng.Consolidate(context.Background(), true)
+	if len(st.View().Pending) != 0 {
+		t.Fatal("quiet consolidation should drain the queue")
+	}
+	if len(st.View().MemoriesFor(saved.ID)) != 0 {
+		t.Fatal("a proposal must not enter memory before it is accepted")
+	}
+	pending := st.View().ProposalsFor(saved.ID)
+	if len(pending) != 1 || !strings.Contains(pending[0].Text, "桌面") {
+		t.Fatalf("proposal %+v", pending)
+	}
+	if _, err := eng.AcceptProposal(pending[0].ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	mems := st.View().MemoriesFor(saved.ID)
 	if len(mems) != 1 || !strings.Contains(mems[0].Text, "桌面") {
 		t.Fatalf("mem %+v", mems)

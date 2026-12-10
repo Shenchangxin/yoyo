@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Shenchangxin/yoyo/internal/memory"
+	"github.com/Shenchangxin/yoyo/internal/runtime"
 	"github.com/Shenchangxin/yoyo/internal/superagent"
 )
 
@@ -137,6 +138,33 @@ func TestRouterPauseAndDoneAreNotAStop(t *testing.T) {
 	}
 	if ended := stop.Call(`{"ticket":"tkt-9"}`); ended.Err == nil {
 		t.Fatal("ending an unknown ticket should fail")
+	}
+}
+
+func TestRouterMemoryWriteIsWhatCallRuns(t *testing.T) {
+	mem, err := memory.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{Memory: mem}
+	a.heard("s1", "以后报告用中文，先写结论")
+	tools := &runtime.WorkspaceTools{Memory: mem, Extra: a.routerExtrasFor("s1", ""), SessionID: "s1"}
+	wrote := tools.Call("memory_write", `{"kind":"semantic","text":"报告用中文，先写结论"}`)
+	if wrote.Err != nil || !strings.HasPrefix(wrote.Content, "记下了 ") {
+		t.Fatalf("%+v", wrote)
+	}
+	kept := mem.Search("报告", memory.KindSemantic, 1)
+	if len(kept) != 1 || kept[0].Source != "User confirmed in chat" {
+		t.Fatalf("kept %+v", kept)
+	}
+	a.memSeenMu.Lock()
+	n := len(a.memWrites["s1"])
+	a.memSeenMu.Unlock()
+	if n != 1 {
+		t.Fatalf("receipt writes %d", n)
+	}
+	if secret := tools.Call("memory_write", `{"text":"password: hunter22"}`); !strings.HasPrefix(secret.Content, "没有记") {
+		t.Fatalf("secret %+v", secret)
 	}
 }
 

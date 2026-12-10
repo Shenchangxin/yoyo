@@ -9,8 +9,11 @@ import type { Item } from "../../lib/protocol.ts";
 
 /** MEMORY_TOOLS 是会写下一条长期记忆的工具。 */
 const MEMORY_TOOLS = new Set(["memory_write", "remember_fact"]);
-/** REFUSED 是记忆工具没有记下时回给模型的开头，比如带了密钥。 */
-const REFUSED = "没有记";
+/** refusedResult 在工具明确说没记下时为真。中文回执和宿主的 not kept 都算。 */
+function refusedResult(body: string) {
+  const text = body.trim();
+  return text.startsWith("没有记") || text.startsWith("not kept");
+}
 
 function flatten(parts: AgentPart[], out: Item[]) {
   for (const part of parts) {
@@ -32,7 +35,7 @@ export function memoryReceipts(parts: AgentPart[]): string[] {
     if (it.type === "tool_call" && MEMORY_TOOLS.has(toolName(it))) calls.set(id, it);
     if (it.type !== "tool_result") continue;
     const call = calls.get(id);
-    if (!call || isToolFailed(it) || toolResultBody(it).trim().startsWith(REFUSED)) continue;
+    if (!call || isToolFailed(it) || refusedResult(toolResultBody(it))) continue;
     const text = String(toolArgs(call).text || "").trim();
     if (text && !out.includes(text)) out.push(text);
   }

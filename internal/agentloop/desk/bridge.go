@@ -51,6 +51,7 @@ func (b *Bridge) Complete(ctx context.Context, req agentloop.Request) (agentloop
 		Messages:     b.withParts(b.shape(runtime.Legalize(toRuntimeMessages(req.Messages)), tools)),
 		Tools:        tools,
 		MaxTokens:    maxTokens,
+		Temperature:  req.Temperature,
 		ShowThinking: b.ShowThinking,
 		// 键只钉第一段系统提示和工具清单。后面追加的对话不进键，同一条工人会话才能反复命中这段前缀。
 		CacheKey: runtime.PromptCacheKey("yoyo-worker", cacheHead(req.Messages), tools),

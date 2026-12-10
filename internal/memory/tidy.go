@@ -337,9 +337,13 @@ func (s *Store) Settle(id string, accept bool) (Item, error) {
 	if next.Origin == "" {
 		next.Origin = nw.Origin
 	}
+	prev := cloneItems(s.items)
 	s.items[oi] = next
 	s.items = append(s.items[:ni], s.items[ni+1:]...)
-	_ = s.flush()
+	if err := s.persist("settle", next.ID, "", "", nw.ID); err != nil {
+		s.items = prev
+		return Item{}, err
+	}
 	// 提到被并掉那一条的其他建议不再作数。
 	keep := st.Pending[:0]
 	for _, other := range st.Pending {

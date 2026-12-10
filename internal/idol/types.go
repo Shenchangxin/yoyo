@@ -128,6 +128,30 @@ type Conversation struct {
 	Records   []Record  `json:"records,omitempty"`
 }
 
+// Exchange 是一轮已经说完、还没在安静时段整理的对话。
+type Exchange struct {
+	ID      string    `json:"id"`
+	IdolID  string    `json:"idol_id"`
+	History []Record  `json:"history,omitempty"`
+	Text    string    `json:"text"`
+	Reply   []Segment `json:"reply,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// Proposal 是一轮对话之后等人确认的记忆提案。点头之前不进入可召回的记忆。
+type Proposal struct {
+	ID         string    `json:"id"`
+	Text       string    `json:"text"`
+	Scope      string    `json:"scope,omitempty"`
+	From       string    `json:"from,omitempty"`
+	Until      string    `json:"until,omitempty"`
+	Source     string    `json:"source,omitempty"`
+	Supersedes []string  `json:"supersedes,omitempty"`
+	IdolID     string    `json:"idol_id"`
+	At         time.Time `json:"at"`
+	Status     string    `json:"status"`
+}
+
 // Memory 是一句关于用户的记忆。SupersededBy 非空表示已被后来的一句盖过。同一 CircleID 的偶像可以看见。
 type Memory struct {
 	ID           string    `json:"id"`
@@ -135,6 +159,9 @@ type Memory struct {
 	SourceIdol   string    `json:"source_idol"`
 	CircleID     string    `json:"circle_id,omitempty"`
 	SupersededBy string    `json:"superseded_by,omitempty"`
+	Scope        string    `json:"scope,omitempty"`
+	From         string    `json:"from,omitempty"`
+	Until        string    `json:"until,omitempty"`
 	At           time.Time `json:"at"`
 }
 
@@ -201,6 +228,8 @@ type State struct {
 	Circles       []Circle       `json:"circles"`
 	Conversations []Conversation `json:"conversations"`
 	Memories      []Memory       `json:"memories"`
+	Proposals     []Proposal     `json:"proposals,omitempty"`
+	Pending       []Exchange     `json:"pending_exchanges,omitempty"`
 	Affinity      []Affinity     `json:"affinity"`
 	Inventory     []Stock        `json:"inventory"`
 	Lore          []Lore         `json:"lore"`

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Activity, ArrowRight, Brain, Calendar, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Folder, FolderOpen, GitBranch, Inbox, Info, ListChecks, Mail, MapPin, Megaphone, MessageCircle, Monitor, Moon, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { toast } from "../../lib/toast";
-import { orchestratorAct, orchestratorDecide, orchestratorDeliver, orchestratorView, inboxDismiss, inboxRead, memoryEdit, memoryMute, memoryForget, memoryList, memoryWrite, personalAnswer, personalDecide, type DeskMute } from "../../lib/client";
+import { orchestratorAct, orchestratorDecide, orchestratorDeliver, orchestratorView, inboxDismiss, inboxRead, memoryEdit, memoryMute, memoryForget, memoryList, memoryRevert, memoryWrite, personalAnswer, personalDecide, type DeskMute } from "../../lib/client";
 import { isTidyCard, settleTidy } from "./brief-tidy.ts";
 import type { Attachment, FileHit, SkillInfo } from "../../lib/protocol";
 import { dateLocale, useCopy } from "../../lib/i18n";
@@ -312,6 +312,10 @@ export function WorkPane(props: {
                   const saved = await memoryEdit(id, text).catch(() => ({ id: "" }));
                   await pullMemory();
                   return !!saved.id;
+                }}
+                onRevert={async (id) => {
+                  await memoryRevert(id).catch(() => ({ id: "" }));
+                  await pullMemory();
                 }}
               />
               <p className="px-1 pb-4 text-ui-footnote leading-5 text-muted">
@@ -1919,7 +1923,7 @@ function RulePill(props: { label: string; meta: string; on: boolean; onOpen: () 
 
 const FOLDER_PAGE = 30;
 
-function Memory(props: { rows: MemoryRow[]; onAdd: (text: string) => Promise<void>; onForget: (id: string) => Promise<void>; onEdit: (id: string, text: string) => Promise<boolean>; onMute: (id: string, muted: boolean) => Promise<void> }) {
+function Memory(props: { rows: MemoryRow[]; onAdd: (text: string) => Promise<void>; onForget: (id: string) => Promise<void>; onEdit: (id: string, text: string) => Promise<boolean>; onMute: (id: string, muted: boolean) => Promise<void>; onRevert: (id: string) => Promise<void> }) {
   const copy = useCopy();
   const [folder, setFolder] = useState<MemoryFolder | "">("");
   const [adding, setAdding] = useState(false);
@@ -2081,6 +2085,15 @@ function Memory(props: { rows: MemoryRow[]; onAdd: (text: string) => Promise<voi
                               >
                                 {copy.work.memoryEdit}
                               </button>
+                              {(row.history?.length ?? 0) > 0 ? (
+                                <button
+                                  type="button"
+                                  className="h-6 rounded-md px-2 text-ui-caption font-medium text-muted opacity-0 transition-colors duration-[var(--duration-fast)] hover:bg-lift hover:text-foreground focus-visible:opacity-100 group-hover/memory:opacity-100 [@media(hover:none)]:opacity-100"
+                                  onClick={() => { void props.onRevert(row.id); }}
+                                >
+                                  {copy.transcript.memoryUndo}
+                                </button>
+                              ) : null}
                               {row.muted ? <button type="button" className="h-6 rounded-md px-2 text-ui-caption font-medium text-muted transition-colors duration-[var(--duration-fast)] hover:bg-lift hover:text-foreground" onClick={() => { void props.onMute(row.id, false); }}>{copy.work.memoryUnmute}</button> : null}
                               <ForgetButton onForget={() => props.onForget(row.id)} />
                             </span>

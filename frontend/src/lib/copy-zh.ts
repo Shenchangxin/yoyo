@@ -3989,6 +3989,8 @@ export const zhCN = {
     hidden: "不出现在列表里",
     outfits: "静图",
     deleteMemory: "忘掉这条",
+    proposalKeep: "记下",
+    proposalSkip: "不用",
     memoryEmpty: "她还没记下什么。",
     memoryFrom: "来自{name}",
     loreTitle: "标题",

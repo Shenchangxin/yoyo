@@ -176,17 +176,31 @@ function Editor(props: {
 function Memories(props: { idol: Idol | null; names: Record<string, string>; onChanged: () => void }) {
   const c = useCopy().idol;
   const [rows, setRows] = useState<any[]>([]);
-  /** 拉取这位的记忆。 */
+  const [proposals, setProposals] = useState<any[]>([]);
+  /** 拉取这位的记忆和还没点头的提案。 */
   async function load() {
     if (!props.idol) return;
     const m = await api.idolCall("memories", { idol_id: props.idol.id });
     setRows(asArray(m?.memories));
+    setProposals(asArray(m?.proposals));
   }
   useEffect(() => { void load().catch((e) => toast.error(idolError(e, c))); }, [props.idol?.id]);
   if (!props.idol) return <p className="text-ui-body text-muted">{c.empty}</p>;
-  if (!rows.length) return <p className="text-ui-body text-muted">{c.memoryEmpty}</p>;
+  if (!rows.length && !proposals.length) return <p className="text-ui-body text-muted">{c.memoryEmpty}</p>;
   return (
     <ul className="space-y-2">
+      {proposals.map((p) => (
+        <li key={str(p.id)} className="rounded-xl border border-border px-3 py-2 text-ui-body">
+          <p>{str(p.text)}</p>
+          {[str(p.scope), str(p.from), str(p.until)].filter(Boolean).length ? (
+            <p className="mt-1 text-ui-caption text-muted">{[str(p.scope), str(p.from), str(p.until)].filter(Boolean).join(" · ")}</p>
+          ) : null}
+          <div className="mt-1 flex justify-end gap-2 text-ui-caption">
+            <button type="button" onClick={() => void api.idolCall("refuse_proposal", { id: p.id }).then(() => load())}>{c.proposalSkip}</button>
+            <button type="button" onClick={() => void api.idolCall("accept_proposal", { id: p.id }).then(() => { props.onChanged(); return load(); })}>{c.proposalKeep}</button>
+          </div>
+        </li>
+      ))}
       {rows.map((m) => {
         const from = str(m.source_idol);
         const shared = from && from !== props.idol?.id;

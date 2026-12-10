@@ -180,7 +180,7 @@ func (appHost *deskHost) poiObservations() ([]poi.Observation, []string) {
 	var blobs []string
 	if appHost.app.Memory != nil {
 		for _, it := range appHost.app.Memory.All() {
-			if it.Staging || it.Source == "machine" || strings.TrimSpace(it.Text) == "" {
+			if it.Staging || it.Muted || it.Source == "machine" || strings.TrimSpace(it.Text) == "" {
 				continue
 			}
 			obs = append(obs, poi.Observation{Name: it.Text, Kind: memoryKind(it.Kind), Evidence: "memory"})

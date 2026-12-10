@@ -3988,6 +3988,8 @@ export const en = {
     hidden: "Hide from the list",
     outfits: "Stills",
     deleteMemory: "Forget this",
+    proposalKeep: "Keep",
+    proposalSkip: "Not now",
     memoryEmpty: "She has not kept anything yet.",
     memoryFrom: "From {name}",
     loreTitle: "Title",

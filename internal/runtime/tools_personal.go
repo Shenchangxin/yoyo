@@ -169,12 +169,22 @@ func (t *WorkspaceTools) memoryWrite(kind, text, project, replaces string) ToolR
 	if t.Memory == nil {
 		return ToolResult{Err: fmt.Errorf("no memory store")}
 	}
-	kept := t.Memory.Keep(memory.Item{Kind: memory.Kind(kind), Text: text, Project: project, Source: "model", Origin: t.memoryOrigin()}, replaces)
+	source := "model"
+	if t.Heard != nil {
+		source = "Inferred in chat"
+		if memory.Grounded(text, t.Heard()) {
+			source = "User confirmed in chat"
+		}
+	}
+	kept := t.Memory.Keep(memory.Item{Kind: memory.Kind(kind), Text: text, Project: project, Source: source, Origin: t.memoryOrigin()}, replaces)
+	if kept.Err != nil {
+		return ToolResult{Err: kept.Err}
+	}
 	it := kept.Item
 	var out string
 	switch kept.Action {
 	case "refused":
-		return ToolResult{Content: "not kept"}
+		return ToolResult{Content: "没有记"}
 	case "same":
 		out = fmt.Sprintf("already kept as %s (kind=%s).", it.ID, it.Kind)
 	case "merged", "replaced":
@@ -190,6 +200,9 @@ func (t *WorkspaceTools) memoryWrite(kind, text, project, replaces string) ToolR
 		for _, old := range kept.Related {
 			out += "\n" + old.ID + " " + old.Text
 		}
+	}
+	if t.MemoryKept != nil && kept.Action != "refused" {
+		t.MemoryKept(kept)
 	}
 	return ToolResult{Content: out}
 }
@@ -211,7 +224,14 @@ func (t *WorkspaceTools) memoryForget(id string) ToolResult {
 	if t.Memory == nil {
 		return ToolResult{Err: fmt.Errorf("no memory store")}
 	}
-	if !t.Memory.Forget(id) {
+	if strings.HasPrefix(strings.TrimSpace(id), "machine:") {
+		return ToolResult{Content: "这是本机清点出来的，每一轮都会重写，不从这里忘"}
+	}
+	ok, err := t.Memory.Forget(id)
+	if err != nil {
+		return ToolResult{Err: err}
+	}
+	if !ok {
 		return ToolResult{Err: fmt.Errorf("unknown memory id")}
 	}
 	return ToolResult{Content: "forgot " + id}

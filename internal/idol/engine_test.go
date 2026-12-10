@@ -46,6 +46,8 @@ func (b *scriptBrain) Chat(ctx context.Context, kind, _ string, msgs []Msg) (str
 		return b.reach, nil
 	case "memory":
 		return `{"memories":[]}`, nil
+	case "select":
+		return `{"intent":"","ids":[]}`, nil
 	case "title":
 		b.titleCalls++
 		return b.title, nil

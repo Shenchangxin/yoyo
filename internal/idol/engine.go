@@ -22,7 +22,7 @@ type Msg struct {
 	Content string
 }
 
-// Brain 是模型口。Chat 的 kind 取 chat、judge、title、reach、memory。Paint 按提示画一张图，返回图片字节。
+// Brain 是模型口。Chat 的 kind 取 chat、judge、title、reach、memory、select。Paint 按提示画一张图，返回图片字节。
 type Brain interface {
 	Chat(ctx context.Context, kind, cacheKey string, messages []Msg) (string, error)
 	Paint(ctx context.Context, prompt string) ([]byte, error)
@@ -337,7 +337,7 @@ func (e *Engine) Turn(ctx context.Context, in TurnInput) (TurnResult, error) {
 		recID := rec.ID
 		e.later(func() { e.finishPhoto(recID, job) })
 	}
-	e.later(func() { e.writeMemories(idol, history, text, parsed.Segments, now) })
+	e.queueExchange(idol.ID, history, text, parsed.Segments, now)
 	conID := result.ConversationID
 	e.later(func() { e.maybeTitle(conID) })
 	return result, nil
@@ -443,26 +443,87 @@ func photoPrompt(idol Idol, scene string) string {
 	return b.String()
 }
 
-// writeMemories 在后台读这一轮对话，写下用户透露的事。history 是这一轮之前的记录。失败就算了，不影响这一轮。
-func (e *Engine) writeMemories(idol Idol, history []Record, text string, reply []Segment, now time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), memoryTimeout)
-	defer cancel()
+// writeMemories 读这一轮对话，把值得记住的句子收成提案。模型失败时返回错误，这一轮留在队列里下次再试。
+func (e *Engine) writeMemories(ctx context.Context, idol Idol, history []Record, text string, reply []Segment, now time.Time) error {
+	if e == nil || e.Store == nil || e.Brain == nil {
+		return errf("no store")
+	}
 	st := e.Store.View()
 	shown := st.shownFor(idol, herLatest(history)+"\n"+text)
 	raw, err := e.Brain.Chat(ctx, "memory", "", memoryPrompt(idol, st.User, history, text, reply, shown, now))
 	if err != nil {
-		return
+		return err
 	}
 	written, ok := parseMemories(raw)
 	if !ok || len(written) == 0 {
-		return
+		return nil
 	}
-	_ = e.Store.Update(func(live *State) error {
+	return e.Store.Update(func(live *State) error {
 		cur, ok := live.idol(idol.ID)
 		if !ok {
 			return errf("idol not found")
 		}
-		live.addMemories(cur, written, shown, now)
+		live.addProposals(cur, written, shown, now)
+		return nil
+	})
+}
+
+const pendingExchangeMax = 12
+
+// queueExchange 把这一轮留到安静时段或简报时刻再整理。回合本身不再调用模型。
+func (e *Engine) queueExchange(idolID string, history []Record, text string, reply []Segment, now time.Time) {
+	if e == nil || e.Store == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	hist := append([]Record(nil), history...)
+	segs := append([]Segment(nil), reply...)
+	_ = e.Store.Update(func(st *State) error {
+		st.Pending = append(st.Pending, Exchange{
+			ID: newID(), IdolID: idolID, History: hist, Text: text, Reply: segs, At: now,
+		})
+		if len(st.Pending) > pendingExchangeMax {
+			st.Pending = append([]Exchange(nil), st.Pending[len(st.Pending)-pendingExchangeMax:]...)
+		}
+		return nil
+	})
+}
+
+// Consolidate 在 due 为真时整理排队的对话。模型失败的那一轮留在队列里。
+func (e *Engine) Consolidate(ctx context.Context, due bool) {
+	if e == nil || e.Store == nil || !due {
+		return
+	}
+	if !e.Store.gate.TryLock() {
+		return
+	}
+	defer e.Store.gate.Unlock()
+	view := e.Store.View()
+	pending := append([]Exchange(nil), view.Pending...)
+	for _, ex := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		idol, ok := view.idol(ex.IdolID)
+		if !ok {
+			e.dropExchange(ex.ID)
+			continue
+		}
+		if err := e.writeMemories(ctx, idol, ex.History, ex.Text, ex.Reply, ex.At); err != nil {
+			return
+		}
+		e.dropExchange(ex.ID)
+	}
+}
+
+func (e *Engine) dropExchange(id string) {
+	_ = e.Store.Update(func(st *State) error {
+		next := make([]Exchange, 0, len(st.Pending))
+		for _, ex := range st.Pending {
+			if ex.ID != id {
+				next = append(next, ex)
+			}
+		}
+		st.Pending = next
 		return nil
 	})
 }
@@ -519,7 +580,11 @@ func (e *Engine) Reach(ctx context.Context, idolID string, now time.Time) (TurnR
 	aff := st.affinityOf(idol.ID, now)
 	con, _ := currentOf(&st, idol.ID)
 	user, reply := lastUserLine(con.Records)
-	closing := []string{formatMemories(&st, idol, st.reachMemories(idol, reply+"\n"+user, now)), reachRules}
+	mems := st.reachMemories(idol, reply+"\n"+user, now)
+	if picked, ok := e.chooseMemories(ctx, reply+"\n"+user, mems); ok {
+		mems = picked
+	}
+	closing := []string{formatMemories(&st, idol, mems), reachRules}
 	msgs := buildPrompt(promptInput{
 		st: &st, idol: idol, con: con, text: wantsToReachOut, talking: talkApart,
 		affinity: affinityPrompt(aff.Tier, nil, "", ""), closing: closing,

@@ -77,22 +77,33 @@ type MachineFact struct {
 	When     string
 }
 
-// Store 把条目保存在内存，并刷到 memory.json。
+// Store 把条目保存在内存，并刷到 memory.json。事件日志在 memory.events.jsonl，使用时间在 memory.stats.json。
 type Store struct {
-	mu    sync.Mutex
-	path  string
-	items []Item
-	now   func() time.Time
-	stamp fileStamp
+	mu         sync.Mutex
+	path       string
+	dir        string
+	items      []Item
+	now        func() time.Time
+	stamp      fileStamp
+	seq        int64
+	schema     int
+	lockErr    error
+	stats      map[string]time.Time
+	statsStamp fileStamp
+	lex        *lexIndex
+	lexOn      bool
 }
 
 // Open 创建 dir，权限 0o755，路径是 dir/memory.json。读入后清掉待审标记，丢掉像密钥的条目，并把几乎一样的条目并成一条。
+// 快照损坏且没有事件日志时返回错误，不改写原文件。
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	s := &Store{path: filepath.Join(dir, "memory.json")}
-	_ = s.load()
+	s := &Store{path: filepath.Join(dir, "memory.json"), dir: dir, lexOn: true, schema: schemaVersion}
+	if err := s.boot(); err != nil {
+		return nil, err
+	}
 	s.absorb()
 	return s, nil
 }
@@ -104,24 +115,13 @@ func (s *Store) clock() time.Time {
 	return time.Now()
 }
 
-// load 从 memory.json 解出条目。文件不存在时返回错误，Open 会忽略。
-func (s *Store) load() error {
-	b, err := os.ReadFile(s.path)
-	if err != nil {
-		return err
-	}
-	var items []Item
-	if err := json.Unmarshal(b, &items); err != nil {
-		return err
-	}
-	s.items = items
-	s.markLocked()
-	return nil
-}
-
-// flush 先把 JSON 写到路径加 .tmp，权限 0o600，再改成 memory.json。
+// flush 先把使用时间写入 memory.stats.json，再把不含使用时间的数组写到 memory.json。
 func (s *Store) flush() error {
-	b, err := json.MarshalIndent(s.items, "", "  ")
+	if err := s.saveStats(); err != nil {
+		return err
+	}
+	body := ledgerItems(s.items)
+	b, err := json.MarshalIndent(body, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -141,6 +141,10 @@ func (s *Store) absorb() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return
+	}
+	prev := cloneItems(s.items)
 	changed := false
 	out := s.items[:0]
 	for _, it := range s.items {
@@ -160,17 +164,21 @@ func (s *Store) absorb() {
 		changed = true
 	}
 	if changed {
-		_ = s.flush()
+		if err := s.persist("absorb", "", "", "", ""); err != nil {
+			s.items = prev
+		}
 	}
 }
 
 // Kept 是一次写入的结果。Action 取 added、same、merged、replaced 或 refused。
 // Before 是合并或换掉之前的说法。Related 是同一类里和这一条相近、却没有合并的旧记忆，最多三条：可能是改口，留给写的人判断。
+// Err 非空表示这一次没有写到盘上，内存也退回了。
 type Kept struct {
 	Item    Item
 	Action  string
 	Before  string
 	Related []Item
+	Err     error
 }
 
 // 两句话共有的词占两边都到 mergeShare，才算同一句换了写法，直接合并；共有至少两个词、并占任一边 relateShare，算相近。
@@ -189,6 +197,14 @@ func (s *Store) Keep(it Item, replaces string) Kept {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return Kept{Err: s.lockErr}
+	}
+	prev := cloneItems(s.items)
+	fail := func(err error) Kept {
+		s.items = prev
+		return Kept{Err: err}
+	}
 	now := s.clock()
 	it.Text = strings.TrimSpace(it.Text)
 	if it.Text == "" || secretText(it.Text) || secretText(it.Evidence) {
@@ -204,18 +220,28 @@ func (s *Store) Keep(it Item, replaces string) Kept {
 	}
 	stamp := now.UTC()
 	if replaces = strings.TrimSpace(replaces); replaces != "" {
-		return s.replace(replaces, it, stamp)
+		kept := s.replace(replaces, it, stamp)
+		if kept.Err != nil {
+			return fail(kept.Err)
+		}
+		return kept
 	}
 	if it.ID != "" {
 		if i := s.index(it.ID); i >= 0 {
-			return s.rewrite(i, it, stamp)
+			kept := s.rewrite(i, it, stamp)
+			if kept.Err != nil {
+				return fail(kept.Err)
+			}
+			return kept
 		}
 	}
 	key := factKey(it.Text)
 	for i, cur := range s.items {
 		if cur.Kind == it.Kind && !machineItem(cur) && factKey(cur.Text) == key {
 			s.items[i] = reconfirm(cur, it, stamp)
-			_ = s.flush()
+			if err := s.persist("keep", s.items[i].ID, "", "same", ""); err != nil {
+				return fail(err)
+			}
 			return Kept{Item: s.items[i], Action: "same"}
 		}
 	}
@@ -233,7 +259,9 @@ func (s *Store) Keep(it Item, replaces string) Kept {
 			shared, inNew, inOld := overlap(terms, simTerms(cur.Text))
 			if min(inNew, inOld) >= mergeShare {
 				s.items[i] = merge(cur, it, stamp)
-				_ = s.flush()
+				if err := s.persist("keep", s.items[i].ID, cur.Text, "merged", ""); err != nil {
+					return fail(err)
+				}
 				return Kept{Item: s.items[i], Action: "merged", Before: cur.Text}
 			}
 			if shared >= 2 && max(inNew, inOld) >= relateShare {
@@ -249,7 +277,9 @@ func (s *Store) Keep(it Item, replaces string) Kept {
 	}
 	it.UpdatedAt = time.Time{}
 	s.items = append(s.items, it)
-	_ = s.flush()
+	if err := s.persist("keep", it.ID, "", "added", ""); err != nil {
+		return fail(err)
+	}
 	sort.SliceStable(related, func(i, j int) bool { return related[i].share > related[j].share })
 	out := Kept{Item: it, Action: "added"}
 	for _, r := range related[:min(len(related), relatedMax)] {
@@ -288,18 +318,22 @@ func (s *Store) replace(id string, it Item, now time.Time) Kept {
 		next.History = pushRevision(cur.History, Revision{Text: cur.Text, At: updatedOf(cur), Source: cur.Source})
 	}
 	key := factKey(next.Text)
-	out := s.items[:0]
+	out := make([]Item, 0, len(s.items))
+	var gone []string
 	for j, other := range s.items {
 		switch {
 		case j == i:
 			out = append(out, next)
 		case other.Kind == next.Kind && !machineItem(other) && factKey(other.Text) == key:
+			gone = append(gone, other.ID)
 		default:
 			out = append(out, other)
 		}
 	}
 	s.items = out
-	_ = s.flush()
+	if err := s.persistGone("keep", next.ID, cur.Text, "replaced", "", gone); err != nil {
+		return Kept{Err: err}
+	}
 	return Kept{Item: next, Action: "replaced", Before: cur.Text}
 }
 
@@ -323,7 +357,9 @@ func (s *Store) rewrite(i int, it Item, now time.Time) Kept {
 		it.Origin = cur.Origin
 	}
 	s.items[i] = it
-	_ = s.flush()
+	if err := s.persist("keep", it.ID, cur.Text, "replaced", ""); err != nil {
+		return Kept{Err: err}
+	}
 	return Kept{Item: it, Action: "replaced", Before: cur.Text}
 }
 
@@ -499,6 +535,9 @@ func (s *Store) FileMachine(facts []MachineFact) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return false
+	}
 	old := map[string]Item{}
 	var rest []Item
 	for _, it := range s.items {
@@ -545,30 +584,47 @@ func (s *Store) FileMachine(facts []MachineFact) bool {
 	if !changed {
 		return false
 	}
+	prev := cloneItems(s.items)
 	s.items = append(rest, fresh...)
-	_ = s.flush()
+	if err := s.persist("machine_file", "", "", "", ""); err != nil {
+		s.items = prev
+		return false
+	}
 	return true
 }
 
-// Forget 删掉指定 ID。找到返回真。
-func (s *Store) Forget(id string) bool {
+// Forget 删掉指定 ID。找到并写盘成功返回真。本机清点不从这里删。写盘失败时返回错误，条目还在。
+func (s *Store) Forget(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return false, s.lockErr
+	}
+	if strings.HasPrefix(id, "machine:") {
+		return false, nil
+	}
+	prev := cloneItems(s.items)
 	out := s.items[:0]
+	var gone Item
 	ok := false
 	for _, it := range s.items {
 		if it.ID == id {
 			ok = true
+			gone = it
 			continue
 		}
 		out = append(out, it)
 	}
-	s.items = out
-	if ok {
-		_ = s.flush()
+	if !ok {
+		return false, nil
 	}
-	return ok
+	s.items = out
+	if err := s.persist("forget", id, gone.Text, "", ""); err != nil {
+		s.items = prev
+		return false, err
+	}
+	return true, nil
 }
 
 // factKey 是比较是不是同一句时用的写法：小写，空白收成一个空格，去掉句末标点。
@@ -583,6 +639,9 @@ func (s *Store) Edit(id, text string) (Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return Item{}, false
+	}
 	id = strings.TrimSpace(id)
 	text = strings.TrimSpace(text)
 	if id == "" || text == "" || strings.HasPrefix(id, "machine:") || secretText(text) {
@@ -603,8 +662,12 @@ func (s *Store) Edit(id, text string) (Item, bool) {
 	cur.Source = "user"
 	cur.Staging = false
 	cur.UpdatedAt = now.UTC()
+	prev := cloneItems(s.items)
 	s.items[i] = cur
-	_ = s.flush()
+	if err := s.persist("edit", cur.ID, "", "", ""); err != nil {
+		s.items = prev
+		return Item{}, false
+	}
 	return cur, true
 }
 
@@ -623,10 +686,17 @@ func (s *Store) Promote(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return false
+	}
 	for i := range s.items {
 		if s.items[i].ID == id {
+			prev := cloneItems(s.items)
 			s.items[i].Staging = false
-			_ = s.flush()
+			if err := s.persist("promote", id, "", "", ""); err != nil {
+				s.items = prev
+				return false
+			}
 			return true
 		}
 	}

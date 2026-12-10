@@ -133,6 +133,7 @@ func (appHost *deskHost) deskTick(now time.Time) {
 		return
 	}
 	appHost.app.briefTick(now)
+	appHost.app.consolidateIdol(now)
 	appHost.app.imFlush(now)
 	appHost.app.idolReachTick(now)
 	snap := appHost.app.PoiRefresh()

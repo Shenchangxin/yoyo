@@ -7,6 +7,9 @@ func (s *Store) SetMuted(id string, muted bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return false
+	}
 	i := s.index(strings.TrimSpace(id))
 	if i < 0 || machineItem(s.items[i]) {
 		return false
@@ -14,8 +17,12 @@ func (s *Store) SetMuted(id string, muted bool) bool {
 	if s.items[i].Muted == muted {
 		return true
 	}
+	prev := cloneItems(s.items)
 	s.items[i].Muted = muted
-	_ = s.flush()
+	if err := s.persist("mute", s.items[i].ID, "", "", ""); err != nil {
+		s.items = prev
+		return false
+	}
 	return true
 }
 
@@ -25,6 +32,9 @@ func (s *Store) Revert(id string) (Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return Item{}, false
+	}
 	i := s.index(strings.TrimSpace(id))
 	if i < 0 || machineItem(s.items[i]) || len(s.items[i].History) == 0 {
 		return Item{}, false
@@ -41,7 +51,11 @@ func (s *Store) Revert(id string) (Item, bool) {
 		cur.Source = prev.Source
 	}
 	cur.UpdatedAt = now.UTC()
+	snap := cloneItems(s.items)
 	s.items[i] = cur
-	_ = s.flush()
+	if err := s.persist("revert", cur.ID, "", "", ""); err != nil {
+		s.items = snap
+		return Item{}, false
+	}
 	return cur, true
 }

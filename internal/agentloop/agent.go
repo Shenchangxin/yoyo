@@ -40,6 +40,8 @@ type Request struct {
 	Messages  []Message
 	Tools     []ToolSchema
 	MaxTokens int
+	// Temperature 大于 0 时传给模型。0 表示沿用调用方的默认温度。
+	Temperature float64
 	// SessionID 是发出这次请求的代理标识。补全方用它找这个会话的落盘目录。
 	SessionID string
 	// Turn 是这一步所属的回合，写进实时流的帧。

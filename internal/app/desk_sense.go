@@ -6,6 +6,7 @@ import (
 
 	"github.com/Shenchangxin/yoyo/internal/connector"
 	"github.com/Shenchangxin/yoyo/internal/initiative"
+	"github.com/Shenchangxin/yoyo/internal/memory"
 	"github.com/Shenchangxin/yoyo/internal/poi"
 	"github.com/Shenchangxin/yoyo/internal/reach"
 )
@@ -43,6 +44,7 @@ func (appHost *deskHost) assessDesk(snap poi.Snapshot) (initiative.Briefing, boo
 	facts = append(facts, appHost.app.connectorFacts()...)
 	facts = append(facts, appHost.app.orchestratorFacts(now)...)
 	facts = append(facts, appHost.app.routineFacts(now)...)
+	facts = tagMemoryIDs(facts, appHost.app.Memory)
 	allow, hold := appHost.app.reachBudget(now)
 	briefing := store.Assess(initiative.Input{
 		Now: now, Idle: idle, Facts: facts,
@@ -262,6 +264,40 @@ func dayDelta(due string, now time.Time) (int, bool) {
 	a := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	b := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, now.Location())
 	return int(b.Sub(a).Hours() / 24), true
+}
+
+// tagMemoryIDs 给开口事实带上对得上的记忆编号。点「不对」时才能忘掉那一条。本机清点和静音的不带。
+func tagMemoryIDs(facts []initiative.Fact, store *memory.Store) []initiative.Fact {
+	if store == nil {
+		return facts
+	}
+	by := map[string]string{}
+	for _, it := range store.All() {
+		if it.Muted || it.Source == "machine" || strings.HasPrefix(it.ID, "machine:") || strings.TrimSpace(it.Text) == "" {
+			continue
+		}
+		text := strings.ToLower(strings.TrimSpace(it.Text))
+		if text == "" || by[text] != "" {
+			continue
+		}
+		by[text] = it.ID
+		if r := []rune(text); len(r) > 24 {
+			short := string(r[:24])
+			if by[short] == "" {
+				by[short] = it.ID
+			}
+		}
+	}
+	for i := range facts {
+		if facts[i].MemoryID != "" {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(facts[i].Name))
+		if id := by[name]; id != "" {
+			facts[i].MemoryID = id
+		}
+	}
+	return facts
 }
 
 func scrubSense(text string) string {

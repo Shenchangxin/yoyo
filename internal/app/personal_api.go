@@ -31,11 +31,12 @@ func (a *App) MemoryForget(id string) bool {
 	if a.Memory == nil {
 		return false
 	}
-	ok := a.Memory.Forget(id)
-	if ok {
-		a.touchPoi()
+	ok, err := a.Memory.Forget(id)
+	if err != nil || !ok {
+		return false
 	}
-	return ok
+	a.touchPoi()
+	return true
 }
 
 // MemoryWrite 按种类、文本和项目写入一条记忆。记忆库为空返回零值。

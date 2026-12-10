@@ -148,6 +148,10 @@ func (appHost *deskHost) ComposeToday(slot string) TodayBrief {
 	tidyText, tidyPairs := appHost.app.tidyAsk()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	refs := material.refs
+	if sel, ok := appHost.selectBrief(ctx, material); ok {
+		packet, refs = applyBriefSelection(packet, material, sel)
+	}
 	out, err := liveModel{app: appHost.app}.Complete(ctx, agentloop.Request{
 		Messages: []agentloop.Message{
 			{Role: "system", Text: briefPrompt},
@@ -165,7 +169,7 @@ func (appHost *deskHost) ComposeToday(slot string) TodayBrief {
 	// 模型的判断只存成建议，人在信里点了「对」才改记忆。
 	appHost.app.takeTidy(tidyPairs, out.Text)
 	got := TodayBrief{Quiet: true}
-	if cards = groundRefs(cards, material.refs); len(cards) > 0 {
+	if cards = groundRefs(cards, refs); len(cards) > 0 {
 		got = TodayBrief{Cards: cards, Woven: true}
 	}
 	appHost.app.briefMu.Lock()
@@ -236,7 +240,7 @@ func (appHost *deskHost) briefMaterial(slot string, now time.Time) *briefMateria
 			b.WriteString("工作时间 " + clipBrief(p.Hours, 40) + "\n")
 		}
 		for _, it := range appHost.app.Memory.All() {
-			if it.Staging || it.Source == "machine" || strings.TrimSpace(it.Text) == "" || memory.Expired(it, now) {
+			if it.Staging || it.Muted || it.Source == "machine" || strings.TrimSpace(it.Text) == "" || memory.Expired(it, now) {
 				continue
 			}
 			label := ""
@@ -255,6 +259,9 @@ func (appHost *deskHost) briefMaterial(slot string, now time.Time) *briefMateria
 			b.WriteString(label + " " + m.mark("m", "memory", it.Text, it.ID) + " " + clipBrief(it.Text, 240) + "\n")
 		}
 		for _, it := range appHost.app.Memory.Search("", memory.KindEpisodic, 16) {
+			if it.Muted || it.Staging {
+				continue
+			}
 			b.WriteString("经历 " + m.mark("m", "memory", it.Text, it.ID) + " " + clipBrief(it.Text, 400) + "\n")
 		}
 	}
