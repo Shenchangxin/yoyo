@@ -38,6 +38,8 @@ describe("memoryReceipts", () => {
           result("1", "没有记：看起来像密钥"),
           call("2", "memory_write", { text: "失败的一条" }),
           result("2", "", { ok: false }),
+          call("5", "memory_write", { text: "密钥没记下" }),
+          result("5", "not kept"),
           call("3", "memory_write", { text: "还没结果" }),
           call("4", "read_file", { path: "a.md" }),
           result("4", "body"),

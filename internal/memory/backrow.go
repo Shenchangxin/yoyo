@@ -73,18 +73,36 @@ func (s *Store) MarkUsed(ids []string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.begin()()
+	if s.lockErr != nil {
+		return false
+	}
 	now := s.clock().UTC()
+	prev := map[string]time.Time{}
 	changed := false
 	for _, id := range ids {
 		i := s.index(strings.TrimSpace(id))
 		if i < 0 || machineItem(s.items[i]) || now.Sub(s.items[i].UsedAt) < useEvery {
 			continue
 		}
+		prev[s.items[i].ID] = s.items[i].UsedAt
 		s.items[i].UsedAt = now
+		s.rememberUsage(s.items[i].ID, now)
 		changed = true
 	}
-	if changed {
-		_ = s.flush()
+	if !changed {
+		return false
 	}
-	return changed
+	if err := s.saveStats(); err != nil {
+		for id, at := range prev {
+			if i := s.index(id); i >= 0 {
+				s.items[i].UsedAt = at
+				delete(s.stats, id)
+				if !at.IsZero() {
+					s.stats[id] = at
+				}
+			}
+		}
+		return false
+	}
+	return true
 }

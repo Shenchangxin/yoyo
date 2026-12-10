@@ -30,6 +30,8 @@ func idolChatShape(kind string) (int, float64) {
 		return 600, 0.2
 	case "title":
 		return 48, 0.3
+	case "select":
+		return 200, 0.2
 	case "reach":
 		return 500, 0.9
 	default:
@@ -88,6 +90,34 @@ func (b idolBrain) ChatStream(ctx context.Context, kind, cacheKey string, messag
 // Paint 把提示交给 idolPaint。
 func (b idolBrain) Paint(ctx context.Context, prompt string) ([]byte, error) {
 	return b.a.idolPaint(ctx, prompt)
+}
+
+// consolidateIdol 在夜里或简报窗口里整理排队的偶像对话。没有排队、或不在这两个时候，就不调用模型。
+func (a *App) consolidateIdol(now time.Time) {
+	if a == nil || a.Idols == nil {
+		return
+	}
+	st := a.Idols.View()
+	if len(st.Pending) == 0 || !idolConsolidateDue(st, a, now) {
+		return
+	}
+	eng := (&idolHost{app: a}).idolEngine()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		eng.Consolidate(ctx, true)
+	}()
+}
+
+// idolConsolidateDue 在用户时区的夜里，或这一分钟落在简报窗口里时为真。
+func idolConsolidateDue(st idol.State, a *App, now time.Time) bool {
+	if st.User.Night(now) {
+		return true
+	}
+	if a == nil {
+		return false
+	}
+	return len(dueBriefs(a.Config.Desk, now)) > 0
 }
 
 // idolEngine 用当前偶像存储和 idolBrain 组一个引擎。照片、记忆和标题在后台 goroutine 里做。
@@ -268,7 +298,18 @@ func (appHost *idolHost) IdolCall(op, payload string) (string, error) {
 		photo, state := appHost.app.waitIdolPhoto(p.RecordID, idolWaitFor(p.WaitMs))
 		return idolJSON(map[string]any{"photo_id": photo, "state": state})
 	case "memories":
-		return idolJSON(map[string]any{"memories": appHost.app.Idols.View().MemoriesFor(ref.IdolID)})
+		view := appHost.app.Idols.View()
+		return idolJSON(map[string]any{"memories": view.MemoriesFor(ref.IdolID), "proposals": view.ProposalsFor(ref.IdolID)})
+	case "accept_proposal":
+		if _, err := appHost.app.idolEngine().AcceptProposal(ref.ID, now); err != nil {
+			return "", err
+		}
+		return idolJSON(map[string]any{"ok": true})
+	case "refuse_proposal":
+		if err := appHost.app.idolEngine().RefuseProposal(ref.ID); err != nil {
+			return "", err
+		}
+		return idolJSON(map[string]any{"ok": true})
 	case "delete_memory":
 		if err := appHost.app.Idols.DeleteMemory(ref.ID); err != nil {
 			return "", err

@@ -728,6 +728,9 @@ func (appHost *routeHost) memoryWriteTool(sessionID string) runtime.ExtraTool {
 			origin = "session:" + sessionID
 		}
 		kept := appHost.app.Memory.Keep(memory.Item{Kind: kind, Text: text, Source: source, Origin: origin}, strParam(args, "replaces"))
+		if kept.Err != nil {
+			return "", kept.Err
+		}
 		appHost.app.noteMemoryWrite(sessionID, kept)
 		if kept.Action != "refused" {
 			appHost.app.touchPoi()

@@ -21,6 +21,7 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/diaglog"
 	"github.com/Shenchangxin/yoyo/internal/eval"
 	"github.com/Shenchangxin/yoyo/internal/evolve"
+	"github.com/Shenchangxin/yoyo/internal/memory"
 	"github.com/Shenchangxin/yoyo/internal/observe"
 	"github.com/Shenchangxin/yoyo/internal/runtime"
 	"github.com/Shenchangxin/yoyo/internal/session"
@@ -753,6 +754,8 @@ func (a *App) sendLocked(ctx context.Context, sessionID, message string, client 
 	}
 	preHooks, stopHooks, _ := runtime.LoadHookFile(toolRoot)
 	tools.FileHooks = preHooks
+	tools.Heard = func() []string { return a.heardIn(sessionID) }
+	tools.MemoryKept = func(kept memory.Kept) { a.noteMemoryWrite(sessionID, kept) }
 	a.attachPersonal(tools)
 	a.attachDramaTools(tools, sessionID)
 	a.attachCanvasTools(tools, sessionID)
@@ -920,7 +923,8 @@ func (a *App) sendLocked(ctx context.Context, sessionID, message string, client 
 			inject += extra
 		}
 		if a.memoryOn(sessionID) {
-			recallNote, recallRefs := memoryRecall(a.Memory, message, time.Now())
+			goal, missing := a.recallFocus()
+			recallNote, recallRefs := memoryRecallFocused(a.Memory, message, goal, missing, time.Now())
 			recalledMem = recallRefs
 			if recallNote != "" {
 				if inject != "" {

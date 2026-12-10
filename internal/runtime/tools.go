@@ -109,16 +109,20 @@ type WorkspaceTools struct {
 	// DeniedTools 是配置档的拒绝表。聊天可以调用开场 schema 里没有的宿主工具，这张表仍然生效。
 	DeniedTools []string
 	// ToolJail 为真表示 AllowedTools 是技能前言或配置档的真实允许表。开场 schema 本身不是牢笼：在设置这张表之前，推迟的宿主工具在聊天里仍可调用。
-	ToolJail          bool
-	AskUser           func(question string) (string, error)
-	SkillMeta         map[string]artifact.Skill
-	mu                *sync.Mutex // 只经 lock() 取；见 lock 的说明
-	MaxParallel       int
-	SearchAPI         func(query string) (string, error)
-	Sessions          func(id string) []Message
-	ListThreads       func() []ThreadRef
-	SendThread        func(id, text string) error
-	Memory            *memory.Store
+	ToolJail    bool
+	AskUser     func(question string) (string, error)
+	SkillMeta   map[string]artifact.Skill
+	mu          *sync.Mutex // 只经 lock() 取；见 lock 的说明
+	MaxParallel int
+	SearchAPI   func(query string) (string, error)
+	Sessions    func(id string) []Message
+	ListThreads func() []ThreadRef
+	SendThread  func(id, text string) error
+	Memory      *memory.Store
+	// Heard 是这条会话里当事人最近写过的话。有它时，memory_write 用词面重合判断是本人确认还是推断。
+	Heard func() []string
+	// MemoryKept 在宿主 memory_write 真正留下一条之后调用，用来写「记下了」回执。
+	MemoryKept        func(kept memory.Kept)
 	Schedule          *schedule.Service
 	Projects          *project.Store
 	Connectors        *connector.Broker
@@ -424,6 +428,15 @@ func (t *WorkspaceTools) Call(name, argsJSON string) ToolResult {
 	if t != nil {
 		if err := t.ladderBlock(name, strings.TrimSpace(rawHint+" "+argsJSON)); err != nil {
 			return ToolResult{Err: err}
+		}
+	}
+	if t != nil && t.Extra != nil && (name == "memory_write" || name == "memory_forget") {
+		if extra, ok := t.Extra[name]; ok {
+			res := extra.Call(argsJSON)
+			if res.Halt {
+				t.HaltAfter = true
+			}
+			return res
 		}
 	}
 	if fn := hostFns[name]; fn != nil {

@@ -21,8 +21,8 @@ func TestForgetRemoves(t *testing.T) {
 	if it.Staging {
 		t.Fatal("writes are kept")
 	}
-	if !s.Forget(it.ID) {
-		t.Fatal("forget")
+	if ok, err := s.Forget(it.ID); err != nil || !ok {
+		t.Fatal("forget", err)
 	}
 	if len(s.Search("desk", "", 10)) != 0 {
 		t.Fatal("still present")

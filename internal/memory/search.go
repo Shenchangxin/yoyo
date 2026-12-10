@@ -29,7 +29,7 @@ func (s *Store) Search(q string, kind Kind, limit int) []Item {
 		return clipItems(docs, limit)
 	}
 	var out []Item
-	for _, hit := range rank(docs, q, s.clock(), true) {
+	for _, hit := range s.rankDocs(docs, q, s.clock(), true) {
 		out = append(out, hit.item)
 	}
 	return clipItems(out, limit)
@@ -73,7 +73,7 @@ func (s *Store) Recall(q string, limit int) []Item {
 	}
 	var out []Item
 	var picked []map[string]bool
-	for _, hit := range rank(docs, q, now, askCue.MatchString(q)) {
+	for _, hit := range s.rankDocs(docs, q, now, askCue.MatchString(q)) {
 		if hit.matched < 2 && !hit.phrase {
 			continue
 		}
@@ -136,9 +136,22 @@ type ranked struct {
 // windowBonus 让落在查询所问那几天里的记忆排在最前，同在那几天里的再按词排。
 const windowBonus = 100
 
+// rankDocs 在索引盖得住这批条目时用倒排，否则全量扫描。分数与 rank 相同。
+func (s *Store) rankDocs(docs []Item, q string, now time.Time, useWindow bool) []ranked {
+	var ix *lexIndex
+	if s != nil && s.lexOn {
+		s.ensureIndex()
+		if s.lex != nil && s.lex.covers(docs) {
+			ix = s.lex
+		}
+	}
+	return rank(docs, q, now, useWindow, ix)
+}
+
 // rank 用 BM25 给 docs 打分，再乘上 weight。词的稀有程度只在 docs 里算。
 // useWindow 为真且查询问的是过去哪几天时，那几天里的记忆就算一个词都没对上也留下，并排在最前。
-func rank(docs []Item, q string, now time.Time, useWindow bool) []ranked {
+// ix 非空时用它的词频，公式不变。
+func rank(docs []Item, q string, now time.Time, useWindow bool, ix *lexIndex) []ranked {
 	terms := queryTerms(q)
 	win, hasWin := window{}, false
 	if useWindow {
@@ -153,7 +166,11 @@ func rank(docs []Item, q string, now time.Time, useWindow bool) []ranked {
 	hays := make([]string, len(docs))
 	total := 0
 	for i, it := range docs {
-		hays[i] = strings.ToLower(it.Text + "\n" + it.Project)
+		if ix != nil {
+			hays[i] = ix.hay[it.ID]
+		} else {
+			hays[i] = strings.ToLower(it.Text + "\n" + it.Project)
+		}
 		total += utf8.RuneCountInString(hays[i])
 	}
 	avg := math.Max(float64(total)/float64(len(docs)), 1)
@@ -161,8 +178,14 @@ func rank(docs []Item, q string, now time.Time, useWindow bool) []ranked {
 	idf := make(map[string]float64, len(terms))
 	for _, term := range terms {
 		df := 0
-		for _, hay := range hays {
-			if strings.Contains(hay, term) {
+		for i := range docs {
+			if ix != nil {
+				if ix.tf[docs[i].ID][term] > 0 {
+					df++
+				}
+				continue
+			}
+			if strings.Contains(hays[i], term) {
 				df++
 			}
 		}
@@ -176,7 +199,12 @@ func rank(docs []Item, q string, now time.Time, useWindow bool) []ranked {
 		score := 0.0
 		matched := 0
 		for _, term := range terms {
-			tf := float64(strings.Count(hay, term))
+			tf := 0.0
+			if ix != nil {
+				tf = float64(ix.tf[it.ID][term])
+			} else {
+				tf = float64(strings.Count(hay, term))
+			}
 			if tf == 0 {
 				continue
 			}

@@ -75,7 +75,7 @@ func (appHost *deskHost) reachLines() []string {
 	var texts []string
 	now := time.Now()
 	for _, item := range appHost.app.Memory.All() {
-		if item.Staging || item.Source == "machine" || memory.Expired(item, now) {
+		if item.Staging || item.Muted || item.Source == "machine" || memory.Expired(item, now) {
 			continue
 		}
 		if item.Kind != memory.KindProject && item.Kind != memory.KindSemantic {

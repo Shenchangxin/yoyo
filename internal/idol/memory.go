@@ -36,6 +36,9 @@ const (
 type newMemory struct {
 	Text       string `json:"text"`
 	Supersedes []int  `json:"supersedes"`
+	Scope      string `json:"scope"`
+	From       string `json:"from"`
+	Until      string `json:"until"`
 }
 
 const memoryInstructions = `你负责替偶像「%s」记住关于用户的事。用户就是正在和她对话的人。
@@ -55,7 +58,7 @@ const memoryInstructions = `你负责替偶像「%s」记住关于用户的事�
 - 一件事只变了一部分的，新记忆要把仍然成立的部分也写进去，例如原来记着养了一只猫和一只狗、现在狗去世了，就写「用户的狗去世了，现在还养着那只猫」，取代原来那条。
 - 两件事可以同时成立的（例如喜欢喝咖啡，最近也开始喝茶），新的照常写，不取代旧的。
 
-只输出 JSON，格式为 {"memories": [{"text": "……", "supersedes": [编号]}]}，不取代任何记忆时 supersedes 写 []；没有值得记住的就输出 {"memories": []}。`
+只输出 JSON，格式为 {"memories": [{"text": "……", "supersedes": [编号], "scope": "", "from": "", "until": ""}]}。不取代任何记忆时 supersedes 写 []。scope 是这句成立的情境，没有就留空。from 和 until 是 YYYY-MM-DD，没有就留空。没有值得记住的就输出 {"memories": []}。`
 
 // memoryPrompt 拼出写记忆的消息：今天的日期、编号的已有记忆、最近两轮对话和这一轮。
 func memoryPrompt(idol Idol, user UserCard, history []Record, text string, reply []Segment, shown []Memory, now time.Time) []Msg {
@@ -263,17 +266,38 @@ func formatMemories(st *State, idol Idol, mems []Memory) string {
 	for _, m := range mems {
 		at := m.At.In(loc)
 		when := fmt.Sprintf("%d月%d日", int(at.Month()), at.Day())
+		line := m.Text + memoryRange(m)
 		if m.SourceIdol == idol.ID || m.SourceIdol == "" {
-			fmt.Fprintf(&b, "- （%s，用户亲口对你说的）%s\n", when, m.Text)
+			fmt.Fprintf(&b, "- （%s，用户亲口对你说的）%s\n", when, line)
 			continue
 		}
 		name := names[m.SourceIdol]
 		if name == "" {
 			name = "另一位"
 		}
-		fmt.Fprintf(&b, "- （%s，听%s说的，不是用户亲口告诉你的）%s\n", when, name, m.Text)
+		fmt.Fprintf(&b, "- （%s，听%s说的，不是用户亲口告诉你的）%s\n", when, name, line)
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// memoryRange 是这句记忆的情境和起止。没有时为空，召回的句子和以前一样。
+func memoryRange(m Memory) string {
+	var bits []string
+	if s := strings.TrimSpace(m.Scope); s != "" {
+		bits = append(bits, s)
+	}
+	switch {
+	case m.From != "" && m.Until != "":
+		bits = append(bits, m.From+" 到 "+m.Until)
+	case m.Until != "":
+		bits = append(bits, "到 "+m.Until)
+	case m.From != "":
+		bits = append(bits, "从 "+m.From)
+	}
+	if len(bits) == 0 {
+		return ""
+	}
+	return "（" + strings.Join(bits, "，") + "）"
 }
 
 // deleteMemory 删掉一条记忆。被它取代的那些改由取代它的那条取代；它没被取代时，那些重新成立。找不到时 ok 为假。
