@@ -72,11 +72,6 @@ export function GroupPage(props: {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (!stopArmed) return;
-    const timer = window.setTimeout(() => setStopArmed(false), 3000);
-    return () => window.clearTimeout(timer);
-  }, [stopArmed]);
   if (!group) {
     return (
       <div data-testid={props.stage ? "group-stage" : "group-page"} className="px-3 pt-8">

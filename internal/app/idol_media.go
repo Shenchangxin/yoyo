@@ -421,6 +421,10 @@ func (appHost *idolHost) idolSpeak(ctx context.Context, idolID, text, cue string
 		text = idol.ApplyReadings(text, it.Readings)
 		spokenLang = it.SpokenLang
 	}
+	// 本地朗读已经启动时用它。读音表先换过。没启动就还走原来的语音服务。
+	if audio, ctype, used, err := appHost.app.localTTS(ctx, text); used {
+		return audio, ctype, err
+	}
 	provider := idol.NormalizeServices(st.Services).SpeechProvider
 	return media.Synthesize(ctx, media.Speech{
 		Route: media.Route(provider, base), Base: base, Key: key, Model: model,

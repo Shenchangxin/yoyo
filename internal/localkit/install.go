@@ -72,6 +72,9 @@ func EnsureProgressRegion(ctx context.Context, root, region string, report func(
 		return Tool{}, err
 	}
 	pin.URLs = OrderByRegion(region, pin.URLs)
+	if pin.Runtime.SHA256 != "" {
+		pin.Runtime.URLs = OrderByRegion(region, pin.Runtime.URLs)
+	}
 	return ensurePin(ctx, root, pin, report)
 }
 
@@ -118,22 +121,35 @@ func ensurePin(ctx context.Context, root string, pin Pin, report func(Progress))
 		tool.Root = root
 		return tool, nil
 	}
+	total := pin.DownloadBytes()
+	var base int64
+	if pin.Runtime.SHA256 != "" {
+		if err := ensureRuntime(ctx, root, pin.Runtime, func(done, _ int64, source string) {
+			notify(report, Progress{Phase: "download", Name: "Python", Path: root, Source: source, Done: done, Total: total})
+		}); err != nil {
+			return Tool{}, err
+		}
+		base = pin.Runtime.Bytes
+	}
 	name := EngineLabel
 	archive := filepath.Join(root, "kit.tgz")
-	if err := download(ctx, archive, pin, func(done, total int64, source string) {
-		notify(report, Progress{Phase: "download", Name: name, Path: root, Source: source, Done: done, Total: total})
+	if err := download(ctx, archive, pin, func(done, _ int64, source string) {
+		notify(report, Progress{Phase: "download", Name: name, Path: root, Source: source, Done: base + done, Total: total})
 	}); err != nil {
 		return Tool{}, err
 	}
-	notify(report, Progress{Phase: "verify", Name: name, Path: root, Done: pin.Bytes, Total: pin.Bytes})
+	notify(report, Progress{Phase: "verify", Name: name, Path: root, Done: total, Total: total})
 	stage := filepath.Join(root, "kit.stage")
 	_ = os.RemoveAll(stage)
-	notify(report, Progress{Phase: "extract", Name: name, Path: root, Done: pin.Bytes, Total: pin.Bytes})
+	notify(report, Progress{Phase: "extract", Name: name, Path: root, Done: total, Total: total})
 	if err := extractPackage(archive, stage); err != nil {
 		return Tool{}, err
 	}
 	tool, err := readTool(stage)
 	if err != nil {
+		return Tool{}, err
+	}
+	if err := bindRuntime(root, pin, tool); err != nil {
 		return Tool{}, err
 	}
 	if pin.Manifest != "" {
@@ -156,8 +172,27 @@ func ensurePin(ctx context.Context, root string, pin Pin, report func(Progress))
 	if err != nil {
 		return Tool{}, err
 	}
+	if err := bindRuntime(root, pin, tool); err != nil {
+		return Tool{}, err
+	}
 	tool.Root = root
 	return tool, nil
+}
+
+// bindRuntime 确认工具包指向的 python 真的在磁盘上。
+// 0.2.0 的 tool.json 必须指向这次钉死的那份运行时，不能指到旁边另一份目录。
+func bindRuntime(root string, pin Pin, tool Tool) error {
+	if _, err := os.Stat(tool.Python); err != nil {
+		return fmt.Errorf("localmodels kit is missing python")
+	}
+	if pin.Runtime.SHA256 == "" {
+		return nil
+	}
+	want := filepath.Join(root, "python", pin.Runtime.SHA256)
+	if !within(want, tool.Python) {
+		return errors.New("localmodels tool.json points at a different python runtime")
+	}
+	return nil
 }
 
 func devTool() (Tool, bool, error) {
@@ -172,9 +207,20 @@ func devTool() (Tool, bool, error) {
 	return Tool{Python: python, ModuleDir: module}, true, nil
 }
 
+// StampMatches 为真表示 root 里记下的归档摘要就是这份 pin。摘要文件没有，或和 pin 不同，都是旧包或还没装过。
+func StampMatches(root string, pin Pin) bool {
+	if strings.TrimSpace(pin.SHA256) == "" {
+		return false
+	}
+	stamp, err := os.ReadFile(filepath.Join(root, "kit.sha256"))
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(stamp)) == strings.ToLower(strings.TrimSpace(pin.SHA256))
+}
+
 func reused(kit string, pin Pin) (Tool, bool) {
-	stamp, err := os.ReadFile(filepath.Join(filepath.Dir(kit), "kit.sha256"))
-	if err != nil || strings.TrimSpace(string(stamp)) != pin.SHA256 {
+	if !StampMatches(filepath.Dir(kit), pin) {
 		return Tool{}, false
 	}
 	tool, err := readTool(kit)
@@ -185,6 +231,56 @@ func reused(kit string, pin Pin) (Tool, bool) {
 		return Tool{}, false
 	}
 	return tool, true
+}
+
+// ensureRuntime 把 Python 解到 root/python/<归档摘要>。摘要和 python 都在时直接复用，升级工具包不再重下运行时。
+func ensureRuntime(ctx context.Context, root string, rt Runtime, report func(done, total int64, source string)) error {
+	dir := filepath.Join(root, "python", rt.SHA256)
+	if runtimeReady(dir, rt) {
+		if report != nil {
+			report(rt.Bytes, rt.Bytes, "")
+		}
+		return nil
+	}
+	archive := filepath.Join(root, "python.tgz")
+	pin := Pin{URLs: rt.URLs, SHA256: rt.SHA256, Bytes: rt.Bytes, Manifest: rt.Manifest}
+	if err := download(ctx, archive, pin, report); err != nil {
+		return err
+	}
+	stage := filepath.Join(root, "python.stage")
+	_ = os.RemoveAll(stage)
+	if err := extractPackage(archive, stage); err != nil {
+		return err
+	}
+	if rt.Manifest != "" {
+		sum, err := fileSHA256(filepath.Join(stage, "runtime.json"))
+		if err != nil {
+			return err
+		}
+		if sum != rt.Manifest {
+			return ChecksumError{Got: sum, Want: rt.Manifest}
+		}
+	}
+	py := filepath.Join(stage, filepath.FromSlash(rt.Python))
+	if _, err := os.Stat(py); err != nil {
+		return fmt.Errorf("python runtime is missing %s", rt.Python)
+	}
+	_ = os.RemoveAll(dir)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(stage, dir)
+}
+
+func runtimeReady(dir string, rt Runtime) bool {
+	if rt.Manifest != "" {
+		sum, err := fileSHA256(filepath.Join(dir, "runtime.json"))
+		if err != nil || sum != rt.Manifest {
+			return false
+		}
+	}
+	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rt.Python)))
+	return err == nil
 }
 
 func hostOf(raw string) string {
@@ -526,9 +622,17 @@ func within(root, target string) bool {
 }
 
 type manifest struct {
-	Python    string `json:"python"`
-	ModuleDir string `json:"moduleDir"`
-	Module    string `json:"module_dir"`
+	SchemaVersion int            `json:"schemaVersion"`
+	ArchiveLayout string         `json:"archiveLayout"`
+	Python        string         `json:"python"`
+	ModuleDir     string         `json:"moduleDir"`
+	Module        string         `json:"module_dir"`
+	PythonRuntime *pythonRuntime `json:"pythonRuntime"`
+}
+
+type pythonRuntime struct {
+	SHA256 string `json:"sha256"`
+	Python string `json:"python"`
 }
 
 // Load 读取已经解开的工具包。python 不在磁盘上时仍然返回路径，由调用方再 Stat。
@@ -549,12 +653,34 @@ func readTool(kit string) (Tool, error) {
 	if module == "" {
 		module = doc.Module
 	}
-	if doc.Python == "" || module == "" {
+	if module == "" {
+		return Tool{}, errors.New("localmodels tool.json needs python and moduleDir")
+	}
+	moduleDir := filepath.Join(kit, filepath.FromSlash(module))
+	if !within(kit, moduleDir) {
+		return Tool{}, errors.New("localmodels tool.json points outside the kit")
+	}
+	// 0.2.0 起 python 在旁边的运行时目录里，tool.json 的 python 字段指的是那一份，不是工具包自己。
+	if doc.SchemaVersion == 2 && doc.ArchiveLayout == "npm-package-v2" && doc.PythonRuntime != nil && doc.PythonRuntime.SHA256 != "" {
+		rel := doc.PythonRuntime.Python
+		if rel == "" {
+			rel = doc.Python
+		}
+		if rel == "" {
+			return Tool{}, errors.New("localmodels tool.json needs python and moduleDir")
+		}
+		runtimeDir := filepath.Join(filepath.Dir(kit), "python", doc.PythonRuntime.SHA256)
+		python := filepath.Join(runtimeDir, filepath.FromSlash(rel))
+		if !within(runtimeDir, python) {
+			return Tool{}, errors.New("localmodels tool.json points outside the kit")
+		}
+		return Tool{Python: python, ModuleDir: moduleDir}, nil
+	}
+	if doc.Python == "" {
 		return Tool{}, errors.New("localmodels tool.json needs python and moduleDir")
 	}
 	python := filepath.Join(kit, filepath.FromSlash(doc.Python))
-	moduleDir := filepath.Join(kit, filepath.FromSlash(module))
-	if !within(kit, python) || !within(kit, moduleDir) {
+	if !within(kit, python) {
 		return Tool{}, errors.New("localmodels tool.json points outside the kit")
 	}
 	return Tool{Python: python, ModuleDir: moduleDir}, nil

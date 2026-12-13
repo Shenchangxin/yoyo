@@ -15,10 +15,55 @@ import (
 	"time"
 )
 
+func TestBindRuntimeRejectsADifferentPython(t *testing.T) {
+	root := t.TempDir()
+	py := filepath.Join(root, "python", "abc", "python", "python.exe")
+	if err := os.MkdirAll(filepath.Dir(py), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(py, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tool := Tool{Python: py}
+	if err := bindRuntime(root, Pin{Runtime: Runtime{SHA256: "def"}}, tool); err == nil {
+		t.Fatal("expected a different runtime to be rejected")
+	}
+	if err := bindRuntime(root, Pin{Runtime: Runtime{SHA256: "abc"}}, tool); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStampMatchesThePinnedArchive(t *testing.T) {
+	root := t.TempDir()
+	pin := Pin{SHA256: "abc"}
+	if StampMatches(root, pin) {
+		t.Fatal("missing stamp is not the pin")
+	}
+	if err := os.WriteFile(filepath.Join(root, "kit.sha256"), []byte("abc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !StampMatches(root, pin) {
+		t.Fatal("stamp should match")
+	}
+	if StampMatches(root, Pin{SHA256: "def"}) {
+		t.Fatal("different pin should not match")
+	}
+}
+
 func TestPinForMatchesLingerDistribution(t *testing.T) {
 	win, err := PinFor("windows", "amd64")
-	if err != nil || win.SHA256 != "a60ca71911ebf99f036f9d0e7259c8dee35fb913fbbdf95dcdba2333dfb3ba98" {
+	if err != nil || win.SHA256 != "e23e79c42d5496dc1a71b7857e25b9d11373659ecfad9bc1398ad37b93063269" || Version != "0.2.0" {
 		t.Fatalf("windows pin %+v %v", win, err)
+	}
+	if win.Runtime.Python != "python/python.exe" || win.Runtime.SHA256 != "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4" {
+		t.Fatalf("windows runtime %+v", win.Runtime)
+	}
+	if win.DownloadBytes() != win.Bytes+win.Runtime.Bytes {
+		t.Fatalf("download bytes %d", win.DownloadBytes())
+	}
+	linux, err := PinFor("linux", "amd64")
+	if err != nil || linux.Runtime.Python != "python/bin/python3.12" {
+		t.Fatalf("linux pin %+v %v", linux, err)
 	}
 	if _, err := PinFor("windows", "arm64"); err == nil {
 		t.Fatal("unpinned arch should fail")
@@ -141,6 +186,65 @@ func TestEnsurePinExtractsPackageAndReuses(t *testing.T) {
 		t.Fatalf("escaped path installed: %v", err)
 	}
 	srv.Close()
+	again, err := EnsurePin(context.Background(), root, pin)
+	if err != nil || again.Python != tool.Python {
+		t.Fatalf("reuse %+v %v", again, err)
+	}
+}
+
+func TestEnsurePinInstallsSharedPython(t *testing.T) {
+	pyBody := "#!/bin/sh\n"
+	runtimeJSON := `{"schemaVersion":1,"kind":"python-runtime","python":"python/python.exe"}`
+	runtimeBody := gzipTar(t, map[string]string{
+		"package/runtime.json":      runtimeJSON,
+		"package/python/python.exe": pyBody,
+	})
+	runtimeSum := sha256.Sum256(runtimeBody)
+	runtimeManifest := sha256.Sum256([]byte(runtimeJSON))
+	toolJSON := `{
+		"schemaVersion":2,
+		"archiveLayout":"npm-package-v2",
+		"python":"python/python.exe",
+		"moduleDir":"modules",
+		"pythonRuntime":{"sha256":"` + hex.EncodeToString(runtimeSum[:]) + `","python":"python/python.exe"}
+	}`
+	kitBody := gzipTar(t, map[string]string{
+		"package/tool.json":                       toolJSON,
+		"package/modules/localmodels/__init__.py": "",
+	})
+	kitSum := sha256.Sum256(kitBody)
+	kitManifest := sha256.Sum256([]byte(toolJSON))
+	runtimeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(runtimeBody)
+	}))
+	defer runtimeSrv.Close()
+	kitSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(kitBody)
+	}))
+	defer kitSrv.Close()
+	root := t.TempDir()
+	pin := Pin{
+		URLs: []string{kitSrv.URL}, SHA256: hex.EncodeToString(kitSum[:]), Bytes: int64(len(kitBody)), Manifest: hex.EncodeToString(kitManifest[:]),
+		Runtime: Runtime{
+			URLs: []string{runtimeSrv.URL}, SHA256: hex.EncodeToString(runtimeSum[:]), Bytes: int64(len(runtimeBody)),
+			Manifest: hex.EncodeToString(runtimeManifest[:]), Python: "python/python.exe",
+		},
+	}
+	tool, err := EnsurePin(context.Background(), root, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(tool.ModuleDir) != "modules" {
+		t.Fatalf("module %s", tool.ModuleDir)
+	}
+	if !stringsContains(filepath.ToSlash(tool.Python), "/python/"+pin.Runtime.SHA256+"/python/python.exe") {
+		t.Fatalf("python %s", tool.Python)
+	}
+	if _, err := os.Stat(filepath.Join(root, "kit", "python", "python.exe")); !os.IsNotExist(err) {
+		t.Fatal("v2 kit should not carry its own python")
+	}
+	runtimeSrv.Close()
+	kitSrv.Close()
 	again, err := EnsurePin(context.Background(), root, pin)
 	if err != nil || again.Python != tool.Python {
 		t.Fatalf("reuse %+v %v", again, err)

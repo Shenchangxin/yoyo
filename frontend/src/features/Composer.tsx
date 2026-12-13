@@ -17,7 +17,7 @@ import { desktopWindow } from "../lib/chrome";
 import type { Copy } from "../lib/copy";
 import { readBusyEnter, useUI, writeBusyEnter, type BusyEnter } from "../lib/store";
 import { filterSlash, slashCatalog, slashQuery } from "../lib/slash";
-import type { Approval, Attachment, AuthMode, ChatProvider, ContextUsage, FileHit, SkillInfo } from "../lib/protocol";
+import type { Approval, Attachment, AuthMode, ChatProvider, ContextUsage, FileHit, Item, SkillInfo } from "../lib/protocol";
 import type { TurnStatus } from "../lib/turn-status";
 import * as api from "../lib/client";
 import type { TaskPlan } from "../lib/plan";
@@ -25,6 +25,7 @@ import { lookupCatalogModel, composerModelIds, composerModelGroups, decodeChatMo
 import { useModelCatalog } from "../lib/model-catalog";
 import { estimateTokens } from "../lib/context-usage";
 import { ChatBorder } from "./session-chrome/ChatBorder";
+import { VoiceTalk } from "./voice/VoiceTalk";
 import { VideoModeSwitch } from "./video/VideoModeSwitch";
 import { DramaProjectChip } from "./video/DramaProjectChip";
 import { CanvasProjectChip } from "./video/CanvasProjectChip";
@@ -154,6 +155,8 @@ export function Composer(props: {
   leading?: ReactNode;
   toolbarLeading?: ReactNode;
   toolbarTrailing?: ReactNode;
+  /** voiceItems 有值时，已启动的本地听写会在输入条上放麦克风。两颗语音模型都启动后，说完会等回复并读出来。 */
+  voiceItems?: Item[];
   placeholder?: string;
   sendLabel?: string;
   allowEmptySend?: boolean;
@@ -1091,6 +1094,21 @@ export function Composer(props: {
                   </div>
                 </div>
                 <div className="sc-trailing">
+                  {props.voiceItems ? (
+                    <VoiceTalk
+                      disabled={disabled}
+                      running={props.running}
+                      items={props.voiceItems}
+                      onDictate={(text) => {
+                        const snap = editorRef.current?.snapshot();
+                        const before = snap?.before ?? value;
+                        const gap = before && !/\s$/.test(before) ? " " : "";
+                        if (editorRef.current) editorRef.current.insertText(gap + text);
+                        else onChange(`${before}${gap}${text}`);
+                      }}
+                      onSend={(text) => props.onSend({ text })}
+                    />
+                  ) : null}
                   {props.toolbarTrailing}
                   {grouped && props.onModel ? (
                     <Select value={groupedValue} onValueChange={(v) => props.onModel?.(v)} disabled={disabled}>

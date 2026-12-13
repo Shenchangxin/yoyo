@@ -120,6 +120,7 @@ export function ChatDock(props: {
         turnStatus={props.turnStatus}
         sessionStats={props.sessionStats}
         compact
+        voiceItems={props.items}
         perch={props.items.length === 0}
       />
     </aside>

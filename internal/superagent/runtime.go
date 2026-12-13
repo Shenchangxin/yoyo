@@ -961,6 +961,9 @@ func (rt *Runtime) View() View {
 			}
 		}
 	}
+	// 派工还标着进行、这个进程里却没有工人时，不当作正在做。
+	// 记录保持 running，人再说话仍接原来的日志；列表和任务页不再显示进行中，停止一次就能结束。
+	restageAbsent(&view)
 	view.Prepare = prepare
 	view.Agents = agentLoads(view.Tickets, exec.AgentRunning())
 	if rt.effects != nil {
@@ -971,6 +974,25 @@ func (rt *Runtime) View() View {
 		}
 	}
 	return view
+}
+
+// restageAbsent 把没有工人在跑的「正在做」改成在等。排队、等人、真的在跑的不动。
+// 只改这一次界面快照，不写回工单，所以打开应用不会开工，也不会新开一轮空白派工。
+func restageAbsent(view *View) {
+	if view == nil {
+		return
+	}
+	for i := range view.Tickets {
+		row := &view.Tickets[i]
+		if row.Live || row.Stage != "working" || row.Action != "" {
+			continue
+		}
+		row.Stage = "idle"
+		if view.Load.Running > 0 {
+			view.Load.Running--
+		}
+		view.Load.Idle++
+	}
 }
 
 // updatePolicy 用 edit 改策略并落盘。edit 收到当前策略，返回要写回的策略。

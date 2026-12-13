@@ -1178,6 +1178,11 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 		}
 		a.StopLocalModels()
 		return map[string]any{"ok": true}, nil
+	case "localvoice.status", "localvoice.download", "localvoice.load", "localvoice.unload", "localvoice.remove", "localvoice.cancel", "localvoice.transcribe", "localvoice.speak":
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return a.LocalVoice(ctx, strings.TrimPrefix(method, "localvoice."), params)
 	case "mcp.replace":
 		var p struct {
 			Servers []app.MCPServerConfig `json:"servers"`

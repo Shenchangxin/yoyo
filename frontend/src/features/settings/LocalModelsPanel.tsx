@@ -13,7 +13,8 @@ import { Input } from "../../components/ui/input";
 import { SettingRow, SettingSection, SettingSegmented, SettingValueRow } from "./SettingChrome";
 import { ProviderMark } from "./ProviderMark";
 import { useUI } from "../../lib/store";
-import { describeUnavailable, fillVars, hostBlocker, isBlocked, type HostBlocker, type UnavailableReason } from "./local-models-rules";
+import { describeUnavailable, fillVars, hostBlocker, isBlocked, modelFace, type HostBlocker, type UnavailableReason } from "./local-models-rules";
+import { VoiceDesk } from "./VoiceModels";
 import type { SettingsHost } from "./host";
 
 type LocalText = import("../../lib/copy").Copy["settings"]["localModels"];
@@ -63,6 +64,8 @@ type LocalKit = {
   source?: string;
   detail?: string;
   version?: string;
+  pinned_version?: string;
+  outdated?: boolean;
   path?: string;
   bytes_done?: number;
   bytes_total?: number;
@@ -91,12 +94,6 @@ const POLL_MS = 300;
 
 /** WATCH_MS 是点了启动之后继续向工具包核对状态的时间。目录慢一拍时，界面不能停在启动前。 */
 const WATCH_MS = 120_000;
-
-/** MINE 是已经在这台电脑上有动静的模型状态，「我的模型」只留这些。 */
-const MINE = new Set(["loaded", "loading", "downloading", "idle", "failed"]);
-
-/** LOAD_FAILURES 是启动阶段的失败码。权重已经在盘上，重试应当是再启动一次，而不是重新下载。 */
-const LOAD_FAILURES = new Set(["ENGINE_START_FAILED", "HEALTH_CHECK_FAILED", "OUT_OF_MEMORY", "LOAD_NO_ROOM"]);
 
 /** LocalModelsSettings 是「本地模型」页。host.refresh 在目录变化后刷新健康状态，host.onBrowse 选下载位置。 */
 export function LocalModelsSettings({ host }: { host: SettingsHost }) {
@@ -211,8 +208,11 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
     if (!want || model.state === "downloading" || model.state === "loading" || model.state === "loaded") return model;
     return { ...model, state: want };
   });
-  const shown = filter === "mine" ? models.filter((model) => MINE.has(model.state)) : models;
+  const shown = filter === "mine" ? models.filter((model) => modelFace(model).mine) : models;
   const version = view?.tool_version || view?.kit?.version;
+  const pinned = view?.kit?.pinned_version || "";
+  const outdated = kit === "ready" && !!view?.kit?.outdated && pinned !== "";
+  const catalogPending = (kit === "checking" || kit === "ready") && models.length === 0 && !view?.tool_version && !view?.detail;
   const hardware = hostLine(view?.host);
   const locked = kit === "downloading";
   // 引擎就绪后，如果每一颗模型都被同一类整机原因拦住，顶部只说一次，卡片上不再逐个重复。
@@ -235,14 +235,22 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
                 {kit === "failed" ? text.retry : text.prepare}
               </Button>
             ) : null}
+            {outdated ? (
+              <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void act("", "localmodels.prepare")}>
+                {fillVars(text.kitUpdate, { version: pinned })}
+              </Button>
+            ) : null}
           </>
         }
       >
-        {kit === "checking" ? null : (
+        {kit === "checking" ? (
+          <SettingRow title={text.catalogLoading} />
+        ) : (
           <EngineStatus
             kit={kit}
             view={view}
             text={text}
+            outdated={outdated}
             onCancel={() => void act("kit", "localmodels.cancel")}
           />
         )}
@@ -289,7 +297,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
         {hardware ? <SettingValueRow title={text.hardware} value={hardware} /> : null}
       </SettingSection>
 
-      {kit === "checking" ? null : kit === "ready" ? (
+      {kit === "checking" || kit === "ready" || (kit === "downloading" && models.length > 0) ? (
         <SettingSection
           id="local-store"
           bare
@@ -311,7 +319,9 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
           }
         >
           {blocker ? <HostBlockerCard blocker={blocker} text={text} checking={busy !== ""} onRecheck={() => void load(true).catch((e) => toast.error(errMessage(e)))} /> : null}
-          {shown.length > 0 ? (
+          {catalogPending ? <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{text.catalogLoading}</p> : null}
+          {view?.detail && kit === "ready" && models.length === 0 ? <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{view.detail}</p> : null}
+          {!catalogPending && shown.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {shown.map((model) => (
                 <ModelCard
@@ -324,15 +334,16 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
                 />
               ))}
             </div>
-          ) : (
+          ) : !catalogPending ? (
             <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{models.length === 0 ? text.empty : text.emptyMine}</p>
-          )}
+          ) : null}
         </SettingSection>
       ) : (
         <SettingSection id="local-store" title={copy.settings.sections.localStore} description={text.storeHint}>
           <SettingRow title={text.storeNeedsEngine} />
         </SettingSection>
       )}
+      <VoiceDesk ready={kit === "ready"} mine={filter === "mine"} />
     </>
   );
 }
@@ -347,7 +358,7 @@ function kitState(view: LocalView | null, optimisticPrepare: boolean): KitState 
 }
 
 /** EngineStatus 是引擎区块里的状态行：就绪、未准备、失败或正在准备，同一时刻只画一种。 */
-function EngineStatus({ kit, view, text, onCancel }: { kit: KitState; view: LocalView | null; text: LocalText; onCancel: () => void }) {
+function EngineStatus({ kit, view, text, outdated, onCancel }: { kit: KitState; view: LocalView | null; text: LocalText; outdated: boolean; onCancel: () => void }) {
   const info = view?.kit;
   if (kit === "downloading") {
     const source = info?.source ? `${text.fromSource} ${info.source}` : "";
@@ -373,8 +384,12 @@ function EngineStatus({ kit, view, text, onCancel }: { kit: KitState; view: Loca
     );
   }
   if (kit === "ready") {
+    const installed = view?.tool_version || info?.version || "";
+    const description = outdated
+      ? fillVars(text.kitOutdated, { installed: installed || text.tool, version: info?.pinned_version || "" })
+      : info?.engines || text.engines;
     return (
-      <SettingRow title={text.kitReady} description={info?.engines || text.engines}>
+      <SettingRow title={text.kitReady} description={description}>
         <StatusChip tone="loaded" label={text.downloaded} />
       </SettingRow>
     );
@@ -431,18 +446,19 @@ function ModelCard({
   hostBlocked: boolean;
   onAct: (method: string) => void;
 }) {
+  const face = modelFace(model);
   const blocked = isBlocked(toRuleModel(model));
   const name = model.display_name || model.name || model.id;
   const engine = model.engine_display_name || model.engine_label || model.engine || "";
-  const working = model.state === "downloading" || model.state === "loading";
+  const working = face.cancel;
+  const onDisk = model.state === "loaded" || model.state === "idle" || model.state === "loading" || model.state === "failed";
   const facts = [
     model.quant,
     model.context_tokens ? formatTokens(model.context_tokens) : "",
     model.download_bytes ? `${text.downloadSize} ${formatBytes(model.download_bytes)}` : "",
     model.memory_bytes ? `${text.memoryNeed} ${formatBytes(model.memory_bytes)}` : "",
-    model.fits_now === true ? text.fits : model.fits_now === false ? text.tight : "",
+    model.fits_now === true ? text.fits : model.fits_now === false && face.status !== "tight" ? text.tight : "",
   ].filter(Boolean);
-  const failedAtLoad = model.state === "failed" && LOAD_FAILURES.has(model.error_code || "");
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3">
       <div className="flex min-w-0 items-start gap-3">
@@ -450,14 +466,14 @@ function ModelCard({
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-ui-body font-medium text-foreground">{name}</span>
-            <StatusChip tone={model.state} label={stateLabel(model.state, text)} />
+            <StatusChip tone={chipTone(face.status)} label={stateLabel(face.status, text)} />
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {engine ? <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-foreground">{text.engine} · {engine}</span> : null}
             {model.estimated_tokens_per_second ? (
               <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption tabular-nums text-muted">{Math.round(model.estimated_tokens_per_second)} tok/s</span>
             ) : null}
-            {model.best_for_host ? (
+            {onDisk && model.best_for_host ? (
               <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-foreground">{text.bestForHost}</span>
             ) : model.recommended ? (
               <span className="inline-flex h-5 items-center rounded-full bg-lift px-2 text-ui-caption text-muted">{text.recommended}</span>
@@ -480,28 +496,25 @@ function ModelCard({
       {blocked && !hostBlocked && model.unavailable ? (
         <p className="text-ui-caption leading-[1.45] text-muted">{unavailableText(model.unavailable, text)}</p>
       ) : null}
-      {model.state === "failed" && (model.error_detail || model.error_code) ? (
+      {model.error_detail || model.error_code ? (
         <p className="text-ui-caption leading-[1.45] text-muted">{reason(text.errors as Record<string, string>, model.error_code, model.error_detail)}</p>
       ) : null}
       <div className="mt-auto flex flex-wrap gap-2">
-        {model.state === "absent" ? (
+        {face.primary === "download" ? (
           <Button size="sm" variant="lift" disabled={busy || blocked} onClick={() => onAct("localmodels.download")}>{blocked ? text.hostBlock.unavailable : text.download}</Button>
         ) : null}
-        {model.state === "idle" ? (
-          <>
-            <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.load")}>{text.start}</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct("localmodels.remove")}>{text.remove}</Button>
-          </>
+        {face.primary === "load" ? (
+          <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.load")}>{text.start}</Button>
         ) : null}
-        {model.state === "loaded" ? (
+        {face.stop ? (
           <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct("localmodels.unload")}>{text.stop}</Button>
         ) : null}
-        {working ? <Button size="sm" variant="ghost" onClick={() => onAct("localmodels.cancel")}>{text.cancel}</Button> : null}
-        {model.state === "failed" ? (
-          <>
-            <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct(failedAtLoad ? "localmodels.load" : "localmodels.download")}>{text.retry}</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct("localmodels.remove")}>{text.remove}</Button>
-          </>
+        {face.retry ? (
+          <Button size="sm" variant="lift" disabled={busy} onClick={() => onAct(face.retry === "load" ? "localmodels.load" : "localmodels.download")}>{text.retry}</Button>
+        ) : null}
+        {face.cancel ? <Button size="sm" variant="ghost" onClick={() => onAct("localmodels.cancel")}>{text.cancel}</Button> : null}
+        {face.remove ? (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct("localmodels.remove")}>{text.remove}</Button>
         ) : null}
       </div>
     </article>
@@ -557,18 +570,28 @@ function modelBrand(model: LocalModel): string {
   return "custom";
 }
 
+function chipTone(status: string): string {
+  if (status === "tight") return "idle";
+  if (status === "unavailable") return "absent";
+  return status;
+}
+
 function stateLabel(state: string, text: LocalText): string {
   switch (state) {
     case "loaded":
       return text.running;
     case "idle":
       return text.downloaded;
+    case "tight":
+      return text.tight;
     case "downloading":
       return text.downloading;
     case "loading":
       return text.starting;
     case "failed":
       return text.failed;
+    case "unavailable":
+      return text.hostBlock.unavailable;
     default:
       return text.missing;
   }

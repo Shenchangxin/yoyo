@@ -185,8 +185,8 @@ export function SettingsPage({ host, navInRail }: { host: SettingsHost; navInRai
         >
           <motion.div
             key={shown}
-            initial={reduced ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={reduced ? false : { y: 6 }}
+            animate={{ y: 0 }}
             transition={motionTransition(reduced, DURATION)}
             className="box-border mx-auto min-h-full w-full max-w-[720px] px-5 pb-16 pt-7 sm:px-6"
           >

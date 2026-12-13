@@ -184,6 +184,14 @@ function WorkstationApp() {
       return () => window.clearTimeout(t);
     }
   }, [ws.booted]);
+  useEffect(() => {
+    if (!ws.booted) return;
+    // 主界面先画完再铺全屏颗粒。颗粒和输入条叠在打开的那一帧上时，界面线程会停十几秒。
+    const t = window.setTimeout(() => {
+      document.documentElement.dataset.chrome = "settled";
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [ws.booted]);
   const feedRef = useRef({ id: ws.activeId, channel: ws.active?.channel, threads: ws.threads });
   feedRef.current = { id: ws.activeId, channel: ws.active?.channel, threads: ws.threads };
   useEffect(() => {
@@ -458,6 +466,7 @@ function WorkstationApp() {
       onCall={() => { void api.setCompanionCall(true); }}
       turnStatus={ws.turnStatus}
       sessionStats={ws.sessionStats}
+      voiceItems={ws.items}
     />
   );
 

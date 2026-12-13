@@ -1,6 +1,6 @@
 /**
  * 拥有：任务栏里这一页怎么把一张工单读成一条会话。在等你时问题放在最上面，回答就在原处。
- * 输入框里的停只停这一轮，工单留着；顶上的停止才结束工单，要点两次。
+ * 输入框里的停只停这一轮，工单留着。顶上的停止才结束工单：工人还在这个进程里时要点两次，已经不在时点一次。
  * 不拥有：身份、模型和权限。那些留在主会话。下一句仍交给这张工单自己的工人。谁在做、换人和审批条在 TaskAgent.tsx。
  */
 
@@ -59,12 +59,13 @@ export function TaskRead(props: {
   useEffect(() => {
     seen.current = "";
     setMoved(0);
+    setStopArmed(false);
   }, [ticket?.id]);
   useEffect(() => {
     if (running && !wasRunning.current) setMoved(Date.now());
     wasRunning.current = running;
   }, [running]);
-  // 任务在跑时每 0.5 秒读一次记录，否则 4 秒；窗口不可见时暂停，回来时立刻补拉。
+  // 工人还在写时按输出的节奏读。已经不在这个进程里时只打开时读一次，不再按间隔把整份日志送进页面。
   useLiveData(async () => {
     if (!ticket?.id) return;
     try {
@@ -82,18 +83,13 @@ export function TaskRead(props: {
     } catch {
       /* 读不到时留着上一次的 */
     }
-  }, { every: writing ? 250 : running ? 500 : 4000, enabled: !!ticket?.id, key: ticket?.id || "" });
+  }, { every: writing ? 250 : running ? 500 : 0, enabled: !!ticket?.id, key: ticket?.id || "" });
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [running]);
-  useEffect(() => {
-    if (!stopArmed) return;
-    const timer = window.setTimeout(() => setStopArmed(false), 3000);
-    return () => window.clearTimeout(timer);
-  }, [stopArmed]);
   if (!ticket) {
     return (
       <div data-testid="task-read" className="px-3 pt-8">
@@ -114,6 +110,7 @@ export function TaskRead(props: {
       ? copy.work.taskQuiet.replace("{n}", String(quietSec))
       : "";
   const status = [taskStatus(ticket, copy.work), pace].filter(Boolean).join(" · ");
+  const note = running ? "" : ticketLine(ticket);
   const ask = taskAsk(ticket, copy.work);
   const crumb = group ? [copy.tasks.groupCrumb.replace("{title}", group.title || group.id), ticket.role || ""].filter(Boolean).join(" · ") : "";
   async function act(kind: "stop" | "retry" | "pause") {
@@ -141,6 +138,7 @@ export function TaskRead(props: {
           ) : null}
           <h1 className="truncate text-ui-title-s font-semibold">{ticket.title || copy.work.taskEmpty}</h1>
           <p className={cn("truncate text-ui-footnote", ticket.person && open ? "text-warning" : "text-muted")} data-testid="task-status">{status}</p>
+          {note ? <p className="truncate text-ui-footnote text-muted" data-testid="task-note">{note}</p> : null}
           <TaskAgentRow ticket={ticket} onSent={props.onSent} />
         </div>
         <div className="flex shrink-0 items-center">
@@ -173,14 +171,16 @@ export function TaskRead(props: {
             </Tooltip>
           ) : null}
           {open ? (
-            stopArmed ? (
-              <button type="button" className="h-7 rounded-md bg-danger/10 px-2 text-ui-caption font-medium text-danger" onClick={() => { setStopArmed(false); void act("stop"); }}>
-                {copy.work.confirmStop}
-              </button>
-            ) : (
+            running && !stopArmed ? (
               <Tooltip content={`${copy.work.stop} · ${copy.work.taskStopHint}`}>
                 <button type="button" className="grid size-7 place-items-center rounded-md text-muted hover:bg-lift hover:text-danger" aria-label={copy.work.stop} onClick={() => setStopArmed(true)}>
                   <Square className="size-3" />
+                </button>
+              </Tooltip>
+            ) : (
+              <Tooltip content={`${copy.work.stop} · ${copy.work.taskStopHint}`}>
+                <button type="button" className={running ? "h-7 rounded-md bg-danger/10 px-2 text-ui-caption font-medium text-danger" : "grid size-7 place-items-center rounded-md text-muted hover:bg-lift hover:text-danger"} aria-label={copy.work.stop} onClick={() => { setStopArmed(false); void act("stop"); }}>
+                  {running ? copy.work.confirmStop : <Square className="size-3" />}
                 </button>
               </Tooltip>
             )
@@ -201,7 +201,7 @@ export function TaskRead(props: {
         </div>
       ) : null}
       {items.length === 0 ? (
-        <p className="min-h-0 flex-1 px-4 py-8 text-center text-ui-body leading-5 text-muted">{copy.work.taskEmptyHint}</p>
+        <p className="min-h-0 flex-1 whitespace-pre-line px-4 py-8 text-center text-ui-body leading-5 text-muted">{note || copy.work.taskEmptyHint}</p>
       ) : (
         <Transcript
           compact
