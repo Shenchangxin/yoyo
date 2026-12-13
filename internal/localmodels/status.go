@@ -38,6 +38,8 @@ type KitView struct {
 	Source         string `json:"source,omitempty"`
 	Detail         string `json:"detail,omitempty"`
 	Version        string `json:"version,omitempty"`
+	PinnedVersion  string `json:"pinned_version,omitempty"`
+	Outdated       bool   `json:"outdated,omitempty"`
 	Path           string `json:"path,omitempty"`
 	BytesDone      int64  `json:"bytes_done,omitempty"`
 	BytesTotal     int64  `json:"bytes_total,omitempty"`

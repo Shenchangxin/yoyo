@@ -288,6 +288,7 @@
   padding: 4px 8px;
 }
 
+/* 输入条一直盖在转录和全屏颗粒上。半透明再加背景模糊时，打开后的第一次绘制会把界面线程占住十几秒。实底，不再模糊。 */
 .sc-card {
   box-sizing: border-box;
   position: relative;
@@ -301,10 +302,10 @@
   padding-top: 8px;
   border: 1px solid var(--stroke);
   border-radius: var(--radius-composer);
-  background: var(--glass);
+  background: color-mix(in srgb, var(--popover, var(--card)) 94%, var(--background));
   box-shadow: var(--shadow-composer);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   font-size: 14.5px;
   line-height: 24px;
 }
@@ -568,6 +569,68 @@
 .sc-add:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.voice-talk[data-phase="listening"],
+.voice-talk[data-phase="listening"]:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--background);
+}
+
+.voice-talk[data-phase="thinking"],
+.voice-talk[data-phase="speaking"] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--lift));
+  color: var(--accent);
+}
+
+.voice-talk-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.voice-talk-eq i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: voice-talk-eq 0.9s ease-in-out infinite;
+}
+
+.voice-talk-eq i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.voice-talk-eq i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.voice-talk-spin {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 999px;
+  animation: voice-talk-spin 0.7s linear infinite;
+}
+
+@keyframes voice-talk-eq {
+  0%, 100% { height: 4px; }
+  50% { height: 12px; }
+}
+
+@keyframes voice-talk-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-talk-eq i,
+  .voice-talk-spin {
+    animation: none;
+  }
+  .voice-talk-eq i { height: 8px; }
 }
 
 .sc-chip-btn {

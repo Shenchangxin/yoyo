@@ -80,6 +80,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: "provider-models", tab: "provider", titleKey: "providerModels", keywords: "model catalog context window" },
   { id: "local-engine", tab: "local", titleKey: "localEngine", keywords: "local engine kit llama polystrata strata gpu download folder location 本地模型 引擎 端侧 下载位置" },
   { id: "local-store", tab: "local", titleKey: "localStore", keywords: "local model store catalog download start stop qwen gemma 本地模型 模型商店 启动" },
+  { id: "local-speech", tab: "local", titleKey: "localSpeech", keywords: "local speech asr transcribe microphone sensevoice sherpa dictate 本地 听写 语音 麦克风" },
+  { id: "local-tts", tab: "local", titleKey: "localTts", keywords: "local tts read aloud kokoro voice 本地 朗读 音色" },
   { id: "policy-budget", tab: "provider", titleKey: "policyBudget", keywords: "budget usd cost mtok spend cap 预算 花费 上限" },
   { id: "generation-studio", tab: "generation", titleKey: "generationStudio", keywords: "workshop language ffmpeg drama studio shorts 短片 remotion aspect publish 画幅 平台" },
   { id: "generation-canvas", tab: "generation", titleKey: "generationCanvas", keywords: "canvas protocol plugin channel kling veo seedream" },

@@ -221,6 +221,74 @@ func (errRunner) Run(context.Context, Command, func(string)) (int, error) {
 	return 1, fmt.Errorf("No module named localmodels")
 }
 
+func TestRefreshKeepsAReadyCatalog(t *testing.T) {
+	root := t.TempDir()
+	lib := OpenWith(root, errRunner{}, nil)
+	defer lib.Close()
+	lib.tool = localkit.Tool{Python: "python", ModuleDir: root}
+	lib.view.Kit.State = "ready"
+	lib.view.Models = []Model{{ID: "spark", Name: "Spark", State: "idle"}}
+	view, err := lib.Status(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Kit.State != "ready" || len(view.Models) != 1 || view.Models[0].ID != "spark" {
+		t.Fatalf("catalog dropped: %+v models %v", view.Kit, view.Models)
+	}
+}
+
+func TestRefreshJoinsAnInFlightStatus(t *testing.T) {
+	root := t.TempDir()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomicInt
+	lib := OpenWith(root, scriptRunner{fn: func(args []string) (int, string) {
+		if !contains(args, "status") {
+			return 0, ""
+		}
+		if calls.add() == 1 {
+			close(started)
+			<-release
+		}
+		return 0, statusJSON("http://127.0.0.1:9/v1", "absent")
+	}}, nil)
+	defer lib.Close()
+	lib.tool = localkit.Tool{Python: "python", ModuleDir: root}
+	errCh := make(chan error, 2)
+	go func() {
+		_, err := lib.Status(context.Background(), true)
+		errCh <- err
+	}()
+	<-started
+	go func() {
+		_, err := lib.Status(context.Background(), true)
+		errCh <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
+	}
+	if calls.n != 1 {
+		t.Fatalf("status ran %d times", calls.n)
+	}
+}
+
+type atomicInt struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (a *atomicInt) add() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n++
+	return a.n
+}
+
 func TestPrepareReturnsWhileTheKitIsStillDownloading(t *testing.T) {
 	t.Setenv("SIMPLEX_REGION", "global")
 	block := make(chan struct{})
@@ -461,6 +529,39 @@ func (s scriptRunner) Run(ctx context.Context, cmd Command, onLine func(string))
 		}
 	}
 	return code, nil
+}
+
+func TestFailedOverlayLeavesTheDiskState(t *testing.T) {
+	lib := Open(t.TempDir())
+	defer lib.Close()
+	lib.mu.Lock()
+	lib.view.Models = []Model{
+		{ID: "idle", Name: "Idle", State: "idle"},
+		{ID: "loaded", Name: "Loaded", State: "loaded"},
+		{ID: "stale", Name: "Stale", State: "loaded"},
+	}
+	lib.overlays["idle"] = overlay{state: "failed", code: "LOAD_NO_ROOM", detail: "需要内存"}
+	lib.overlays["loaded"] = overlay{state: "failed", code: CodeHealthFailed, detail: "no answer"}
+	lib.overlays["stale"] = overlay{state: "failed", code: "LOAD_NO_ROOM", detail: "old"}
+	lib.mu.Unlock()
+
+	view := lib.snapshot()
+	got := map[string]Model{}
+	for _, model := range view.Models {
+		got[model.ID] = model
+	}
+	if got["idle"].State != "idle" || got["idle"].ErrorCode != "LOAD_NO_ROOM" || got["idle"].ErrorDetail != "需要内存" {
+		t.Fatalf("idle %+v", got["idle"])
+	}
+	if got["loaded"].State != "failed" || got["loaded"].ErrorCode != CodeHealthFailed {
+		t.Fatalf("loaded %+v", got["loaded"])
+	}
+	if got["stale"].State != "loaded" || got["stale"].ErrorCode != "" {
+		t.Fatalf("stale %+v", got["stale"])
+	}
+	if len(lib.readyFrom(view)) != 0 {
+		t.Fatal("a health failure stayed selectable")
+	}
 }
 
 func statusJSON(base, state string) string {

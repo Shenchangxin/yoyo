@@ -15,6 +15,7 @@ import { useCopy } from "../../lib/i18n";
 import { str } from "../../lib/normalize";
 import { cn } from "../../lib/utils";
 import { clock, hexAlpha, imageURL, type Idol, type Line } from "./model";
+import { VoiceTalk } from "../voice/VoiceTalk";
 
 /**
  * IdolChat 渲染消息、待发送句和输入区。靠近底部时跟着滚。只读、结束或冷却时换成对应的底栏。回车发送，Shift+回车换行。
@@ -37,6 +38,8 @@ export function IdolChat(props: {
   onText: (v: string) => void;
   onWork: (v: boolean) => void;
   onSend: () => void;
+  /** onVoice 把听到的话送出去。返回要念的那句；false 表示已经念过；null 表示没送出去。 */
+  onVoice?: (text: string) => Promise<string | null | false>;
   onNewChat: () => void;
   onOpenGifts: () => void;
   onBack: () => void;
@@ -118,16 +121,21 @@ export function IdolChat(props: {
               {c.work}
             </label>
           ) : null}
-          <ChatBorder className="chat-border-fit" active={props.sending}>
-            <PromptBar
-              value={props.text}
-              onValueChange={props.onText}
-              placeholder={c.placeholder}
-              label={c.placeholder}
-              disabled={props.sending || locked}
-              onSend={() => { if (!locked) props.onSend(); }}
-            />
-          </ChatBorder>
+          <div className="flex items-end gap-2">
+            {props.onVoice && !locked ? (
+              <VoiceTalk disabled={props.sending} onSend={props.onVoice} />
+            ) : null}
+            <ChatBorder className="chat-border-fit min-w-0 flex-1" active={props.sending}>
+              <PromptBar
+                value={props.text}
+                onValueChange={props.onText}
+                placeholder={c.placeholder}
+                label={c.placeholder}
+                disabled={props.sending || locked}
+                onSend={() => { if (!locked) props.onSend(); }}
+              />
+            </ChatBorder>
+          </div>
         </div>
       )}
     </div>

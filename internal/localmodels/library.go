@@ -36,6 +36,8 @@ type Library struct {
 	healthy     map[string]string
 	overlays    map[string]overlay
 	jobs        map[string]*running
+	speech      *lane
+	tts         *lane
 	kitCancel   context.CancelFunc
 	kitNoted    time.Time
 	kitSampleAt time.Time
@@ -44,6 +46,8 @@ type Library struct {
 	noted       map[string]time.Time
 	onChange    func(View, []Ready)
 	rev         int64
+	refreshing  bool
+	refreshWait chan struct{}
 	closed      bool
 	closeOnce   sync.Once
 	wg          sync.WaitGroup
@@ -82,7 +86,7 @@ func OpenWith(root string, runner Runner, ensure func(context.Context) (localkit
 	lib := &Library{
 		root: root, runner: runner, ensure: ensure, ctx: ctx, stop: stop,
 		keys: map[string]string{}, healthy: map[string]string{}, overlays: map[string]overlay{}, jobs: map[string]*running{},
-		view: View{Kit: KitView{State: "missing", Version: localkit.Version, Path: root}, Models: []Model{}},
+		view: View{Kit: KitView{State: "missing", Path: root}, Models: []Model{}},
 	}
 	if lib.ensure == nil {
 		lib.ensure = func(ctx context.Context) (localkit.Tool, error) {
@@ -92,7 +96,13 @@ func OpenWith(root string, runner Runner, ensure func(context.Context) (localkit
 	if tool, ok := installedTool(root); ok {
 		lib.tool = tool
 		lib.view.Kit.State = "ready"
+		if version := packageVersion(root); version != "" {
+			lib.view.Kit.Version = version
+		}
 	}
+	lib.applyPin()
+	lib.speech = newLane(lib, "speech")
+	lib.tts = newLane(lib, "tts")
 	return lib
 }
 
@@ -110,8 +120,9 @@ func (l *Library) Busy() bool {
 		return false
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.kitCancel != nil || len(l.jobs) > 0
+	busy := l.kitCancel != nil || len(l.jobs) > 0
+	l.mu.Unlock()
+	return busy || l.speech.busy() || l.tts.busy()
 }
 
 // OnChange 在快照变化时调用。调用发生在锁外。ready 只含探活通过的模型。
@@ -155,8 +166,8 @@ func (l *Library) Prepare(ctx context.Context) (View, error) {
 	l.view.Kit.Path = l.root
 	l.view.Kit.Name = localkit.EngineLabel
 	l.view.Kit.Engines = localkit.EngineLabel
-	if pin, err := localkit.PinFor(runtime.GOOS, runtime.GOARCH); err == nil && pin.Bytes > 0 {
-		l.view.Kit.BytesTotal = pin.Bytes
+	if pin, err := localkit.PinFor(runtime.GOOS, runtime.GOARCH); err == nil && pin.DownloadBytes() > 0 {
+		l.view.Kit.BytesTotal = pin.DownloadBytes()
 	}
 	l.wg.Add(1)
 	l.mu.Unlock()
@@ -195,6 +206,7 @@ func (l *Library) prepare(ctx context.Context) {
 	l.view.Kit.Detail = ""
 	l.view.Kit.Path = l.root
 	l.mu.Unlock()
+	l.applyPin()
 	_ = l.refresh(ctx)
 }
 
@@ -261,10 +273,19 @@ func (l *Library) Load(ctx context.Context, id string, force bool) (View, error)
 	}
 	action := Action{Name: ActionLoad, Model: id, Force: force}
 	if !force {
+		l.mu.Lock()
+		disk := map[string]string{}
+		for _, model := range l.view.Models {
+			disk[model.ID] = model.State
+		}
+		l.mu.Unlock()
 		for _, model := range l.snapshot().Models {
-			if model.ID != id && (model.State == "loaded" || model.State == "loading") {
-				action.UnloadFirst = append(action.UnloadFirst, model.ID)
+			// 健康检查失败时目录仍是 loaded，进程可能还在。重试这颗、或改启动另一颗，都要先卸掉。
+			stillUp := model.State == "loaded" || model.State == "loading" || (model.State == "failed" && disk[model.ID] == "loaded")
+			if !stillUp || (model.ID == id && model.State != "failed") {
+				continue
 			}
+			action.UnloadFirst = append(action.UnloadFirst, model.ID)
 		}
 	}
 	return l.start(ctx, action, "loading")
@@ -310,8 +331,8 @@ func (l *Library) Cancel(id string) View {
 	return l.snapshot()
 }
 
-// Close 停掉进行中的下载和加载，再让工具包卸下每一颗还在跑的模型。
-// llama-server 由工具包以 nohup 拉起，不在 yoyo 的进程树里。只结束 Python 留不住它，所以这里走 library unload --all。
+// Close 停掉进行中的下载和加载，再让工具包卸下聊天模型和语音 sidecar。
+// llama-server 和语音 sidecar 由工具包拉起，不在 yoyo 的进程树里。只结束 Python 留不住它们，所以这里走 unload。
 // 工具包没能停掉的引擎进程，再按部署目录里的 server.pid 收一次。可以重复调用。
 func (l *Library) Close() {
 	if l == nil {
@@ -333,6 +354,8 @@ func (l *Library) close() {
 		job.cancel()
 	}
 	l.mu.Unlock()
+	l.speech.cancelJobs()
+	l.tts.cancelJobs()
 	done := make(chan struct{})
 	go func() {
 		l.wg.Wait()
@@ -342,12 +365,23 @@ func (l *Library) close() {
 	case <-done:
 	case <-time.After(3 * time.Second):
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	if l.toolReady() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		_, _, _ = l.run(ctx, Action{Name: ActionUnloadAll}, nil)
+		cancel()
+		l.unloadVoice()
 	}
 	reapDeployments(filepath.Join(l.root, "base", "deployments"))
+}
+
+// unloadVoice 各自限时卸下听写和朗读。聊天模型的卸载已经结束，这里不再占用它的时间。
+func (l *Library) unloadVoice() {
+	base := filepath.Join(l.root, "base")
+	for _, kind := range []string{"speech", "tts"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, _, _ = l.runVoice(ctx, kind, voiceArgs(kind, base, voiceAction{Name: "unload"}), nil)
+		cancel()
+	}
 }
 
 func (l *Library) start(ctx context.Context, action Action, state string) (View, error) {
@@ -416,7 +450,7 @@ func (l *Library) job(ctx context.Context, action Action) {
 		}
 	}
 	if ctx.Err() != nil {
-		l.finishOverlay(action.Model, "failed", "CANCELLED", "cancelled")
+		l.failAndRefresh(action.Model, "CANCELLED", "cancelled")
 		return
 	}
 	if err != nil || exitCode != 0 {
@@ -430,10 +464,7 @@ func (l *Library) job(ctx context.Context, action Action) {
 				detail = over.detail
 			}
 		}
-		l.finishOverlay(action.Model, "failed", code, detail)
-		probeCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		_ = l.refresh(probeCtx)
+		l.failAndRefresh(action.Model, code, detail)
 		return
 	}
 	if action.Name == ActionLoad {
@@ -454,14 +485,14 @@ func (l *Library) finishLoad(ctx context.Context, id string) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if ctx.Err() != nil {
-			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			l.failAndRefresh(id, "CANCELLED", "cancelled")
 			return
 		}
 		refreshCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		_ = l.refresh(refreshCtx)
 		cancel()
 		if ctx.Err() != nil {
-			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			l.failAndRefresh(id, "CANCELLED", "cancelled")
 			return
 		}
 		state := l.modelState(id)
@@ -487,7 +518,7 @@ func (l *Library) finishLoad(ctx context.Context, id string) {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			l.finishOverlay(id, "failed", "CANCELLED", "cancelled")
+			l.failAndRefresh(id, "CANCELLED", "cancelled")
 			return
 		case <-timer.C:
 		}
@@ -581,6 +612,16 @@ func (l *Library) refresh(ctx context.Context) error {
 		l.publish()
 		return fmt.Errorf("%s", CodeToolNotInstalled)
 	}
+	// 打开页面时的刷新和启动时的后台刷新会叠在一起。第二份请求等第一次跑完，不再另起一个 Python。
+	if wait, leader := l.beginRefresh(); !leader {
+		select {
+		case <-wait:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer l.endRefresh()
 	out, exitCode, err := l.run(ctx, Action{Name: ActionRefresh}, nil)
 	if err != nil {
 		return l.failRefresh(err)
@@ -611,14 +652,67 @@ func (l *Library) refresh(ctx context.Context) error {
 	l.view.Host = host
 	l.view.Models = models
 	l.view.Kit.State = "ready"
+	l.view.Kit.Detail = ""
 	for id, key := range keys {
 		if key != "" {
 			l.keys[id] = key
 		}
 	}
 	l.mu.Unlock()
+	l.applyPin()
 	l.probeLoaded(ctx)
 	return nil
+}
+
+// beginRefresh 记下正在刷新。已经有一份在跑时返回它的完成信号，调用方等待，不再并行跑第二份。
+func (l *Library) beginRefresh() (chan struct{}, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.refreshing {
+		return l.refreshWait, false
+	}
+	l.refreshing = true
+	l.refreshWait = make(chan struct{})
+	return l.refreshWait, true
+}
+
+func (l *Library) endRefresh() {
+	l.mu.Lock()
+	l.refreshing = false
+	close(l.refreshWait)
+	l.mu.Unlock()
+}
+
+// applyPin 写下钉死的工具包版本。磁盘上的摘要和 pin 不同时标成可更新，已下载的权重不动。
+func (l *Library) applyPin() {
+	pinned := localkit.Version
+	outdated := false
+	if l.toolReady() {
+		outdated = kitOutdated(l.root)
+	}
+	l.mu.Lock()
+	l.view.Kit.PinnedVersion = pinned
+	l.view.Kit.Outdated = outdated
+	l.mu.Unlock()
+}
+
+func kitOutdated(root string) bool {
+	pin, err := localkit.PinFor(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return false
+	}
+	return !localkit.StampMatches(root, pin)
+}
+
+func packageVersion(root string) string {
+	var doc struct {
+		Version string `json:"version"`
+	}
+	body, err := os.ReadFile(filepath.Join(root, "kit", "package.json"))
+	if err != nil || json.Unmarshal(body, &doc) != nil {
+		return ""
+	}
+	return strings.TrimSpace(doc.Version)
 }
 
 // retireUnanswered 把磁盘上仍写着已加载、但服务器已经不在的模型卸成未运行。
@@ -676,8 +770,11 @@ func (l *Library) BackgroundRefresh() {
 
 // probeLoaded 给状态已是 loaded、但这次进程还没探活过的模型补一次检查。
 func (l *Library) probeLoaded(ctx context.Context) {
-	view := l.snapshot()
-	for _, model := range view.Models {
+	// 读磁盘上的状态。失败遮罩盖住 loaded 之后，再探活成功也要能把遮罩拿掉。
+	l.mu.Lock()
+	models := append([]Model(nil), l.view.Models...)
+	l.mu.Unlock()
+	for _, model := range models {
 		if ctx.Err() != nil {
 			break
 		}
@@ -707,11 +804,15 @@ func (l *Library) probeLoaded(ctx context.Context) {
 
 func (l *Library) failRefresh(err error) error {
 	l.mu.Lock()
-	l.view.Available = false
-	l.view.Reason = CodeToolFailed
+	// 引擎已经在磁盘上时，一次目录刷新失败只留下说明。把状态改成失败会让商店整段消失，页面变成空白。
+	keep := len(l.view.Models) > 0 || (l.tool.Python != "" && l.view.Kit.State == "ready")
 	l.view.Detail = err.Error()
-	l.view.Kit.State = "failed"
 	l.view.Kit.Detail = err.Error()
+	if !keep {
+		l.view.Available = false
+		l.view.Reason = CodeToolFailed
+		l.view.Kit.State = "failed"
+	}
 	l.mu.Unlock()
 	l.publish()
 	return err
@@ -821,6 +922,13 @@ func (l *Library) noteLine(id, line string) {
 	l.publish()
 }
 
+func (l *Library) failAndRefresh(id, code, detail string) {
+	l.finishOverlay(id, "failed", code, detail)
+	probeCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	_ = l.refresh(probeCtx)
+}
+
 func (l *Library) finishOverlay(id, state, code, detail string) {
 	l.mu.Lock()
 	l.overlays[id] = overlay{state: state, code: code, detail: detail}
@@ -839,11 +947,17 @@ func (l *Library) snapshot() View {
 		view.Models = []Model{}
 	}
 	for i := range view.Models {
-		over, ok := l.overlays[view.Models[i].ID]
+		id := view.Models[i].ID
+		over, ok := l.overlays[id]
 		if !ok {
 			continue
 		}
-		if over.state != "" {
+		override, drop := maskFailed(view.Models[i].State, over)
+		if drop {
+			delete(l.overlays, id)
+			continue
+		}
+		if override && over.state != "" {
 			view.Models[i].State = over.state
 		}
 		view.Models[i].Progress = over.progress
@@ -861,6 +975,29 @@ func (l *Library) snapshot() View {
 		}
 	}
 	return view
+}
+
+// maskFailed 决定一份失败遮罩还能不能盖住磁盘上的状态。
+// 磁盘已经回到 idle 或 absent 时不改状态，只把原因留在模型上，启动和下载按钮跟磁盘走。
+// 磁盘是 loaded 时，只有健康检查失败还盖住它：进程可能还在，界面要能停止。
+// 过期的启动失败如果盖在已经 loaded 的模型上，就丢掉。
+// override 为真时用遮罩的状态。drop 为真时这张遮罩已经过期。
+func maskFailed(disk string, over overlay) (override bool, drop bool) {
+	if over.state != "failed" {
+		return over.state != "", false
+	}
+	switch disk {
+	case "idle", "absent", "":
+		return false, false
+	case "loaded":
+		if over.code == CodeHealthFailed {
+			return true, false
+		}
+		return false, true
+	default:
+		// 下载或启动还没被目录改写时，失败遮罩继续盖住，避免取消后卡片停在进行中。
+		return true, false
+	}
 }
 
 func (l *Library) readyFrom(view View) []Ready {

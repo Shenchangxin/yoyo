@@ -1,17 +1,18 @@
 // Package localkit 准备 Linger 的 localmodels 工具包。
-// 工具包里带 llama.cpp、PolyStrata 和 Strata，以及一份不依赖系统 Python 的解释器。
-// 本包只校验并解开这份工具包。模型目录、下载和加载在 localmodels。
+// 0.2.0 起工具包和 Python 运行时分成两份归档，和 Linger Desktop 的分发清单一致。
+// 本包只校验并解开这两份归档。模型目录、下载和加载在 localmodels。
 package localkit
 
 import "fmt"
 
-// Version 是钉死的工具包版本，与 Linger Desktop 分发清单里的 0.1.0-dev.111 相同。
-const Version = "0.1.0-dev.111"
+// Version 是钉死的工具包版本，与 Linger Desktop 分发清单里的 0.2.0 相同。
+const Version = "0.2.0"
 
 // EngineLabel 是这一份工具包里的推理引擎。界面用它告诉用户正在下载什么。
 const EngineLabel = "llama.cpp · PolyStrata · Strata"
 
-// Pin 是某一个平台的工具包地址和校验值。Bytes 是归档的上限，多一个字节就拒绝。
+// Pin 是某一个平台的工具包地址和校验值。Bytes 是工具包归档的上限，多一个字节就拒绝。
+// Runtime 非空时，Python 在另一份归档里，不在工具包里。
 type Pin struct {
 	GOOS     string
 	GOARCH   string
@@ -19,6 +20,27 @@ type Pin struct {
 	SHA256   string
 	Bytes    int64
 	Manifest string
+	Runtime  Runtime
+}
+
+// Runtime 是拆出去的 Python。Python 是运行时目录里的相对路径。
+type Runtime struct {
+	Version  string
+	Package  string
+	URLs     []string
+	SHA256   string
+	Bytes    int64
+	Manifest string
+	Python   string
+}
+
+// DownloadBytes 是工具包和 Python 运行时加在一起的字节数。没有运行时时只算工具包。
+func (p Pin) DownloadBytes() int64 {
+	n := p.Bytes
+	if p.Runtime.SHA256 != "" {
+		n += p.Runtime.Bytes
+	}
+	return n
 }
 
 // ErrUnsupported 表示这个操作系统和架构没有钉死的工具包。
@@ -39,25 +61,76 @@ func PinFor(goos, goarch string) (Pin, error) {
 		return Pin{
 			GOOS: goos, GOARCH: goarch,
 			URLs: []string{
-				"https://releases.heylinger.com/cli/localmodels/0.1.0.dev111/win32-x64.tgz",
-				"https://registry.npmjs.org/@simplexai/localmodels-win32-x64/-/localmodels-win32-x64-0.1.0-dev.111.tgz",
-				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-win32-x64/0.1.0-dev.111/localmodels-win32-x64-0.1.0-dev.111.tgz",
+				"https://releases.heylinger.com/cli/localmodels/0.2.0/win32-x64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-win32-x64/-/localmodels-win32-x64-0.2.0.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-win32-x64/0.2.0/localmodels-win32-x64-0.2.0.tgz",
 			},
-			SHA256:   "a60ca71911ebf99f036f9d0e7259c8dee35fb913fbbdf95dcdba2333dfb3ba98",
-			Bytes:    23494067,
-			Manifest: "3080ab5a483c3d061e0e81117e3673ff73bb91624151e325d8f5f6836301df5c",
+			SHA256:   "e23e79c42d5496dc1a71b7857e25b9d11373659ecfad9bc1398ad37b93063269",
+			Bytes:    2189587,
+			Manifest: "e01998e94a9439da17d999bacf0d4cd76065ed3ca2a22f571604f0055afed04a",
+			Runtime: Runtime{
+				Version: "3.12.16-r20261026.hd8863e436db8",
+				Package: "@simplexai/localmodels-python-win32-x64",
+				URLs: []string{
+					"https://releases.heylinger.com/cli/localmodels/python/3.12.16-r20261026.hd8863e436db8/win32-x64.tgz",
+					"https://registry.npmjs.org/@simplexai/localmodels-python-win32-x64/-/localmodels-python-win32-x64-3.12.16-r20261026.hd8863e436db8.tgz",
+					"https://cdn.npmmirror.com/packages/@simplexai/localmodels-python-win32-x64/3.12.16-r20261026.hd8863e436db8/localmodels-python-win32-x64-3.12.16-r20261026.hd8863e436db8.tgz",
+				},
+				SHA256:   "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4",
+				Bytes:    11460639,
+				Manifest: "254b07445ced23c9ebea3f4777145ca3c47aa53ec900a4fdd3eeac93307dfbe8",
+				Python:   "python/python.exe",
+			},
 		}, nil
 	case "darwin/arm64":
 		return Pin{
 			GOOS: goos, GOARCH: goarch,
 			URLs: []string{
-				"https://releases.heylinger.com/cli/localmodels/0.1.0.dev111/darwin-arm64.tgz",
-				"https://registry.npmjs.org/@simplexai/localmodels-darwin-arm64/-/localmodels-darwin-arm64-0.1.0-dev.111.tgz",
-				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-darwin-arm64/0.1.0-dev.111/localmodels-darwin-arm64-0.1.0-dev.111.tgz",
+				"https://releases.heylinger.com/cli/localmodels/0.2.0/darwin-arm64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-darwin-arm64/-/localmodels-darwin-arm64-0.2.0.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-darwin-arm64/0.2.0/localmodels-darwin-arm64-0.2.0.tgz",
 			},
-			SHA256:   "8fbc1d17e3cda47af3cda44aedbe090a717885f8840340eb1622afcadc71c541",
-			Bytes:    15257148,
-			Manifest: "dba88a28064004c3e06ace461447770744bc8f7d73a849448a7a0cbd7f3e9e1f",
+			SHA256:   "21c557883377a377b1c77fe9cc085d71a144e0618606181c2e3f307086e7069e",
+			Bytes:    2189594,
+			Manifest: "4530538f52a51084b95b3581abde8c400288955a70877d1081ec053ad3620e7c",
+			Runtime: Runtime{
+				Version: "3.12.16-r20261026.h82f48b18154f",
+				Package: "@simplexai/localmodels-python-darwin-arm64",
+				URLs: []string{
+					"https://releases.heylinger.com/cli/localmodels/python/3.12.16-r20261026.h82f48b18154f/darwin-arm64.tgz",
+					"https://registry.npmjs.org/@simplexai/localmodels-python-darwin-arm64/-/localmodels-python-darwin-arm64-3.12.16-r20261026.h82f48b18154f.tgz",
+					"https://cdn.npmmirror.com/packages/@simplexai/localmodels-python-darwin-arm64/3.12.16-r20261026.h82f48b18154f/localmodels-python-darwin-arm64-3.12.16-r20261026.h82f48b18154f.tgz",
+				},
+				SHA256:   "cc6c29d6a057dc1bbad229fd65671d3736f2bbac39a2edd5ca1f6347679912a7",
+				Bytes:    11374357,
+				Manifest: "9f140e7f633bf42f061dd0f15eb50ab4e534c3aa350390f029445aded4d7f09d",
+				Python:   "python/bin/python3.12",
+			},
+		}, nil
+	case "linux/amd64":
+		return Pin{
+			GOOS: goos, GOARCH: goarch,
+			URLs: []string{
+				"https://releases.heylinger.com/cli/localmodels/0.2.0/linux-x64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-linux-x64/-/localmodels-linux-x64-0.2.0.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-linux-x64/0.2.0/localmodels-linux-x64-0.2.0.tgz",
+			},
+			SHA256:   "e58385104975d2748f24ce4c8f888cffe0d9a04a79abfcced21acc69bca46e92",
+			Bytes:    2189597,
+			Manifest: "5e5defa238e61236fbde708efa5617e6fb912e6e271193ad6a648088a881b9a6",
+			Runtime: Runtime{
+				Version: "3.12.16-r20261026.h95d6e95f601e",
+				Package: "@simplexai/localmodels-python-linux-x64",
+				URLs: []string{
+					"https://releases.heylinger.com/cli/localmodels/python/3.12.16-r20261026.h95d6e95f601e/linux-x64.tgz",
+					"https://registry.npmjs.org/@simplexai/localmodels-python-linux-x64/-/localmodels-python-linux-x64-3.12.16-r20261026.h95d6e95f601e.tgz",
+					"https://cdn.npmmirror.com/packages/@simplexai/localmodels-python-linux-x64/3.12.16-r20261026.h95d6e95f601e/localmodels-python-linux-x64-3.12.16-r20261026.h95d6e95f601e.tgz",
+				},
+				SHA256:   "b60f6e3da0e78a5314a11a4f5f2081d407a07dae49da294b34ac2b33518edc0d",
+				Bytes:    15702527,
+				Manifest: "3addfa618a2a791f5d18e77ba529d9cb08c891d49b89815e63f23f123846ad4c",
+				Python:   "python/bin/python3.12",
+			},
 		}, nil
 	default:
 		return Pin{}, ErrUnsupported{GOOS: goos, GOARCH: goarch}

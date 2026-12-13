@@ -1,6 +1,8 @@
 // 本文件拥有界面卡死看门狗：前端每 2 秒发 yoyo:alive，这里记下最后一次收到的时间。
-// 窗口可见却长时间没有心跳，写一条 warn 诊断日志，并重载渲染进程。查询窗口状态本身被挂住，说明 Go 的 UI 线程卡了，记下全部 goroutine 栈。
-// 不拥有：心跳的发送（前端 lib/alive.ts）。重载有冷却，避免页面一直起不来时反复刷新。
+// 窗口可见却长时间没有心跳，写一条 warn 诊断日志。查询窗口状态本身被挂住，说明 Go 的 UI 线程卡了，记下全部 goroutine 栈。
+// 不拥有：心跳的发送（前端 lib/alive.ts）。
+// 不再因为心跳中断去重载页面。Wails 在 Windows 上把每个资源响应都切到 UI 线程；
+// 重载会打断还暂停着的请求（继续请求报 “The parameter is incorrect.”），大页面随即再卡一次，WebView 内存也跟着每次导航往上走。
 
 package desktop
 
@@ -19,12 +21,13 @@ const (
 	aliveEvent = "yoyo:alive"
 	// watchEvery 是看门狗的检查间隔。
 	watchEvery = 5 * time.Second
-	// stallAfter 是窗口可见时允许的最长无心跳时间。超过算渲染进程卡住。
-	stallAfter = 15 * time.Second
+	// stallAfter 是已经收到过心跳之后，窗口可见时允许的最长无心跳时间。超过算渲染进程卡住。
+	// 打开主界面时一次绘制会占住十几秒，15 秒就重载会把还在画的页面刷掉。
+	stallAfter = 30 * time.Second
+	// bootGrace 是还没收到过任何心跳时允许的沉默时间。依赖预构建和第一遍模块求值都发生在第一次心跳之前。
+	bootGrace = 45 * time.Second
 	// probeLimit 是窗口状态查询允许的最长耗时。超过算 Go 的 UI 线程卡住。
 	probeLimit = 3 * time.Second
-	// reloadGap 是两次渲染进程重载之间至少隔多久。
-	reloadGap = 45 * time.Second
 )
 
 // stallKind 是卡死的类型。
@@ -62,13 +65,18 @@ type uiJudge struct {
 
 // step 根据当前观测更新状态。状态没变时返回 false。
 // now 是当前时间。lastBeat 是最后一次心跳的时间。visible 为真表示窗口可见且没最小化。probeHung 为真表示窗口状态查询被挂住。
+// heard 为真表示已经收到过前端心跳。还没收到时用更长的 bootGrace，避免把正在启动的页面判死。
 // 查询被挂住时一律算宿主卡死，因为此时 visible 是旧值。窗口不可见时前端不发心跳，不判渲染进程卡死。
-func (j *uiJudge) step(now, lastBeat time.Time, visible, probeHung bool) (uiVerdict, bool) {
+func (j *uiJudge) step(now, lastBeat time.Time, visible, probeHung, heard bool) (uiVerdict, bool) {
+	limit := bootGrace
+	if heard {
+		limit = stallAfter
+	}
 	next := stallNone
 	switch {
 	case probeHung:
 		next = stallHost
-	case visible && now.Sub(lastBeat) > stallAfter:
+	case visible && now.Sub(lastBeat) > limit:
 		next = stallRenderer
 	}
 	if next == j.kind {
@@ -93,8 +101,8 @@ type uiWatch struct {
 	probeAt atomic.Int64
 	// visible 是最近一次查询得到的结果。
 	visible atomic.Bool
-	// lastReload 是上一次重载渲染进程的 UnixNano。0 表示还没重载过。
-	lastReload atomic.Int64
+	// heard 为真表示已经收到过至少一次前端心跳。窗口刚显示时重置的时间不算。
+	heard atomic.Bool
 }
 
 // WatchUI 监听前端心跳，并起一个看门狗协程。退出流程开始后协程自行结束。
@@ -109,6 +117,7 @@ func WatchUI(gui *application.App, svc *Service, win application.Window) {
 	w.beat.Store(time.Now().UnixNano())
 	gui.Event.On(aliveEvent, func(e *application.CustomEvent) {
 		w.beat.Store(time.Now().UnixNano())
+		w.heard.Store(true)
 	})
 	go w.run(svc, win)
 }
@@ -138,8 +147,8 @@ func (w *uiWatch) run(svc *Service, win application.Window) {
 			w.beat.Store(now.UnixNano())
 		}
 		wasVisible = visible
-		if v, changed := judge.step(now, time.Unix(0, w.beat.Load()), visible, hung); changed {
-			w.report(v, now, svc, win)
+		if v, changed := judge.step(now, time.Unix(0, w.beat.Load()), visible, hung, w.heard.Load()); changed {
+			w.report(v, now, svc)
 		}
 	}
 }
@@ -156,9 +165,9 @@ func (w *uiWatch) startProbe(win application.Window, now time.Time) {
 }
 
 // report 把一次状态变化写进诊断日志。卡死写 warn，恢复写 info。
-// 渲染进程卡住时重载页面。宿主界面线程卡住时只记栈，重载要切回那条线程，这时调用会一起被挂住。
-// v 决定消息和类型。now 用来算距最后一次心跳多久。svc 正在退出时不再重载。win 是要重载的窗口。
-func (w *uiWatch) report(v uiVerdict, now time.Time, svc *Service, win application.Window) {
+// 不重载窗口。心跳中断多半是界面线程正在画一页大任务；重载会把这一页清掉，停止确认也一起丢掉，接着再卡一次。
+// v 决定消息和类型。now 用来算距最后一次心跳多久。svc 正在退出时不再写。
+func (w *uiWatch) report(v uiVerdict, now time.Time, svc *Service) {
 	if svc != nil && svc.Quitting() {
 		return
 	}
@@ -170,24 +179,7 @@ func (w *uiWatch) report(v uiVerdict, now time.Time, svc *Service, win applicati
 		diaglog.Warn("ui stall: window query blocked, host UI thread unresponsive", "component", "desktop", "kind", v.Kind.String(), "silent_ms", silent, "stacks", goroutineDump())
 	default:
 		diaglog.Warn("ui stall: renderer heartbeat lost", "component", "desktop", "kind", v.Kind.String(), "silent_ms", silent)
-		w.reloadRenderer(win, now)
 	}
-}
-
-// reloadRenderer 在冷却时间之外重载渲染进程。同一个卡死只进一次 report，这里再挡住连续几次卡死把页面刷死。
-func (w *uiWatch) reloadRenderer(win application.Window, now time.Time) {
-	if win == nil {
-		return
-	}
-	prev := w.lastReload.Load()
-	if prev != 0 && now.Sub(time.Unix(0, prev)) < reloadGap {
-		return
-	}
-	if !w.lastReload.CompareAndSwap(prev, now.UnixNano()) {
-		return
-	}
-	diaglog.Info("ui stall: reloading renderer", "component", "desktop")
-	go win.Reload()
 }
 
 // goroutineDump 取全部 goroutine 的栈，最长 48KB。宿主线程卡在系统调用里时，这里能看到它停在哪一次调用。

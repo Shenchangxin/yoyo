@@ -102,6 +102,22 @@ func TestStartLeavesARunningAssignment(t *testing.T) {
 	}
 }
 
+// TestRestageAbsentKeepsALiveTicketWorking 锁住没有工人的进行中改成在等，真的在跑和还在排队的保持原样。
+func TestRestageAbsentKeepsALiveTicketWorking(t *testing.T) {
+	view := View{Tickets: []TicketRow{
+		{ID: "tkt-1", Stage: "working"},
+		{ID: "tkt-2", Stage: "working", Live: true},
+		{ID: "tkt-3", Stage: "working", Action: "queued"},
+	}, Load: LoadView{Running: 2, Queued: 1}}
+	restageAbsent(&view)
+	if view.Tickets[0].Stage != "idle" || view.Tickets[1].Stage != "working" || view.Tickets[1].Live != true || view.Tickets[2].Action != "queued" {
+		t.Fatalf("%+v", view.Tickets)
+	}
+	if view.Load.Running != 1 || view.Load.Idle != 1 || view.Load.Queued != 1 {
+		t.Fatalf("load %+v", view.Load)
+	}
+}
+
 // TestStartFoldsABlankResumeRound 锁住上次启动留下的空白续跑派工在再次打开时收回，日志那一句仍出现在列表上。
 func TestStartFoldsABlankResumeRound(t *testing.T) {
 	eng := NewEngine(autoPolicy())
@@ -128,7 +144,7 @@ func TestStartFoldsABlankResumeRound(t *testing.T) {
 		t.Fatalf("%+v resume %v", again.Assignments, again.Resume)
 	}
 	view := rt.View()
-	if len(view.Tickets) != 1 || view.Tickets[0].Progress != "已确认菜单锁在顶部" || view.Tickets[0].Live {
+	if len(view.Tickets) != 1 || view.Tickets[0].Progress != "已确认菜单锁在顶部" || view.Tickets[0].Live || view.Tickets[0].Stage != "idle" {
 		t.Fatalf("%+v", view.Tickets)
 	}
 	eng.mu.Lock()

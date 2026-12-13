@@ -1995,7 +1995,7 @@ html.light .stage-header {
   html.light .stage-header,
   html.light .glass-chrome,
   .bg-popover,
-  .sc-card {
+  html .sc-card {
     background: var(--background);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -2475,7 +2475,8 @@ html[data-skin] .app-grain {
   opacity: var(--skin-grain, 0.04);
 }
 @media (min-resolution: 2dppx) {
-  .app-grain { display: block; }
+  /* 首屏先不铺。全屏湍流噪声和正在长出来的主界面叠在同一帧里，界面线程会停住。 */
+  html[data-chrome="settled"] .app-grain { display: block; }
 }
 @media (pointer: coarse) {
   .app-grain { display: none !important; }

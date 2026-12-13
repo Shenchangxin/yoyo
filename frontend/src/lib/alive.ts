@@ -7,7 +7,7 @@
 /** ALIVE_EVENT 是心跳事件名，要和 Go 侧 aliveEvent 一致。 */
 export const ALIVE_EVENT = "yoyo:alive";
 
-/** ALIVE_MS 是心跳间隔。Go 侧 15 秒收不到才判卡死，后台定时器被节流到 1 秒也够用。 */
+/** ALIVE_MS 是心跳间隔。Go 侧先要见过一次心跳，之后大约 30 秒收不到才判卡死。后台定时器被节流到 1 秒也够用。 */
 const ALIVE_MS = 2000;
 
 /** started 防止重复安装。 */

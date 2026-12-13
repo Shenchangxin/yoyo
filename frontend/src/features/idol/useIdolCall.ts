@@ -10,6 +10,7 @@ import { useCopy } from "../../lib/i18n";
 import { asArray, str } from "../../lib/normalize";
 import { idolError, isCooling, type IdolErrors } from "./model";
 import { cueMood, standMood } from "./stand";
+import { localLanes, transcribeLocal, wavBase64 } from "../voice/talk";
 
 /** CallPhase 是通话阶段：拨号、听、想、说、结束或关掉。 */
 export type CallPhase = "dialing" | "listening" | "thinking" | "speaking" | "ended" | "off";
@@ -654,8 +655,13 @@ async function capture(stream: MediaStream, opts: CaptureOpts): Promise<{ text: 
   await ctx.close().catch(() => {});
   if (!heard) return { text: "" };
   const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
-  const b64 = await blobToB64(blob);
   try {
+    const lanes = await localLanes();
+    if (lanes.speech) {
+      const audio = await wavBase64(blob);
+      return { text: await transcribeLocal(lanes.speech.id, audio) };
+    }
+    const b64 = await blobToB64(blob);
     const out = await api.idolCall("transcribe", { filename: fileFor(mr.mimeType), audio: b64, idol_id: opts.idolId || "" });
     return { text: str(out?.text) };
   } catch (e) {

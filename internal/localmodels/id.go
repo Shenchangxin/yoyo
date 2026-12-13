@@ -1,6 +1,6 @@
 // Package localmodels 监督本机的 localmodels 工具包。
-// 它执行 library status、download、load 和 unload，不把推理引擎链进进程。
-// 已通过探活的模型由 app 投影成聊天连接。
+// 它执行 library 的 status、download、load 和 unload，以及 speech、tts 这两条本地语音命令。
+// 推理引擎和语音 sidecar 都不链进本进程。已通过探活的聊天模型由 app 投影成聊天连接。
 package localmodels
 
 import (

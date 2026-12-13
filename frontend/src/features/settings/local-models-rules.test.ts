@@ -1,7 +1,7 @@
 // 锁住本地模型页对「不可用原因」的读法：整机拦截的判定和优先级，以及每条原因对应的文案键。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeUnavailable, fillVars, hostBlocker, isBlocked, type RuleModel } from "./local-models-rules.ts";
+import { describeUnavailable, fillVars, hostBlocker, isBlocked, modelFace, type RuleModel } from "./local-models-rules.ts";
 
 const bytes = (n: number) => `${Math.round(n / (1 << 30))} GB`;
 
@@ -72,4 +72,26 @@ test("runtime reasons name the missing libraries, then glibc, then fall back", (
 
 test("fillVars keeps a placeholder that has no value", () => {
   assert.equal(fillVars("CUDA {detected} < {required}", { required: "13.0" }), "CUDA {detected} < 13.0");
+});
+
+test("status, mine, and buttons follow the kit state", () => {
+  assert.deepEqual(modelFace({ state: "loaded" }), { status: "loaded", mine: true, primary: "unload", remove: false, stop: true, cancel: false });
+  assert.deepEqual(modelFace({ state: "idle", fits_now: true }), { status: "idle", mine: true, primary: "load", remove: true, stop: false, cancel: false });
+  assert.equal(modelFace({ state: "idle", fits_now: false }).status, "tight");
+  assert.equal(modelFace({ state: "idle", fits_now: false }).primary, "load");
+  assert.equal(modelFace({ state: "absent", downloadable: false }).status, "unavailable");
+  assert.equal(modelFace({ state: "absent", downloadable: false }).mine, false);
+  assert.equal(modelFace({ state: "absent" }).primary, "download");
+  const stopped = modelFace({ state: "failed", error_code: "DOWNLOAD_FAILED" });
+  assert.equal(stopped.mine, false);
+  assert.equal(stopped.retry, "download");
+  assert.equal(stopped.remove, false);
+  const health = modelFace({ state: "failed", error_code: "HEALTH_CHECK_FAILED" });
+  assert.equal(health.mine, true);
+  assert.equal(health.retry, "load");
+  assert.equal(health.stop, true);
+  assert.equal(health.remove, false);
+  assert.equal(modelFace({ state: "failed", error_code: "LOAD_NO_ROOM" }).retry, "load");
+  assert.equal(modelFace({ state: "loading" }).cancel, true);
+  assert.equal(modelFace({ state: "loading" }).primary, undefined);
 });

@@ -25,6 +25,7 @@ import {
 import { takeIdolFocus } from "./focus";
 import { warmStand } from "./stand/StandView";
 import { primeCallAudio, useIdolCall } from "./useIdolCall";
+import { playTalk } from "../voice/talk";
 
 const emptyHistory: History = { current: null, past: [] };
 
@@ -245,10 +246,11 @@ export function IdolStage() {
     }
   }
 
-  /** 把输入送成一个回合，失败时把文字放回输入框。她交出去的事办完时，她的转述会出现在对话里；她警告或换了档也如实说。 */
-  async function send() {
-    const body = text.trim();
-    if (!body || !sel || sending || blocked) return;
+  /** 把输入送成一个回合，失败时把文字放回输入框。她交出去的事办完时，她的转述会出现在对话里；她警告或换了档也如实说。
+   * 传入 explicit 时用那一句，不用输入框。成功时返回她要念的话，没送出去时返回 null。 */
+  async function send(explicit?: string): Promise<string | null> {
+    const body = (explicit ?? text).trim();
+    if (!body || !sel || sending || blocked) return null;
     const idolId = sel;
     setText("");
     setPending(body);
@@ -262,7 +264,7 @@ export function IdolStage() {
       setNotice(idolError(e, c));
       setPending("");
       setSending(false);
-      return;
+      return null;
     }
     setPending("");
     setSending(false);
@@ -280,6 +282,23 @@ export function IdolStage() {
       await refreshTalk(idolId);
     } catch (e) {
       setNotice(idolError(e, c));
+    }
+    return str(res?.speak || res?.caption);
+  }
+
+  /** voiceTurn 把听到的话交给她。念出来走她自己的朗读，这样读音表仍然生效。已经念过就交回 false。 */
+  async function voiceTurn(heard: string): Promise<string | null | false> {
+    const spoken = await send(heard);
+    if (spoken == null) return null;
+    if (!spoken) return "";
+    try {
+      const out = await api.idolCall("speak", { idol_id: sel, text: spoken });
+      const audio = str(out?.audio);
+      if (!audio) return spoken;
+      await playTalk(`data:${str(out?.content_type) || "audio/wav"};base64,${audio}`);
+      return false;
+    } catch {
+      return spoken;
     }
   }
 
@@ -534,6 +553,7 @@ export function IdolStage() {
                   onText={setText}
                   onWork={setWork}
                   onSend={() => void send()}
+                  onVoice={(heard) => voiceTurn(heard)}
                   onNewChat={() => void api.idolCall("new_conversation", { idol_id: current.id }).then(() => { setViewing(""); return refreshTalk(current.id); }).catch((e) => setNotice(idolError(e, c)))}
                   onOpenGifts={() => setPanel("gifts")}
                   onBack={() => setViewing("")}
