@@ -1,5 +1,5 @@
 /**
- * 拥有：会话左侧的一天。今天、任务、记忆、Buddy。到点的晨间或晚间简报按钮在日期下面，等人的事紧随其后，计数等于它指向的那一列。晨间简报在这里审计资产，点选留在简报上。
+ * 拥有：会话左侧的一天。今天、任务、记忆、Buddy。有简报时日期那一行是语音条，到点的晨间或晚间简报按钮在它下面，等人的事紧随其后，计数等于它指向的那一列。晨间简报在这里审计资产，点选留在简报上。
  * 点开任务留在这一栏，对话不换页，也可以放到中间去聊。记忆写错的在夹里改掉或忘掉。连接在设置里。
  * Buddy 是这台电脑上能接任务的 agent 应用，页面本身在 features/buddy/BuddyPane.tsx，这里只管页签和它的数字。
  * 不拥有：工单怎么执行，也不拥有检查器里的差异。执行在 Go 的 superagent，审查页由 App 传入。开口门怎么算在 Go 的 initiative。
@@ -28,7 +28,8 @@ import { useLiveData } from "../../lib/live-data";
 import { onFocusBrief, onOpenDesk, refreshQueue, useNeeds, type BriefTarget, type DeskTarget } from "./needs";
 import { needItems, type NeedItem } from "./needs-model";
 import { actionLabel, briefLayout, briefProgress, cardHandled, checkedCount, itemKey, shortKicker } from "./brief-board";
-import { briefDay, briefPrompt, briefStorageKey, BRIEF_PREFS_KEY, defaultBriefPrefs, dueDelta, filterItems, groupRows, itemSections, memoryFolderRows, memoryForgettable, memoryOrigin, memoryPast, memoryPortrait, memoryTouched, offerSlot, parseBriefPrefs, refStatus, serializeStoredBrief, tasksBadge, unseenSuggestions, wouldAccept, type BriefCard, type BriefPhrases, type BriefSlot, type BriefPrefs, type MemoryFolder, type MemoryRow, type MorningBrief, type TaskItem, type TaskSection } from "./work-model";
+import { briefDay, briefPrompt, briefStorageKey, BRIEF_PREFS_KEY, defaultBriefPrefs, dueDelta, filterItems, groupRows, itemSections, memoryFolderRows, memoryForgettable, memoryOrigin, memoryPast, memoryPortrait, memoryTouched, offerSlot, parseBriefPrefs, refStatus, serializeStoredBrief, spokenBrief, tasksBadge, unseenSuggestions, wouldAccept, type BriefCard, type BriefPhrases, type BriefSlot, type BriefPrefs, type MemoryFolder, type MemoryRow, type MorningBrief, type TaskItem, type TaskSection } from "./work-model";
+import { BriefVoice } from "./BriefVoice";
 import { BRIEF_PREFS_EVENT, type ProactiveLevel } from "../../lib/proactive";
 import { DayScroll } from "./DayScroll";
 import { buddyScrollKey, readPaneRoute, writePaneRoute } from "../../lib/pane-place";
@@ -445,6 +446,7 @@ function Now(props: {
   }
   const shown = editions.find((row) => row.id === picked) || editions[0];
   const caption = shown ? editionCaption(shown, copy.work.briefMorning, copy.work.briefEvening, copy.work.briefYesterday) : null;
+  const spoken = shown ? spokenBrief(shown.brief) : "";
   function jump(id: string) {
     setToggled((prev) => ({ ...prev, [id]: false }));
     requestAnimationFrame(() => {
@@ -463,7 +465,9 @@ function Now(props: {
         onLevel={props.onLevel}
         onPrefs={() => setPrefsOpen(true)}
       />
-      <p className="flex h-8 items-center justify-center text-ui-footnote text-muted">{today}</p>
+      {spoken && shown ? <BriefVoice key={shown.id} text={spoken} date={today} /> : (
+        <p className="flex h-8 items-center justify-center text-ui-footnote text-muted">{today}</p>
+      )}
       {dueMissing && !waiting ? (
         <div className="mt-3 flex justify-center">
           <button
@@ -779,7 +783,8 @@ function payloadBrief(raw: string): MorningBrief | null {
   try {
     const body = JSON.parse(raw) as MorningBrief;
     if (!body || !Array.isArray(body.cards) || body.cards.length < 1) return null;
-    return { cards: body.cards, picked: body.picked || {}, welcome: body.welcome === true, woven: body.woven === true };
+    const summary = typeof body.summary === "string" ? body.summary.trim() : "";
+    return { cards: body.cards, picked: body.picked || {}, welcome: body.welcome === true, woven: body.woven === true, ...(summary ? { summary } : {}) };
   } catch {
     return null;
   }

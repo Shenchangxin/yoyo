@@ -5,6 +5,77 @@
 /** TalkItem 是等一轮回复时要用的字段。 */
 export type TalkItem = { key: string; type: string; text: string };
 
+const CHUNK_WEIGHT = 300;
+
+/** speechWeight 跟朗读切句用同一把尺子：中文一个字按 3.5 计，避免一句合成太长。 */
+export function speechWeight(text: string): number {
+  let total = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    total += code > 0x7f ? 3.5 : 1;
+  }
+  return total;
+}
+
+/** splitTtsChunks 把一段话切成sidecar能一次合成完的小句。短句保持原样。 */
+export function splitTtsChunks(text: string): string[] {
+  const line = text.trim();
+  if (!line) return [];
+  if (speechWeight(line) <= CHUNK_WEIGHT) return [line];
+  const parts: string[] = [];
+  let buf = "";
+  const pushHard = (sentence: string) => {
+    let piece = "";
+    let weight = 0;
+    for (const ch of sentence) {
+      const add = (ch.codePointAt(0) ?? 0) > 0x7f ? 3.5 : 1;
+      if (piece && weight + add > CHUNK_WEIGHT) {
+        parts.push(piece);
+        piece = ch;
+        weight = add;
+      } else {
+        piece += ch;
+        weight += add;
+      }
+    }
+    if (piece) parts.push(piece);
+  };
+  const flush = () => {
+    const sentence = buf.trim();
+    buf = "";
+    if (!sentence) return;
+    if (speechWeight(sentence) <= CHUNK_WEIGHT) parts.push(sentence);
+    else pushHard(sentence);
+  };
+  for (const ch of line) {
+    buf += ch;
+    if ("。！？.!?\n".includes(ch)) flush();
+  }
+  flush();
+  const packed: string[] = [];
+  let cur = "";
+  let weight = 0;
+  for (const part of parts) {
+    const partWeight = speechWeight(part);
+    if (cur && weight + partWeight > CHUNK_WEIGHT) {
+      packed.push(cur.trim());
+      cur = "";
+      weight = 0;
+    }
+    if (cur) {
+      const last = cur.codePointAt(cur.length - 1) ?? 0;
+      if (last <= 0x7f) {
+        cur += " ";
+        weight += 1;
+      }
+    }
+    cur += part;
+    weight += partWeight;
+  }
+  if (cur.trim()) packed.push(cur.trim());
+  return packed;
+}
+
 /** speakable 去掉代码块和链接，收成一段能念的话，最长 2000 字。 */
 export function speakable(text: string): string {
   let line = text.replace(/```[\s\S]*?```/g, " ");

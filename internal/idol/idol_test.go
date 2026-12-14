@@ -395,3 +395,24 @@ func TestTurnAndWorkFlag(t *testing.T) {
 		t.Fatalf("mem %+v", mems)
 	}
 }
+
+func TestSpeakTextKeepsWordsAndDropsMarks(t *testing.T) {
+	if got := SpeakText("你好～*世界*"); got != "你好，世界。" {
+		t.Fatalf("marks %q", got)
+	}
+	if got := SpeakText("你好～"); got != "你好。" {
+		t.Fatalf("tilde %q", got)
+	}
+	if got := SpeakText("（笑）我在。"); got != "我在。" {
+		t.Fatalf("aside %q", got)
+	}
+	if got := SpeakText("（明天再说）见。"); got != "明天再说见。" {
+		t.Fatalf("keep aside words %q", got)
+	}
+	if got := SpeakText("(softly) hi"); got != "hi." {
+		t.Fatalf("english aside %q", got)
+	}
+	if CueInstruction("happily") != "Speak happily." || CueInstruction("  ") != "" {
+		t.Fatal("instruction")
+	}
+}

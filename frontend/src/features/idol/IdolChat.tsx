@@ -16,6 +16,8 @@ import { str } from "../../lib/normalize";
 import { cn } from "../../lib/utils";
 import { clock, hexAlpha, imageURL, type Idol, type Line } from "./model";
 import { VoiceTalk } from "../voice/VoiceTalk";
+import { ReadAloud } from "../voice/ReadAloud";
+import { playIdolSpeech } from "./speech";
 
 /**
  * IdolChat 渲染消息、待发送句和输入区。靠近底部时跟着滚。只读、结束或冷却时换成对应的底栏。回车发送，Shift+回车换行。
@@ -80,6 +82,7 @@ export function IdolChat(props: {
               <Bubble
                 key={line.id || i}
                 line={line}
+                idolId={props.idol.id}
                 color={props.idol.color}
                 giftNames={props.giftNames}
                 who={props.idol.name}
@@ -88,7 +91,7 @@ export function IdolChat(props: {
               />
             ))}
             {props.pending ? (
-              <Bubble line={{ id: "pending", role: "user", text: props.pending }} color={props.idol.color} giftNames={{}} who="" c={c} onOpenWork={props.onOpenWork} />
+              <Bubble line={{ id: "pending", role: "user", text: props.pending }} idolId="" color={props.idol.color} giftNames={{}} who="" c={c} onOpenWork={props.onOpenWork} />
             ) : null}
             {props.sending ? <p className="text-ui-footnote text-muted">{c.thinking}</p> : null}
           </div>
@@ -114,28 +117,34 @@ export function IdolChat(props: {
           <Button size="sm" variant="lift" onClick={props.onOpenGifts}>{c.give}</Button>
         </div>
       ) : (
-        <div className="border-t border-border bg-background px-4 py-3">
+        <div className="idol-chat-dock">
           {props.canWork ? (
-            <label className="mb-2 flex items-center gap-2 text-ui-footnote text-muted" title={c.workHint}>
+            <label className="idol-chat-work" title={c.workHint}>
               <input type="checkbox" checked={props.work} onChange={(e) => props.onWork(e.target.checked)} />
               {c.work}
             </label>
           ) : null}
-          <div className="flex items-end gap-2">
-            {props.onVoice && !locked ? (
-              <VoiceTalk disabled={props.sending} onSend={props.onVoice} />
-            ) : null}
-            <ChatBorder className="chat-border-fit min-w-0 flex-1" active={props.sending}>
-              <PromptBar
-                value={props.text}
-                onValueChange={props.onText}
-                placeholder={c.placeholder}
-                label={c.placeholder}
-                disabled={props.sending || locked}
-                onSend={() => { if (!locked) props.onSend(); }}
-              />
-            </ChatBorder>
-          </div>
+          <ChatBorder className="chat-border-fit" active={props.sending} radius={26}>
+            <PromptBar
+              slim
+              plainSend
+              className="is-idol"
+              radius={26}
+              background="var(--background)"
+              color="var(--foreground)"
+              sparkColor="var(--accent)"
+              value={props.text}
+              onValueChange={props.onText}
+              placeholder={c.placeholder}
+              label={c.placeholder}
+              sendLabel={c.send}
+              disabled={props.sending || locked}
+              accessory={props.onVoice && !locked ? (
+                <VoiceTalk disabled={props.sending} onSend={props.onVoice} />
+              ) : null}
+              onSend={() => { if (!locked) props.onSend(); }}
+            />
+          </ChatBorder>
         </div>
       )}
     </div>
@@ -154,6 +163,7 @@ function AffinityMark(props: { delta: number; up: string; down: string; classNam
 /** 渲染一行用户、偶像或事件。偶像带照片（或正在拍、没发出去）、好感变化或工作会话时给出对应块。props 读取 line、giftNames、color、c，调用 onOpenWork。 */
 function Bubble(props: {
   line: Line;
+  idolId: string;
   color: string;
   giftNames: Record<string, string>;
   who: string;
@@ -186,6 +196,15 @@ function Bubble(props: {
           {line.at ? <span className="ml-2 tabular-nums">{clock(line.at)}</span> : null}
         </div>
         {line.text ? <p className="whitespace-pre-wrap">{line.text}</p> : null}
+        {!mine && line.text && props.idolId ? (
+          <ReadAloud
+            text={line.text}
+            speak={async (text) => {
+              const ok = await playIdolSpeech(props.idolId, text, { localOnly: true });
+              if (!ok) throw new Error("VOICE_NOT_RUNNING");
+            }}
+          />
+        ) : null}
         {line.role === "idol" && line.photo ? <BlobImage id={line.photo} /> : null}
         {line.role === "idol" && !line.photo && line.photoState === "pending" ? (
           <div className="mt-2 grid h-24 w-40 animate-pulse place-items-center rounded-xl bg-black/5 text-ui-caption text-muted">{c.photoPending}</div>

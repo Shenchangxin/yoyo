@@ -1178,7 +1178,7 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 		}
 		a.StopLocalModels()
 		return map[string]any{"ok": true}, nil
-	case "localvoice.status", "localvoice.download", "localvoice.load", "localvoice.unload", "localvoice.remove", "localvoice.cancel", "localvoice.transcribe", "localvoice.speak":
+	case "localvoice.status", "localvoice.download", "localvoice.load", "localvoice.unload", "localvoice.remove", "localvoice.cancel", "localvoice.transcribe", "localvoice.speak", "localvoice.voice":
 		if a == nil {
 			return nil, fmt.Errorf("app is not running")
 		}

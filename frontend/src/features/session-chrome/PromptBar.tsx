@@ -3,7 +3,7 @@
 
 import { isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { animate, useMotionValue, useMotionValueEvent, useReducedMotion } from 'motion/react';
-import { Check, ChevronDown, File, HelpCircle, Mic, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, File, HelpCircle, Mic, Plus, Sparkles, Square, X } from 'lucide-react';
 import { SendSling } from '../../components/SendSling';
 import './PromptBar.css';
 
@@ -103,6 +103,12 @@ export type PromptBarProps = {
   busy?: boolean;
   disabled?: boolean;
   slim?: boolean;
+  /** 通话条用一颗固定的圆钮，发送和停止占同一个位置。 */
+  plainSend?: boolean;
+  /** 放在发送钮左边，例如对话页的麦克风。 */
+  accessory?: ReactNode;
+  sendLabel?: string;
+  stopLabel?: string;
   /** 为假时发送后保留草稿。校验失败的调用方自己决定何时清空。 */
   clearOnSend?: boolean;
   onSend?: (text: string, extra: { attachments: string[]; model?: PromptBarModel; effort: string }) => void;
@@ -139,6 +145,10 @@ export default function PromptBar({
   busy = false,
   disabled = false,
   slim = false,
+  plainSend = false,
+  accessory = null,
+  sendLabel = 'Send',
+  stopLabel = 'Stop',
   clearOnSend = true,
   onSend,
   onStop,
@@ -213,7 +223,12 @@ export default function PromptBar({
   const maxed = efforts.length > 1 && effortIndex === efforts.length - 1;
   const showPlus = sources.length > 0;
 
-  const focusInput = () => inputRef.current?.focus({ preventScroll: true });
+  const composing = useRef(false);
+  const focusInput = () => {
+    const el = inputRef.current;
+    if (!el || document.activeElement === el) return;
+    el.focus({ preventScroll: true });
+  };
   const closeMenus = useCallback(() => {
     setPlusOpen(false);
     setModelOpen(false);
@@ -255,10 +270,11 @@ export default function PromptBar({
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = '0px';
     const max = LINE * maxRows;
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+    el.style.height = `${LINE}px`;
+    const next = Math.min(Math.max(el.scrollHeight, LINE), max);
+    el.style.height = `${next}px`;
+    el.style.overflowY = next >= max ? 'auto' : 'hidden';
   }, [draft, maxRows]);
 
   useEffect(() => () => {
@@ -493,9 +509,10 @@ export default function PromptBar({
       }
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && !composing.current) {
       e.preventDefault();
-      send();
+      if (busy) latest.current.onStop?.();
+      else send();
     }
   };
 
@@ -648,11 +665,17 @@ export default function PromptBar({
           aria-label={label || placeholder}
           onChange={(e) => {
             writeDraft(e.target.value);
+            if (composing.current) return;
             typing.current.energy = Math.min(1.6, typing.current.energy + 0.22);
             typing.current.strokes = Math.min(4, typing.current.strokes + 1);
             setDismissed(false);
             closeMenus();
             setActive(0);
+          }}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            writeDraft(e.currentTarget.value);
           }}
           onFocus={closeMenus}
           onKeyDown={onKeyDown}
@@ -719,6 +742,7 @@ export default function PromptBar({
             </button>
           ) : null}
           <span className="prompt-bar__spacer" />
+          {accessory}
           {onDictate ? (
             <button
               type="button"
@@ -740,11 +764,23 @@ export default function PromptBar({
               )}
             </button>
           ) : null}
-          {busy ? (
+          {plainSend ? (
+            <button
+              type="button"
+              className="prompt-bar__go"
+              aria-label={busy ? stopLabel : sendLabel}
+              data-armed={armed ? '' : undefined}
+              disabled={!armed}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { if (busy) latest.current.onStop?.(); else send(); }}
+            >
+              {busy ? <Square size={13} strokeWidth={2.6} aria-hidden="true" /> : <ArrowUp size={16} strokeWidth={2.2} aria-hidden="true" />}
+            </button>
+          ) : busy ? (
             <button
               type="button"
               className="prompt-bar__send"
-              aria-label="Stop"
+              aria-label={stopLabel}
               data-armed={armed ? '' : undefined}
               data-pressed={pressed ? '' : undefined}
               onMouseDown={(e) => e.preventDefault()}
@@ -757,7 +793,7 @@ export default function PromptBar({
               <SendGlyph busy morphDuration={morphDuration} squash={squash} tilt={tilt} />
             </button>
           ) : (
-            <SendSling disabled={!armed} ariaLabel="Send" onSend={send} />
+            <SendSling disabled={!armed} ariaLabel={sendLabel} onSend={send} />
           )}
         </div>
       </div>

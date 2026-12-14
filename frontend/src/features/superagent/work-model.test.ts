@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Decision, Group, Ticket, Trigger } from "./desk-model.ts";
-import { applySenses, askingMember, auditBrief, briefDay, briefDue, briefPrompt, canPick, clockMinute, compareEditions, composeBrief, defaultBriefPrefs, dueDelta, dueItems, durationLabel, filterItems, filterTickets, groupActive, groupActivity, groupProgress, groupRows, groupSection, groupTone, itemSections, latestBrief, manuscriptNames, memberLabel, memberMinutes, memberStatus, memberTone, memoryFolderRows, memoryForgettable, memoryOrigin, memoryPast, memoryPortrait, memoryTouched, nowTickets, offerSlot, parseStoredBrief, quietBrief, refStatus, retryableMembers, serializeStoredBrief, runningCount, shouldPush, slotDue, slotsCrossed, speakClass, speakSentence, visibleSlot, stageKey, taskGroups, taskSections, tasksBadge, ticketLine, todayBadge, topoOrder, unseenSuggestions, visibleIncoming, waitingOn, wouldAccept, type BriefPhrases, type SenseLabels, type SpeakPhrases } from "./work-model.ts";
+import { applySenses, askingMember, auditBrief, briefDay, briefDue, briefPrompt, canPick, clockMinute, compareEditions, composeBrief, defaultBriefPrefs, dueDelta, dueItems, durationLabel, filterItems, filterTickets, groupActive, groupActivity, groupProgress, groupRows, groupSection, groupTone, itemSections, latestBrief, manuscriptNames, memberLabel, memberMinutes, memberStatus, memberTone, memoryFolderRows, memoryForgettable, memoryOrigin, memoryPast, memoryPortrait, memoryTouched, nowTickets, offerSlot, parseStoredBrief, quietBrief, refStatus, retryableMembers, serializeStoredBrief, spokenBrief, runningCount, shouldPush, slotDue, slotsCrossed, speakClass, speakSentence, visibleSlot, stageKey, taskGroups, taskSections, tasksBadge, ticketLine, todayBadge, topoOrder, unseenSuggestions, visibleIncoming, waitingOn, wouldAccept, type BriefPhrases, type SenseLabels, type SpeakPhrases } from "./work-model.ts";
 
 function ticket(partial: Partial<Ticket> & Pick<Ticket, "id" | "stage">): Ticket {
   return {
@@ -143,6 +143,19 @@ describe("work pane grouping", () => {
     older.v = 1;
     assert.equal(parseStoredBrief(JSON.stringify(older), "2026-11-02")?.cards[0]?.title, situation?.title);
     assert.equal(parseStoredBrief(JSON.stringify({ day: "2026-11-02", brief: { title: "old", items: [] } }), "2026-11-02"), null);
+  });
+
+  it("keeps the spoken summary and falls back to the cards", () => {
+    const brief = {
+      cards: [{ id: "a", kicker: "", title: "先回 Ada", lede: "她在等范围", items: [], choices: [], primary: "", secondary: "" }],
+      picked: {},
+      summary: "今天先回 Ada。",
+    };
+    assert.equal(parseStoredBrief(serializeStoredBrief("2026-12-14", brief), "2026-12-14")?.summary, "今天先回 Ada。");
+    assert.equal(spokenBrief(brief), "今天先回 Ada。");
+    const { summary: _summary, ...older } = brief;
+    assert.match(spokenBrief(older), /先回 Ada/);
+    assert.match(spokenBrief(older), /她在等范围/);
   });
 
   /** 两周内的日期要进来。本地什么都没有时，仍然给出一叠可点的卡。 */

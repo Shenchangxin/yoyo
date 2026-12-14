@@ -12,7 +12,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { SettingSection } from "./SettingChrome";
 import { modelFace } from "./local-models-rules";
-import { playTalk, wavBase64 } from "../voice/talk";
+import { primeAudio, readAloud, rememberVoice, wavBase64 } from "../voice/talk";
 
 type LocalText = import("../../lib/copy").Copy["settings"]["localModels"];
 
@@ -309,14 +309,19 @@ function SpeakBox({ model, text }: { model: VoiceModel; text: LocalText }) {
   const [voice, setVoice] = useState(model.default_voice || voices[0]?.id || "");
   const [line, setLine] = useState("");
   const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (voice) return;
+    const next = model.default_voice || voices[0]?.id || "";
+    if (next) setVoice(next);
+  }, [model.default_voice, voices, voice]);
 
   async function speak() {
     const input = line.trim();
     if (!input) return;
+    primeAudio();
     setWorking(true);
     try {
-      const spoken = (await videoCall("localvoice.speak", { id: model.id, voice, text: input })) as { audio_base64?: string; content_type?: string };
-      if (spoken.audio_base64) await playTalk(`data:${spoken.content_type || "audio/wav"};base64,${spoken.audio_base64}`);
+      await readAloud(input, voice);
     } catch (e) {
       toast.error(voiceError(text.errors as Record<string, string>, e));
     } finally {
@@ -327,7 +332,15 @@ function SpeakBox({ model, text }: { model: VoiceModel; text: LocalText }) {
   return (
     <div className="flex flex-col gap-2">
       {voices.length > 0 ? (
-        <select className="h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={voice} onChange={(event) => setVoice(event.target.value)} aria-label={text.voiceTone}>
+        <select className="h-8 w-full rounded-md border border-border bg-background px-2 text-ui-body" value={voice} onChange={(event) => {
+          const next = event.target.value;
+          const prev = voice;
+          setVoice(next);
+          void rememberVoice(model.id, next).catch((e) => {
+            setVoice(prev);
+            toast.error(voiceError(text.errors as Record<string, string>, e));
+          });
+        }} aria-label={text.voiceTone}>
           {voices.map((item) => (
             <option key={item.id} value={item.id}>{item.name}</option>
           ))}

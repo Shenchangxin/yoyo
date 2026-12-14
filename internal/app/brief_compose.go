@@ -75,12 +75,14 @@ type TodayBrief struct {
 	Woven   bool        `json:"woven"`
 	Quiet   bool        `json:"quiet,omitempty"`
 	Pending bool        `json:"pending,omitempty"`
+	// Summary 是给耳朵听的短汇报。卡片仍是正文，这一句只用于语音条。
+	Summary string `json:"summary,omitempty"`
 }
 
 // briefMaxCards 是一封简报最多留几张卡。扫一眼就能读完。
 const briefMaxCards = 6
 
-const briefPrompt = `你在写一封简报。材料是这台电脑上已经核对过的事实。只用材料里出现过的内容。材料里没有的会议、文件、数字、电量、健康、窗口标题、岗位都不要编。材料里没有值得写的事，就输出 {"cards":[]}。用材料里的语言写。
+const briefPrompt = `你在写一封简报。材料是这台电脑上已经核对过的事实。只用材料里出现过的内容。材料里没有的会议、文件、数字、电量、健康、窗口标题、岗位都不要编。材料里没有值得写的事，就输出 {"summary":"","cards":[]}，summary 用一句实话说明没有要先处理的。用材料里的语言写。
 
 怎么排由你决定。不要套固定栏目，也不要为了凑版式编内容。每张卡选一种版式：
 
@@ -101,9 +103,11 @@ mark 是卡底部的一行小记，可省略。note 是一句不带按钮的说�
 
 材料里方括号中的是编号。每张卡写 refs，列出这张卡依据的编号。编号只写进 refs，不写进标题和正文。没有编号可依据的判断，用 plain 一两句写清，不要编。
 
-三到五张卡，要人先处理的在前。没有的部分整段不写，不要为了凑数编卡。材料里实在没有值得写的事，就输出 {"cards":[]}。
+summary 是给耳朵听的短汇报，和 cards 一起写。两三句，合起来不超过 80 个字。不写编号、Markdown、按钮名。只说材料里有的事。
 
-只输出一个 JSON 对象：{"cards":[{"id":"","kicker":"","title":"","lede":"","layout":"","items":[{"title":"","detail":"","tone":""}],"choices":[{"id":"","title":"","detail":""}],"stats":[{"label":"","value":""}],"leftLabel":"","rightLabel":"","mark":"","note":"","primary":"","secondary":"","task":"","alt":"","refs":[""]}]}。用不到的字段留空或省掉。`
+三到五张卡，要人先处理的在前。没有的部分整段不写，不要为了凑数编卡。材料里实在没有值得写的事，就输出 {"summary":"","cards":[]}，summary 仍用一句实话。
+
+只输出一个 JSON 对象：{"summary":"","cards":[{"id":"","kicker":"","title":"","lede":"","layout":"","items":[{"title":"","detail":"","tone":""}],"choices":[{"id":"","title":"","detail":""}],"stats":[{"label":"","value":""}],"leftLabel":"","rightLabel":"","mark":"","note":"","primary":"","secondary":"","task":"","alt":"","refs":[""]}]}。用不到的字段留空或省掉。`
 
 const briefMorningAsk = "晨间简报。先写要人先定的：过期和今天到期的、在等回答的、卡住的。再写今天最值得推进的一到三件，每件写清下一步。能等的放最后，或者不写。"
 
@@ -121,7 +125,8 @@ func (appHost *deskHost) ComposeToday(slot string) TodayBrief {
 	if !briefPacketWorth(packet) {
 		return TodayBrief{Quiet: true}
 	}
-	sum := sha256.Sum256([]byte(slot + "\n" + now.Format("2006-01-02") + "\n" + packet))
+	// brief-summary-v1 把短汇报算进缓存。旧缓存没有 summary，下一次会重写。
+	sum := sha256.Sum256([]byte("brief-summary-v1\n" + slot + "\n" + now.Format("2006-01-02") + "\n" + packet))
 	sig := hex.EncodeToString(sum[:])
 	appHost.app.briefMu.Lock()
 	if appHost.app.briefSig == sig && (appHost.app.briefCached.Woven || appHost.app.briefCached.Quiet) {
@@ -162,7 +167,7 @@ func (appHost *deskHost) ComposeToday(slot string) TodayBrief {
 	if err != nil {
 		return TodayBrief{}
 	}
-	cards, ok := parseTodayBrief(out.Text)
+	cards, summary, ok := parseTodayBrief(out.Text)
 	if !ok {
 		return TodayBrief{}
 	}
@@ -170,7 +175,7 @@ func (appHost *deskHost) ComposeToday(slot string) TodayBrief {
 	appHost.app.takeTidy(tidyPairs, out.Text)
 	got := TodayBrief{Quiet: true}
 	if cards = groundRefs(cards, refs); len(cards) > 0 {
-		got = TodayBrief{Cards: cards, Woven: true}
+		got = TodayBrief{Cards: cards, Woven: true, Summary: summary}
 	}
 	appHost.app.briefMu.Lock()
 	appHost.app.briefSig = sig
@@ -605,11 +610,13 @@ type rawBriefStat struct {
 	Value any    `json:"value"`
 }
 
-// parseTodayBrief 从模型正文里取出卡片，最多 briefMaxCards 张。ok 为真表示正文里确实是一个带 cards 的对象，空数组也算。
+// parseTodayBrief 从模型正文里取出卡片和给耳朵听的短汇报，卡片最多 briefMaxCards 张。
+// ok 为真表示正文里确实是一个带 cards 的对象，空数组也算。
 // 先认 json 代码块，再认第一个配平的花括号对象，最后才退回首尾花括号。
-func parseTodayBrief(text string) ([]BriefCard, bool) {
+func parseTodayBrief(text string) ([]BriefCard, string, bool) {
 	var body struct {
-		Cards *[]rawBriefCard `json:"cards"`
+		Cards   *[]rawBriefCard `json:"cards"`
+		Summary string          `json:"summary"`
 	}
 	parsed := false
 	for _, candidate := range jsonCandidates(text) {
@@ -620,7 +627,7 @@ func parseTodayBrief(text string) ([]BriefCard, bool) {
 		}
 	}
 	if !parsed {
-		return nil, false
+		return nil, "", false
 	}
 	var out []BriefCard
 	seen := map[string]bool{}
@@ -635,7 +642,18 @@ func parseTodayBrief(text string) ([]BriefCard, bool) {
 			break
 		}
 	}
-	return out, true
+	return out, clipBriefSummary(body.Summary), true
+}
+
+// clipBriefSummary 把短汇报收成能念的一句。空的留空，超过 200 个字就停。
+func clipBriefSummary(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	raw = strings.NewReplacer("`", "", "*", "", "#", "", "\n", " ", "\r", " ").Replace(raw)
+	raw = strings.Join(strings.Fields(raw), " ")
+	return clipRunes(raw, 200)
 }
 
 // jsonCandidates 列出正文里可能是那个 JSON 对象的几段，先试最可靠的。

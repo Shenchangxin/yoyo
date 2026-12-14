@@ -61,6 +61,7 @@ export function IdolCall(props: {
       onMuteSpk={() => session.setMuteSpk((v) => !v)}
       onDraft={session.setDraft}
       onSend={session.sendDraft}
+      onStop={session.stopTalking}
       onHangup={session.hangup}
     />
   );
@@ -87,6 +88,7 @@ export function CallSurface(props: {
   onMuteSpk: () => void;
   onDraft: (v: string) => void;
   onSend: () => void;
+  onStop?: () => void;
   onHangup: () => void;
   onCollapse?: () => void;
 }) {
@@ -163,17 +165,22 @@ export function CallSurface(props: {
         <ChatBorder className="chat-border-fit w-full" tone="dark" active={props.phase === "thinking" || props.phase === "speaking"}>
           <PromptBar
             slim
+            plainSend
             className="is-call"
             value={props.draft}
             onValueChange={props.onDraft}
             placeholder={c.type}
             label={c.type}
+            sendLabel={c.send}
+            stopLabel={c.stop}
+            busy={props.phase === "thinking" || props.phase === "speaking"}
             background="rgba(255,255,255,0.10)"
             color="#ffffff"
             menuBackground="#2a2a2e"
             sparkColor="#7eb6ea"
-            radius={20}
+            radius={22}
             onSend={() => props.onSend()}
+            onStop={() => props.onStop?.()}
           />
         </ChatBorder>
         <div className="flex items-center justify-center gap-3">

@@ -411,19 +411,23 @@ func (appHost *idolHost) idolSpeak(ctx context.Context, idolID, text, cue string
 	if text == "" {
 		return nil, "", fmt.Errorf("empty speech")
 	}
-	base, key, model, err := appHost.app.idolSpeechCreds("")
-	if err != nil {
-		return nil, "", err
-	}
 	st := appHost.app.Idols.View()
 	spokenLang := "zh"
 	if it, ok := st.Idol(idolID); ok {
 		text = idol.ApplyReadings(text, it.Readings)
 		spokenLang = it.SpokenLang
 	}
-	// 本地朗读已经启动时用它。读音表先换过。没启动就还走原来的语音服务。
-	if audio, ctype, used, err := appHost.app.localTTS(ctx, text); used {
+	text = idol.SpeakText(text)
+	if text == "" {
+		return nil, "", fmt.Errorf("empty speech")
+	}
+	// 本地朗读已经启动时用它，不必先配好云端语音。读音和符号先收过，语气提示单独带上。没启动才走原来的语音服务。
+	if audio, ctype, used, err := appHost.app.localTTS(ctx, text, idol.CueInstruction(cue)); used {
 		return audio, ctype, err
+	}
+	base, key, model, err := appHost.app.idolSpeechCreds("")
+	if err != nil {
+		return nil, "", err
 	}
 	provider := idol.NormalizeServices(st.Services).SpeechProvider
 	return media.Synthesize(ctx, media.Speech{
