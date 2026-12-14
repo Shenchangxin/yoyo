@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistantMarker, captureOutcome, replyAfter, speakable } from "./talk-text.ts";
+import { assistantMarker, captureOutcome, replyAfter, speakable, splitTtsChunks } from "./talk-text.ts";
+
+test("long Chinese is split into chunks the sidecar can speak", () => {
+  assert.deepEqual(splitTtsChunks("你好"), ["你好"]);
+  const parts = splitTtsChunks("你".repeat(100));
+  assert.ok(parts.length >= 2);
+  assert.equal(parts.join(""), "你".repeat(100));
+});
 
 test("speakable drops code and links and keeps the sentence", () => {
   const line = speakable("看这里 [文档](https://example.com)\n```ts\nconst a = 1\n```\n下一句");

@@ -6,6 +6,7 @@ package idol
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -207,6 +208,118 @@ func CueEmotion(cue string) string {
 func StripCues(s string) string {
 	s = cueRE.ReplaceAllString(s, "")
 	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+}
+
+var (
+	speakAsideRE = regexp.MustCompile(`[（(][^（）()\n]{1,16}[）)]`)
+	speakDotsRE  = regexp.MustCompile(`\.{3,}|…+`)
+)
+
+// SpeakText 把要念的字收成朗读模型吃得下的句子。
+// 短括号里的语气、表情符号和会把前后字一起吞掉的记号都拿掉，字本身留下。
+// 没有句末标点时补一个，避免模型把最后一个字切掉。
+func SpeakText(s string) string {
+	s = stripTags(strings.TrimSpace(s))
+	if s == "" {
+		return ""
+	}
+	s = speakDotsRE.ReplaceAllString(s, "。")
+	s = speakAsideRE.ReplaceAllStringFunc(s, func(m string) string {
+		inner := strings.Trim(m, "（）() ")
+		if speakAside(inner) {
+			return " "
+		}
+		return inner
+	})
+	s = strings.Map(func(r rune) rune {
+		switch r {
+		case '*', '_', '#', '`', '|', '^', '\\', '[', ']', '{', '}', '<', '>', '＊', '＃',
+			'【', '】', '「', '」', '『', '』', '"', '\'', '“', '”', '‘', '’':
+			return -1
+		case '~', '～':
+			return '，'
+		default:
+			if r >= 0x1F000 || (r >= 0x2600 && r <= 0x27BF) || r == 0xFE0F || r == 0x200D {
+				return -1
+			}
+			return r
+		}
+	}, s)
+	s = strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+	return speakPause(s)
+}
+
+// speakAside 判断括号里是不是一句很短的语气，而不是要念出来的话。
+// 一两个汉字，或没有汉字的短英文，当作语气丢掉。更长的话只去掉括号，字还要念。
+func speakAside(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.ContainsAny(s, "。！？!?") {
+		return false
+	}
+	han := 0
+	for _, r := range s {
+		if r >= 0x4e00 && r <= 0x9fff {
+			han++
+		}
+	}
+	if han > 0 {
+		return han <= 2 && len([]rune(s)) <= 4
+	}
+	return len([]rune(s)) <= 12
+}
+
+// speakPause 在句末没有句号时补一个，让最后一个字能被念完。
+// 逗号、顿号收不住最后一个字，所以句末的这类标点改成句号。
+func speakPause(s string) string {
+	s = finishTail(s)
+	if s == "" || speakEnds(s) {
+		return s
+	}
+	r, _ := utf8.DecodeLastRuneInString(s)
+	if r > 0x7f {
+		return s + "。"
+	}
+	return s + "."
+}
+
+func finishTail(s string) string {
+	r, size := utf8.DecodeLastRuneInString(s)
+	var mark string
+	switch r {
+	case '，', '、', '；', '：':
+		mark = "。"
+	case ',', ';', ':':
+		mark = "."
+	default:
+		return s
+	}
+	base := strings.TrimSpace(s[:len(s)-size])
+	if base == "" {
+		return ""
+	}
+	return base + mark
+}
+
+func speakEnds(s string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	switch r {
+	case '.', '!', '?', '。', '！', '？':
+		return true
+	default:
+		return false
+	}
+}
+
+// CueInstruction 把语气提示收成一句给认得 instructions 的朗读。空的不传。
+func CueInstruction(cue string) string {
+	cue = strings.Join(strings.Fields(cue), " ")
+	if cue == "" {
+		return ""
+	}
+	if rs := []rune(cue); len(rs) > 80 {
+		cue = string(rs[:80])
+	}
+	return "Speak " + cue + "."
 }
 
 // stripTags 去掉成对标签，只留标签里的文字，再去掉语气提示。

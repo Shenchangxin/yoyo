@@ -251,6 +251,11 @@
   overflow-wrap: anywhere;
 }
 
+.prompt-bar__input:focus,
+.prompt-bar__input:focus-visible {
+  outline: none;
+}
+
 .prompt-bar__input::placeholder {
   color: color-mix(in srgb, var(--pb-ink) 45%, transparent);
 }
@@ -537,7 +542,8 @@
 }
 
 .prompt-bar.is-slim .prompt-bar__input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: auto;
   min-width: 0;
 }
 
@@ -546,9 +552,81 @@
 }
 
 .prompt-bar.is-call .prompt-bar__field {
+  align-items: flex-end;
   border-color: transparent;
   background: rgba(255, 255, 255, 0.1);
   box-shadow: none;
+  padding: 6px 6px 6px 14px;
+}
+
+.prompt-bar.is-call .prompt-bar__input {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 0;
+  line-height: 22px;
+  caret-color: #fff;
+}
+
+.prompt-bar.is-idol .prompt-bar__field {
+  align-items: flex-end;
+  border: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--popover, var(--card)) 94%, var(--background));
+  box-shadow: var(--shadow-composer);
+  padding: 8px 8px 8px 16px;
+}
+
+.prompt-bar.is-idol .prompt-bar__input {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 7px 0;
+  line-height: 22px;
+  caret-color: var(--foreground);
+}
+
+.prompt-bar.is-idol .voice-talk {
+  width: 32px;
+  height: 32px;
+}
+
+.prompt-bar__go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pb-ink) 10%, transparent);
+  color: color-mix(in srgb, var(--pb-ink) 46%, transparent);
+  cursor: pointer;
+  outline: none;
+}
+
+.prompt-bar__go svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.prompt-bar__go[data-armed] {
+  background: var(--pb-ink);
+  color: var(--pb-bg);
+}
+
+.prompt-bar.is-call .prompt-bar__go {
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.prompt-bar.is-call .prompt-bar__go[data-armed] {
+  background: #fff;
+  color: #17171a;
+}
+
+.prompt-bar__go:disabled {
+  cursor: default;
 }
 
 .prompt-bar.is-ghost .prompt-bar__field {

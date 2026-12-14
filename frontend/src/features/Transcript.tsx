@@ -8,6 +8,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUpRight, BookOpen, Boxes, Check, ChevronRight, CircleDashed, Copy, FileCode2, FileSpreadsheet, FileText, Folder, GitFork, Globe, Image as ImageIcon, MessageSquare, Moon, RotateCcw, ShieldAlert, Sun } from "lucide-react";
 import { SendSling } from "../components/SendSling";
 import { DeleteMessageButton } from "./MessageActions";
+import { ReadAloud, ReplySpeaker } from "./voice/ReadAloud";
 import { IconSwap } from "../components/ui/icon-swap";
 import { Tooltip } from "../components/ui/tooltip";
 import { toast } from "../lib/toast";
@@ -447,6 +448,7 @@ export function Transcript(props: {
   }
   return (
     <FileActions.Provider value={{ workspace: props.workspace, linkFiles, reveal: props.onRevealPath, openBrowser: (path) => { void openFilePreview(props.workspace || "", path); } }}>
+    <ReplySpeaker items={props.items} running={props.running} placeId={props.placeId} />
     <div
       className="prose-select relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       data-testid="conversation-column"
@@ -2025,6 +2027,7 @@ const ItemRow = memo(function ItemRow({
           <FinishCard ticket={String(shown.payload?.ticket || "")} finish={shown.payload.finish as Record<string, unknown>} />
         ) : null}
         {handoff ? <p className="mt-2 text-ui-footnote text-muted">{copy.transcript.needsYouHint}</p> : null}
+        {!streaming ? <ReadAloud text={shown.text} route="any" /> : null}
       </div>
     );
   }
@@ -2046,6 +2049,7 @@ const ItemRow = memo(function ItemRow({
           <Markdown text={!streaming && fileActions.linkFiles ? hidePaths(said) : said} streaming={streaming} rich={!!rich && !streaming} />
           {streaming ? null : <FilePathList text={shown.text} />}
         </div>
+        {!streaming && briefKind !== "brief" ? <ReadAloud text={said} /> : null}
         {briefKind === "speak" && !streaming && shown.payload ? <SpeakFeedback payload={shown.payload} /> : null}
         {briefKind === "brief" && shown.payload?.chip ? (
           <EventCard

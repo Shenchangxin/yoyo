@@ -167,6 +167,7 @@ const remoteMethods = <RemoteMethod>[
   RemoteMethod('localvoice.status', '其他', false, false, []),
   RemoteMethod('localvoice.transcribe', '其他', false, false, []),
   RemoteMethod('localvoice.unload', '其他', false, false, []),
+  RemoteMethod('localvoice.voice', '其他', false, false, []),
   RemoteMethod('logs.diagnose', '其他', false, false, ['limit', 'session']),
   RemoteMethod('logs.export', '其他', false, false, ['dest']),
   RemoteMethod('logs.frontend', '其他', false, false, ['events']),

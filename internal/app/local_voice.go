@@ -47,6 +47,11 @@ func (a *App) LocalVoice(ctx context.Context, op string, raw json.RawMessage) (a
 		return a.local.Transcribe(ctx, p.ID, p.Language, p.Audio)
 	case "speak":
 		return a.local.Speak(ctx, p.ID, p.Voice, p.Text)
+	case "voice":
+		if kind != "tts" {
+			return nil, fmt.Errorf("%s", localmodels.CodeModelUnknown)
+		}
+		return a.local.UseVoice(p.ID, p.Voice)
 	default:
 		return nil, fmt.Errorf("%s", localmodels.CodeModelUnknown)
 	}
@@ -55,7 +60,7 @@ func (a *App) LocalVoice(ctx context.Context, op string, raw json.RawMessage) (a
 // localTTS 在有一颗已经启动的朗读模型时，用它把文字读出来。
 // used 为假表示没有启动的朗读模型，调用方继续走原来的语音服务。
 // 启动了但没读出来时 used 为真，并带上错误，不再改去云端。
-func (a *App) localTTS(ctx context.Context, text string) ([]byte, string, bool, error) {
+func (a *App) localTTS(ctx context.Context, text, instructions string) ([]byte, string, bool, error) {
 	if a == nil || a.local == nil {
 		return nil, "", false, nil
 	}
@@ -75,12 +80,13 @@ func (a *App) localTTS(ctx context.Context, text string) ([]byte, string, bool, 
 	if !found {
 		return nil, "", false, nil
 	}
+	// DefaultVoice 已经叠过用户选定的音色。没选过时才是模型自带的那条。
 	voice := strings.TrimSpace(model.DefaultVoice)
 	if voice == "" && len(model.Voices) > 0 {
 		voice = strings.TrimSpace(model.Voices[0].ID)
 	}
 	text = clipRunes(strings.TrimSpace(text), 2000)
-	spoken, err := a.local.Speak(ctx, model.ID, voice, text)
+	spoken, err := a.local.SpeakWith(ctx, model.ID, voice, text, instructions)
 	if err != nil {
 		return nil, "", true, err
 	}

@@ -188,6 +188,8 @@ func minimaxEmotion(cue string) string {
 		return "angry"
 	case "surprised":
 		return "surprised"
+	case "shy", "thinking", "calm":
+		return "calm"
 	}
 	return ""
 }

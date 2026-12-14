@@ -11,6 +11,7 @@ import type { Item } from "../../lib/protocol";
 import { mergeItem, subscribeSession } from "../../lib/stream";
 import { processStartMs } from "../../lib/transcript-layout";
 import { ProcessGroup, useNow } from "./ProcessGroup";
+import { ReadAloud } from "../voice/ReadAloud";
 
 /** profileLabel explore、qa、implement 换成对应文案，其余返回空字符串。profile 转成小写，用来做分支。t 读取 subagentExplore、subagentQA、subagentImplement。 */
 function profileLabel(profile: string, t: { subagentExplore: string; subagentImplement: string; subagentQA: string }): string {
@@ -182,6 +183,7 @@ export const SubagentCard = memo(function SubagentCard({
           {letters.map((it) => (
             <div key={it.key} className="assistant-prose mt-1 min-w-0 text-muted">
               <Markdown text={it.text} quiet />
+              {!live ? <ReadAloud text={it.text} /> : null}
             </div>
           ))}
         </div>

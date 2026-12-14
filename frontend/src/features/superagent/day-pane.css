@@ -31,3 +31,90 @@
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--lift) 55%, transparent);
 }
+
+/* 简报语音条：日期那一行换成一条能点的声音。静止时是日期，准备和播放时换成状态。 */
+.brief-voice-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.brief-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  max-width: min(100%, 20rem);
+  padding: 0 14px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--foreground);
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+}
+.brief-voice:hover {
+  background: var(--lift);
+}
+.brief-voice[data-phase="making"],
+.brief-voice[data-phase="playing"] {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.brief-voice-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+}
+.brief-voice-wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+.brief-voice-wave i {
+  width: 2px;
+  height: var(--h);
+  transform-origin: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 42%, transparent);
+}
+.brief-voice-wave[data-live="1"] i {
+  background: var(--accent);
+  animation: brief-voice-bar 0.9s ease-in-out infinite;
+  animation-delay: var(--d);
+}
+.brief-voice-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brief-voice-spin {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--background) 35%, transparent);
+  border-top-color: var(--background);
+  border-radius: 999px;
+  animation: brief-voice-spin 0.7s linear infinite;
+}
+.brief-voice-note {
+  max-width: 18rem;
+  text-align: center;
+}
+@keyframes brief-voice-bar {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+@keyframes brief-voice-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brief-voice-wave[data-live="1"] i,
+  .brief-voice-spin {
+    animation: none;
+  }
+}

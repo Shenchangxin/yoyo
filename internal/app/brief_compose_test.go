@@ -10,25 +10,25 @@ import (
 )
 
 func TestParseTodayBriefTellsQuietFromBroken(t *testing.T) {
-	if cards, ok := parseTodayBrief(`今天没什么：{"cards":[]}`); !ok || len(cards) != 0 {
+	if cards, _, ok := parseTodayBrief(`今天没什么：{"cards":[]}`); !ok || len(cards) != 0 {
 		t.Fatalf("quiet = %v %v", cards, ok)
 	}
-	if _, ok := parseTodayBrief("模型没写 JSON"); ok {
+	if _, _, ok := parseTodayBrief("模型没写 JSON"); ok {
 		t.Fatal("prose is not a brief")
 	}
 	noisy := "先想一下 {\"step\":1}\n```json\n{\"cards\":[{\"id\":\"a\",\"title\":\"先回 Ada\",\"refs\":[\"tkt-3\",\"[d1]\",\"zz\"]}]}\n```\n还有 {}"
-	cards, ok := parseTodayBrief(noisy)
+	cards, _, ok := parseTodayBrief(noisy)
 	if !ok || len(cards) != 1 || len(cards[0].Refs) != 3 {
 		t.Fatalf("noisy = %+v %v", cards, ok)
 	}
-	if cards, ok := parseTodayBrief(`前言 {"x":{"y":1}} 正文 {"cards":[{"id":"b","title":"花括号}在字符串里"}]}`); !ok || len(cards) != 1 || cards[0].Title != "花括号}在字符串里" {
+	if cards, _, ok := parseTodayBrief(`前言 {"x":{"y":1}} 正文 {"cards":[{"id":"b","title":"花括号}在字符串里"}]}`); !ok || len(cards) != 1 || cards[0].Title != "花括号}在字符串里" {
 		t.Fatalf("balanced = %+v %v", cards, ok)
 	}
 	var many []string
 	for i := 0; i < 9; i++ {
 		many = append(many, `{"id":"c`+string(rune('0'+i))+`","title":"t"}`)
 	}
-	if cards, _ := parseTodayBrief(`{"cards":[` + strings.Join(many, ",") + `]}`); len(cards) != briefMaxCards {
+	if cards, _, _ := parseTodayBrief(`{"cards":[` + strings.Join(many, ",") + `]}`); len(cards) != briefMaxCards {
 		t.Fatalf("cap = %d", len(cards))
 	}
 }
@@ -87,7 +87,7 @@ func TestQuietBriefIsKeptButNotPushed(t *testing.T) {
 
 func TestParseTodayCardsKeepsGroundedShape(t *testing.T) {
 	raw := "```json\n{\"cards\":[{\"id\":\"job\",\"title\":\"简历还差目标岗位\",\"lede\":\"你刚问过投递\",\"layout\":\"evidence\",\"items\":[{\"title\":\"缺口\",\"detail\":\"方向和城市还没定\"}],\"primary\":\"补上再筛\",\"task\":\"按我上次说的找工作，先列还缺的条件\"},{\"id\":\"\",\"title\":\"丢掉\"}]}\n```"
-	cards, _ := parseTodayBrief(raw)
+	cards, _, _ := parseTodayBrief(raw)
 	if len(cards) != 1 || cards[0].ID != "job" || cards[0].Task == "" || cards[0].Layout != "evidence" {
 		t.Fatalf("%+v", cards)
 	}
@@ -113,7 +113,7 @@ func TestParseTodayCardsKeepsEveryCard(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		cards = append(cards, `{"id":"c`+string(rune('0'+i))+`","title":"第`+string(rune('0'+i))+`张","layout":"plain"}`)
 	}
-	got, _ := parseTodayBrief(`{"cards":[` + strings.Join(cards, ",") + `]}`)
+	got, _, _ := parseTodayBrief(`{"cards":[` + strings.Join(cards, ",") + `]}`)
 	if len(got) != 6 {
 		t.Fatalf("len %d", len(got))
 	}
@@ -121,7 +121,7 @@ func TestParseTodayCardsKeepsEveryCard(t *testing.T) {
 
 func TestParseTodayCardsKeepsLetterStatsAndNumbers(t *testing.T) {
 	raw := `{"cards":[{"id":"gap","title":"手上有的和还没有的","layout":"Letter","leftLabel":"有","rightLabel":"没有","items":[{"title":"概念","detail":"已起稿"}],"choices":[{"id":"city","title":"城市","detail":"还没定"}]},{"id":"n","title":"数得出来","layout":"stats","stats":[{"label":"工程","value":3},{"label":"空","value":""}]},{"id":"odd","title":"交给界面","layout":"poster"}]}`
-	got, _ := parseTodayBrief(raw)
+	got, _, _ := parseTodayBrief(raw)
 	if len(got) != 3 {
 		t.Fatalf("%+v", got)
 	}
@@ -133,5 +133,20 @@ func TestParseTodayCardsKeepsLetterStatsAndNumbers(t *testing.T) {
 	}
 	if got[2].Layout != "" {
 		t.Fatalf("layout %q", got[2].Layout)
+	}
+}
+
+func TestParseTodayBriefKeepsSpokenSummary(t *testing.T) {
+	cards, summary, ok := parseTodayBrief(`{"summary":"今天先回 Ada。简历还差岗位。","cards":[{"id":"a","title":"先回 Ada"}]}`)
+	if !ok || len(cards) != 1 || summary != "今天先回 Ada。简历还差岗位。" {
+		t.Fatalf("%q %+v %v", summary, cards, ok)
+	}
+	_, summary, ok = parseTodayBrief(`{"summary":"` + strings.Repeat("啊", 240) + `","cards":[]}`)
+	if !ok || len([]rune(summary)) != 200 {
+		t.Fatalf("len %d ok %v", len([]rune(summary)), ok)
+	}
+	_, summary, ok = parseTodayBrief("{\"summary\":\"**今天**\\n先回\",\"cards\":[]}")
+	if !ok || summary != "今天 先回" {
+		t.Fatalf("cleaned %q", summary)
 	}
 }

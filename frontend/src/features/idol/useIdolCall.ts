@@ -10,7 +10,7 @@ import { useCopy } from "../../lib/i18n";
 import { asArray, str } from "../../lib/normalize";
 import { idolError, isCooling, type IdolErrors } from "./model";
 import { cueMood, standMood } from "./stand";
-import { localLanes, transcribeLocal, wavBase64 } from "../voice/talk";
+import { localLanes, playTalk, stopTalkAudio, talkActive, transcribeLocal, wavBase64 } from "../voice/talk";
 
 /** CallPhase 是通话阶段：拨号、听、想、说、结束或关掉。 */
 export type CallPhase = "dialing" | "listening" | "thinking" | "speaking" | "ended" | "off";
@@ -63,14 +63,12 @@ type Outcome = { kind: "done" } | { kind: "followOn"; text: string } | { kind: "
 
 /** 安静时一句话算开口的音量（均方根）。 */
 const SPEECH_RMS = 0.025;
-/** 她正在出声时，开口插话要达到的音量。 */
-const BARGE_RMS = 0.07;
-/** 她正在出声时，插话的声音要持续多久才算数。 */
-const BARGE_MS = 280;
+/** 她正在出声时，插话要明显盖过外放。太低的话，喇叭漏进麦克风会把她自己的字掐掉。 */
+const BARGE_RMS = 0.16;
+/** 她正在出声时，插话要持续这么久才算数。外放的余音往往更短。 */
+const BARGE_MS = 480;
 
 let primed: AudioContext | null = null;
-let liveAudio: HTMLAudioElement | null = null;
-let playing = false;
 
 /** primeCallAudio 提前建好并恢复音频上下文，供之后播放使用。 */
 export function primeCallAudio() {
@@ -363,7 +361,7 @@ export function useIdolCall(opts: Opts) {
       turn.decided = late ? "interrupt" : "followOn";
       void api.idolCall(late ? "turn_stop" : "turn_cancel", { id }).catch(() => {});
       stopSpeak.current = true;
-      liveAudio?.pause();
+      stopTalkAudio();
     };
 
     const fetching = (async () => {
@@ -397,8 +395,8 @@ export function useIdolCall(opts: Opts) {
       monitor = capture(run.stream, {
         idolId: run.idolId,
         stop: () => monitorOff || run.stop,
-        threshold: () => (playing ? BARGE_RMS : SPEECH_RMS * 1.4),
-        onsetMs: playing ? BARGE_MS : 180,
+        threshold: () => (talkActive() ? BARGE_RMS : SPEECH_RMS * 1.4),
+        onsetMs: 180,
         maxWaitMs: 0,
         onStart: () => {
           monitorHeard = true;
@@ -425,6 +423,7 @@ export function useIdolCall(opts: Opts) {
 
     let i = 0;
     while (!run.stop && !turn.decided) {
+      if (stopSpeak.current) break;
       if (i < segs.length) {
         const seg = segs[i];
         const url = await audio[i];
@@ -553,7 +552,7 @@ export function useIdolCall(opts: Opts) {
     run.closed = true;
     run.stop = true;
     stopSpeak.current = true;
-    liveAudio?.pause();
+    stopTalkAudio();
     run.stream?.getTracks().forEach((t) => t.stop());
     run.stream = null;
     const sec = Math.round((Date.now() - run.started) / 1000);
@@ -578,6 +577,15 @@ export function useIdolCall(opts: Opts) {
     stopRun(run, true);
   }
 
+  /** 停下她正在想或正在说的这一轮，输入框留着，通话不挂。 */
+  function stopTalking() {
+    stopSpeak.current = true;
+    stopTalkAudio();
+    setPhase((p) => (p === "thinking" || p === "speaking" ? "listening" : p));
+    const run = runRef.current;
+    if (run?.turnId) void api.idolCall("turn_stop", { id: run.turnId }).catch(() => {});
+  }
+
   /** 把输入框里的文字交给这一通：她在想时是补充，在说时打断她，空闲时成为下一轮。 */
   function sendDraft() {
     const text = draft.trim();
@@ -590,7 +598,7 @@ export function useIdolCall(opts: Opts) {
 
   return {
     phase, caption, notice, elapsed, muteMic, setMuteMic, muteSpk, setMuteSpk,
-    textOnly, draft, setDraft, sendDraft, hangup, who, emotion,
+    textOnly, draft, setDraft, sendDraft, stopTalking, hangup, who, emotion,
   };
 }
 
@@ -638,8 +646,9 @@ async function capture(stream: MediaStream, opts: CaptureOpts): Promise<{ text: 
     }
     const rms = Math.sqrt(sum / data.length);
     if (!heard) {
+      const need = talkActive() ? BARGE_MS : opts.onsetMs;
       loud = rms > opts.threshold() ? loud + 60 : 0;
-      if (loud >= opts.onsetMs) {
+      if (loud >= need) {
         heard = true;
         heardAt = Date.now();
         opts.onStart?.();
@@ -676,43 +685,9 @@ function fileFor(mime: string): string {
   return "audio.webm";
 }
 
-/** 播放一段音频；电话音质时只留 300 到 3400 赫兹，像隔着听筒。 */
+/** 播放一段音频；电话音质时只留 300 到 3400 赫兹，像隔着听筒。播不出来就跳过这一句，通话继续。 */
 function play(url: string, phone: boolean): Promise<void> {
-  return new Promise((resolve) => {
-    const el = new Audio(url);
-    liveAudio = el;
-    playing = true;
-    let ctx: AudioContext | null = null;
-    let over = false;
-    /** 这段播完、被停下或失败就结束等待，并清掉当前播放。暂停和播完会各来一次，只算第一次。 */
-    const done = () => {
-      if (over) return;
-      over = true;
-      if (liveAudio === el) {
-        liveAudio = null;
-        playing = false;
-      }
-      if (ctx && ctx !== primed) void ctx.close();
-      resolve();
-    };
-    el.onended = done;
-    el.onerror = done;
-    el.onpause = done;
-    if (phone) {
-      ctx = primed || new AudioContext();
-      const node = ctx.createMediaElementSource(el);
-      const low = ctx.createBiquadFilter();
-      low.type = "highpass";
-      low.frequency.value = 300;
-      const high = ctx.createBiquadFilter();
-      high.type = "lowpass";
-      high.frequency.value = 3400;
-      node.connect(low);
-      low.connect(high);
-      high.connect(ctx.destination);
-    }
-    void el.play().catch(done);
-  });
+  return playTalk(url, { phone }).catch(() => undefined);
 }
 
 /** 只看文字时一段字幕停留多久：按每秒 5 个字，最短 1.5 秒，最长 8 秒。 */

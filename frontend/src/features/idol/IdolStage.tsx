@@ -25,7 +25,8 @@ import {
 import { takeIdolFocus } from "./focus";
 import { warmStand } from "./stand/StandView";
 import { primeCallAudio, useIdolCall } from "./useIdolCall";
-import { playTalk } from "../voice/talk";
+import { primeAudio } from "../voice/talk";
+import { playIdolSpeech } from "./speech";
 
 const emptyHistory: History = { current: null, past: [] };
 
@@ -292,14 +293,11 @@ export function IdolStage() {
     if (spoken == null) return null;
     if (!spoken) return "";
     try {
-      const out = await api.idolCall("speak", { idol_id: sel, text: spoken });
-      const audio = str(out?.audio);
-      if (!audio) return spoken;
-      await playTalk(`data:${str(out?.content_type) || "audio/wav"};base64,${audio}`);
-      return false;
+      if (await playIdolSpeech(sel, spoken)) return false;
     } catch {
       return spoken;
     }
+    return spoken;
   }
 
   /** 等她交给 Yoyo 的事办完，转述写进对话后刷新。离开这一页也没关系，服务端照样会写进去。 */
@@ -342,6 +340,7 @@ export function IdolStage() {
 
   /** 开始或回到这一位的通话；被冷却、结束或只读挡住时只留下提示。id 为假时用 sel。 */
   function startCall(id?: string) {
+    primeAudio();
     const target = id || sel;
     const idol = (snap?.idols || []).find((i) => i.id === target);
     if (!idol) return;
@@ -531,6 +530,7 @@ export function IdolStage() {
                     onMuteSpk={() => call.setMuteSpk((v) => !v)}
                     onDraft={call.setDraft}
                     onSend={call.sendDraft}
+                    onStop={call.stopTalking}
                     onHangup={call.hangup}
                     onCollapse={() => { setCallOpen(false); void refreshTalk(sel); }}
                   />
@@ -552,7 +552,12 @@ export function IdolStage() {
                   giftNames={giftNames}
                   onText={setText}
                   onWork={setWork}
-                  onSend={() => void send()}
+                  onSend={() => {
+                    primeAudio();
+                    void send().then((spoken) => {
+                      if (spoken && sel) void playIdolSpeech(sel, spoken, { localOnly: true }).catch(() => undefined);
+                    });
+                  }}
                   onVoice={(heard) => voiceTurn(heard)}
                   onNewChat={() => void api.idolCall("new_conversation", { idol_id: current.id }).then(() => { setViewing(""); return refreshTalk(current.id); }).catch((e) => setNotice(idolError(e, c)))}
                   onOpenGifts={() => setPanel("gifts")}

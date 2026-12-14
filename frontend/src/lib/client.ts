@@ -3943,7 +3943,7 @@ export type TodayCard = {
 
 /** composeToday 用画像、记忆、感知和最近对话写这一档简报。slot 取 morning 或 evening。
  *  woven 为真时 cards 是正文；quiet 为真表示确实没有值得写的事；两者都为假表示这一次没写成，稍后再试。 */
-export function composeToday(slot: string): Promise<{ cards?: TodayCard[]; woven?: boolean; quiet?: boolean; pending?: boolean }> {
+export function composeToday(slot: string): Promise<{ cards?: TodayCard[]; woven?: boolean; quiet?: boolean; pending?: boolean; summary?: string }> {
   return imCall("ComposeToday", [slot], "/api/today/brief", {
     method: "POST",
     body: JSON.stringify({ slot }),

@@ -521,6 +521,7 @@ export function quietBrief(labels: { kicker: string; title: string; lede: string
     }],
     picked: {},
     woven: true,
+    summary: spokenJoin([labels.title, labels.lede].map((part) => part.trim()).filter(Boolean), labels.title),
   };
 }
 
@@ -530,12 +531,13 @@ export function refStatus(ref: BriefRef, tickets: Pick<Ticket, "id" | "stage">[]
   return tickets.find((ticket) => ticket.id === ref.target)?.stage === "ended" ? "ended" : "";
 }
 
-/** MorningBrief 是一叠卡。picked 只记住点过哪一个按钮。 */
+/** MorningBrief 是一叠卡。picked 只记住点过哪一个按钮。summary 是给耳朵听的短汇报。 */
 export type MorningBrief = {
   cards: BriefCard[];
   picked: Record<string, string>;
   welcome?: boolean;
   woven?: boolean;
+  summary?: string;
 };
 
 /** BRIEF_VERSION 只标记现在的写法。同一天已经写下的简报不因版本变化重写。 */
@@ -899,7 +901,8 @@ export function parseStoredBrief(raw: string | null, day: string): MorningBrief 
     const body = JSON.parse(raw) as { v?: unknown; day?: unknown; brief?: MorningBrief };
     if (body.day !== day || !body.brief || !Array.isArray(body.brief.cards) || body.brief.cards.length < 1) return null;
     const picked = body.brief.picked && typeof body.brief.picked === "object" ? body.brief.picked : {};
-    return { cards: body.brief.cards, picked, welcome: body.brief.welcome === true, woven: body.brief.woven === true };
+    const summary = typeof body.brief.summary === "string" ? body.brief.summary.trim() : "";
+    return { cards: body.brief.cards, picked, welcome: body.brief.welcome === true, woven: body.brief.woven === true, ...(summary ? { summary } : {}) };
   } catch {
     return null;
   }
@@ -908,6 +911,30 @@ export function parseStoredBrief(raw: string | null, day: string): MorningBrief 
 /** serializeStoredBrief 把当天的简报收成一行。 */
 export function serializeStoredBrief(day: string, brief: MorningBrief): string {
   return JSON.stringify({ v: BRIEF_VERSION, day, brief });
+}
+
+/** spokenBrief 是语音条要念的那一句。新简报用生成时写下的短汇报，旧简报用前几张卡的判断。 */
+export function spokenBrief(brief: MorningBrief | null | undefined): string {
+  if (!brief) return "";
+  const saved = brief.summary?.replace(/\s+/g, " ").trim() || "";
+  if (saved) return clipSpoken(saved);
+  const parts = brief.cards.slice(0, 3).map((card) => {
+    const title = card.title?.trim() || "";
+    const lede = card.lede?.trim() || "";
+    if (title && lede) return spokenJoin([title, lede], title);
+    return title || lede;
+  }).filter(Boolean);
+  return clipSpoken(spokenJoin(parts, parts[0] || ""));
+}
+
+function spokenJoin(parts: string[], sample: string): string {
+  const sep = /[\u4e00-\u9fff]/.test(sample) ? "。" : ". ";
+  return parts.filter(Boolean).join(sep);
+}
+
+function clipSpoken(text: string): string {
+  const chars = Array.from(text);
+  return chars.length > 200 ? chars.slice(0, 200).join("") : text;
 }
 
 /** briefPrompt 是点某个按钮后放进输入框的文字。旧卡没有写好的任务时，用标题和条目拼一条。 */

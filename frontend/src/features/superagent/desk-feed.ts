@@ -300,7 +300,8 @@ async function wovenBrief(slot: BriefSlot): Promise<MorningBrief | "pending" | "
   if (!raw?.woven || !raw.cards?.length) return null;
   const cards = raw.cards.filter((card) => card.id && card.title).map(briefCard);
   if (!cards.length) return null;
-  return { cards, picked: {}, woven: true };
+  const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+  return { cards, picked: {}, woven: true, ...(summary ? { summary } : {}) };
 }
 
 function briefCard(card: TodayCard): BriefCard {

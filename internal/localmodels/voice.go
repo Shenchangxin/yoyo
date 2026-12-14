@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,13 +19,19 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	speechStatusSchema = "localmodels.speech-status/v1"
 	ttsStatusSchema    = "localmodels.tts-status/v1"
+	ttsVoicesSchema    = "localmodels.tts-voices/v1"
 	speechEventSchema  = "localmodels.speech-event/v1"
 	ttsEventSchema     = "localmodels.tts-event/v1"
+	// speakChunkWeight 是一块音频的硬上限，跟 Linger 的十几秒预算一样。中文一个字按 3.5 计。
+	speakChunkWeight = 300.0
+	// speakPackWeight 是实际交给模型的一块。Kokoro 一类整句合成，句子一长就会从中间丢字，所以按短句来切。
+	speakPackWeight = 140.0
 
 	codeSpeechUnsupported = "SPEECH_UNSUPPORTED"
 	codeTtsUnsupported    = "TTS_UNSUPPORTED"
@@ -132,13 +139,16 @@ type lane struct {
 	endpoint string
 	keyFile  string
 	rev      int64
+	// voices 记下 tts voices 拉回来的音色。status 不带音色时不再每次再问一遍。
+	voices map[string][]VoiceOption
 }
 
 func newLane(lib *Library, kind string) *lane {
 	return &lane{
 		lib: lib, kind: kind,
 		jobs: map[string]*running{}, overlays: map[string]overlay{},
-		view: VoiceView{Kind: kind, Models: []VoiceModel{}},
+		voices: map[string][]VoiceOption{},
+		view:   VoiceView{Kind: kind, Models: []VoiceModel{}},
 	}
 }
 
@@ -182,6 +192,8 @@ func voiceArgs(kind, base string, action voiceAction) []string {
 		return append(args, action.Name, action.Model, "--base-dir", base, "--json")
 	case "unload":
 		return append(args, "unload", "--base-dir", base, "--json")
+	case "voices":
+		return append(args, "voices", "--base-dir", base, "--model", action.Model, "--json")
 	default:
 		return append(args, "status", "--base-dir", base, "--json")
 	}
@@ -274,10 +286,15 @@ func (l *Library) Transcribe(ctx context.Context, modelID, language, audioB64 st
 
 // Speak 把文字交给已经启动的朗读 sidecar，返回音频。没有启动时不自行拉起。
 func (l *Library) Speak(ctx context.Context, modelID, voice, text string) (Spoken, error) {
+	return l.SpeakWith(ctx, modelID, voice, text, "")
+}
+
+// SpeakWith 和 Speak 一样，instructions 非空时一并交给认得语气的 sidecar。
+func (l *Library) SpeakWith(ctx context.Context, modelID, voice, text, instructions string) (Spoken, error) {
 	if l == nil || l.tts == nil {
 		return Spoken{}, errors.New("local models are closed")
 	}
-	return l.tts.speak(ctx, modelID, voice, text)
+	return l.tts.speak(ctx, modelID, voice, text, instructions)
 }
 
 func (n *lane) start(ctx context.Context, action voiceAction, state string) (VoiceView, error) {
@@ -517,6 +534,9 @@ func (n *lane) refresh(ctx context.Context) error {
 		endpoint = ""
 		key = ""
 	}
+	if n.kind == "tts" {
+		n.attachVoices(ctx, &view)
+	}
 	n.mu.Lock()
 	n.view = view
 	n.endpoint = endpoint
@@ -561,6 +581,10 @@ func (n *lane) clear(id string) {
 }
 
 func (n *lane) snapshot() VoiceView {
+	var choices map[string]string
+	if n.kind == "tts" && n.lib != nil {
+		choices = n.lib.voiceChoices()
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.rev++
@@ -596,6 +620,12 @@ func (n *lane) snapshot() VoiceView {
 		}
 		if over.detail != "" {
 			view.Models[i].ErrorDetail = over.detail
+		}
+	}
+	for i := range view.Models {
+		voice := choices[view.Models[i].ID]
+		if voiceFits(view.Models[i], voice) {
+			view.Models[i].DefaultVoice = voice
 		}
 	}
 	return view
@@ -674,7 +704,7 @@ func (n *lane) transcribe(ctx context.Context, modelID, language, audioB64 strin
 	return postTranscription(ctx, endpoint, token, modelID, language, wav)
 }
 
-func (n *lane) speak(ctx context.Context, modelID, voice, text string) (Spoken, error) {
+func (n *lane) speak(ctx context.Context, modelID, voice, text, instructions string) (Spoken, error) {
 	if !ValidModelID(modelID) {
 		return Spoken{}, fmt.Errorf("%s", CodeModelUnknown)
 	}
@@ -690,7 +720,43 @@ func (n *lane) speak(ctx context.Context, modelID, voice, text string) (Spoken, 
 	if err != nil {
 		return Spoken{}, err
 	}
-	return postSpeech(ctx, endpoint, token, modelID, voice, text)
+	if voice == "" {
+		voice = n.pickVoice(modelID)
+	}
+	parts := splitSpeak(text)
+	if len(parts) == 0 {
+		return Spoken{}, fmt.Errorf("%s", codeVoiceUnknown)
+	}
+	clips := make([][]byte, 0, len(parts))
+	contentType := "audio/wav"
+	for _, part := range parts {
+		audio, partType, err := postSpeech(ctx, endpoint, token, modelID, voice, part, instructions)
+		if err != nil {
+			return Spoken{}, err
+		}
+		clips = append(clips, audio)
+		if partType != "" {
+			contentType = partType
+		}
+	}
+	audio := clips[0]
+	if len(clips) > 1 {
+		joined, ok := joinWav(withSpeakGaps(clips))
+		if !ok {
+			return Spoken{}, fmt.Errorf("%s", CodeToolFailed)
+		}
+		audio = joined
+		contentType = "audio/wav"
+	}
+	if len(audio) > maxVoiceAudioBytes {
+		return Spoken{}, fmt.Errorf("%s", codeAudioTooLarge)
+	}
+	return Spoken{
+		AudioBase64: base64.StdEncoding.EncodeToString(audio),
+		ContentType: contentType,
+		Model:       modelID,
+		Voice:       voice,
+	}, nil
 }
 
 func (n *lane) readyEndpoint(ctx context.Context, modelID string) (string, string, error) {
@@ -811,52 +877,47 @@ func postTranscription(ctx context.Context, endpoint, token, modelID, language s
 	return out, nil
 }
 
-func postSpeech(ctx context.Context, endpoint, token, modelID, voice, text string) (Spoken, error) {
+func postSpeech(ctx context.Context, endpoint, token, modelID, voice, text, instructions string) ([]byte, string, error) {
 	payload := map[string]any{"model": modelID, "input": text, "response_format": "wav", "stream": false}
 	if voice != "" {
 		payload["voice"] = voice
 	}
+	if instructions = strings.TrimSpace(instructions); instructions != "" {
+		payload["instructions"] = instructions
+	}
 	rawBody, err := json.Marshal(payload)
 	if err != nil {
-		return Spoken{}, err
+		return nil, "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/v1/audio/speech", bytes.NewReader(rawBody))
 	if err != nil {
-		return Spoken{}, err
+		return nil, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := voiceClient.Do(req)
 	if err != nil {
-		return Spoken{}, fmt.Errorf("%s", CodeToolFailed)
+		return nil, "", fmt.Errorf("%s", CodeToolFailed)
 	}
 	defer resp.Body.Close()
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, maxVoiceAudioBytes+1))
 	if err != nil {
-		return Spoken{}, fmt.Errorf("%s", CodeToolFailed)
+		return nil, "", fmt.Errorf("%s", CodeToolFailed)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Spoken{}, voiceHTTPError(resp.StatusCode, audio)
+		return nil, "", voiceHTTPError(resp.StatusCode, audio)
 	}
 	if len(audio) == 0 {
-		return Spoken{}, fmt.Errorf("%s", CodeToolFailed)
+		return nil, "", fmt.Errorf("%s", CodeToolFailed)
 	}
 	if len(audio) > maxVoiceAudioBytes {
-		return Spoken{}, fmt.Errorf("%s", codeAudioTooLarge)
+		return nil, "", fmt.Errorf("%s", codeAudioTooLarge)
 	}
 	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
-	if contentType == "" {
-		contentType = "audio/wav"
-	}
 	if i := strings.Index(contentType, ";"); i >= 0 {
 		contentType = strings.TrimSpace(contentType[:i])
 	}
-	return Spoken{
-		AudioBase64: base64.StdEncoding.EncodeToString(audio),
-		ContentType: contentType,
-		Model:       modelID,
-		Voice:       voice,
-	}, nil
+	return speechPayload(contentType, audio)
 }
 
 func voiceHTTPError(status int, raw []byte) error {
@@ -960,33 +1021,30 @@ type voiceStatusDoc struct {
 		ModelID *string `json:"model_id"`
 	} `json:"config"`
 	Runtime *struct {
-		State       string  `json:"state"`
-		BaseURL     string  `json:"base_url"`
-		KeyFile     string  `json:"key_file"`
-		ActiveModel *string `json:"active_model"`
+		State        string  `json:"state"`
+		BaseURL      string  `json:"base_url"`
+		KeyFile      string  `json:"key_file"`
+		ActiveModel  *string `json:"active_model"`
+		DefaultVoice *string `json:"default_voice"`
 	} `json:"runtime"`
 	Models []json.RawMessage `json:"models"`
 }
 
 type voiceModelDoc struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Engine        string   `json:"engine"`
-	Languages     []string `json:"languages"`
-	QualityRating string   `json:"quality_rating"`
-	DiskBytes     uint64   `json:"disk_size_bytes"`
-	VRAMBytes     uint64   `json:"vram_estimate_bytes"`
-	RAMBytes      uint64   `json:"ram_estimate_bytes"`
-	GPUSupported  bool     `json:"gpu_supported"`
-	State         string   `json:"state"`
-	Active        bool     `json:"active"`
-	DefaultVoice  *string  `json:"default_voice"`
-	Voices        []struct {
-		ID       string  `json:"id"`
-		Name     string  `json:"name"`
-		Language *string `json:"language"`
-	} `json:"voices"`
-	Download *struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Engine        string            `json:"engine"`
+	Languages     []string          `json:"languages"`
+	QualityRating string            `json:"quality_rating"`
+	DiskBytes     uint64            `json:"disk_size_bytes"`
+	VRAMBytes     uint64            `json:"vram_estimate_bytes"`
+	RAMBytes      uint64            `json:"ram_estimate_bytes"`
+	GPUSupported  bool              `json:"gpu_supported"`
+	State         string            `json:"state"`
+	Active        bool              `json:"active"`
+	DefaultVoice  *string           `json:"default_voice"`
+	Voices        []json.RawMessage `json:"voices"`
+	Download      *struct {
 		Step           string `json:"step"`
 		DoneBytes      uint64 `json:"done_bytes"`
 		TotalBytes     uint64 `json:"total_bytes"`
@@ -1015,13 +1073,16 @@ func ParseVoiceStatus(kind string, raw []byte) (VoiceView, string, string, error
 		return VoiceView{}, "", "", fmt.Errorf("voice status schema is %q", doc.Schema)
 	}
 	view := VoiceView{Kind: kind, Available: true, ToolVersion: clip(strings.TrimSpace(doc.ToolVersion), 64), Models: []VoiceModel{}}
-	var endpoint, key string
+	var endpoint, key, runtimeVoice string
 	if doc.Runtime != nil {
 		view.RuntimeState = clip(strings.TrimSpace(doc.Runtime.State), 32)
 		endpoint = strings.TrimSpace(doc.Runtime.BaseURL)
 		key = strings.TrimSpace(doc.Runtime.KeyFile)
 		if doc.Runtime.ActiveModel != nil && ValidModelID(*doc.Runtime.ActiveModel) {
 			view.ActiveModel = *doc.Runtime.ActiveModel
+		}
+		if doc.Runtime.DefaultVoice != nil && validVoiceID(*doc.Runtime.DefaultVoice) {
+			runtimeVoice = *doc.Runtime.DefaultVoice
 		}
 	}
 	if view.ActiveModel == "" && doc.Config != nil && doc.Config.ModelID != nil && ValidModelID(*doc.Config.ModelID) {
@@ -1055,18 +1116,18 @@ func ParseVoiceStatus(kind string, raw []byte) (VoiceView, string, string, error
 		if row.DefaultVoice != nil && validVoiceID(*row.DefaultVoice) {
 			model.DefaultVoice = *row.DefaultVoice
 		}
-		for _, voice := range row.Voices {
-			if len(model.Voices) >= 64 || !validVoiceID(voice.ID) {
+		for _, rawVoice := range row.Voices {
+			if len(model.Voices) >= 64 {
+				break
+			}
+			opt, ok := parseVoiceOption(rawVoice)
+			if !ok {
 				continue
 			}
-			opt := VoiceOption{ID: voice.ID, Name: clip(strings.TrimSpace(voice.Name), 128)}
-			if opt.Name == "" {
-				opt.Name = opt.ID
-			}
-			if voice.Language != nil {
-				opt.Language = clip(strings.TrimSpace(*voice.Language), 32)
-			}
 			model.Voices = append(model.Voices, opt)
+		}
+		if model.DefaultVoice == "" && runtimeVoice != "" && (model.ID == view.ActiveModel || model.Active || model.State == "loaded") {
+			model.DefaultVoice = runtimeVoice
 		}
 		if row.Download != nil && row.State == "downloading" {
 			model.DoneBytes = int64(row.Download.DoneBytes)
@@ -1175,4 +1236,559 @@ func pathListHas(list, target string) bool {
 		}
 	}
 	return false
+}
+
+func parseVoiceOption(raw json.RawMessage) (VoiceOption, bool) {
+	var id string
+	if json.Unmarshal(raw, &id) == nil && validVoiceID(id) {
+		return VoiceOption{ID: id, Name: id}, true
+	}
+	var voice struct {
+		ID       string  `json:"id"`
+		Name     string  `json:"name"`
+		Language *string `json:"language"`
+	}
+	if json.Unmarshal(raw, &voice) != nil || !validVoiceID(voice.ID) {
+		return VoiceOption{}, false
+	}
+	opt := VoiceOption{ID: voice.ID, Name: clip(strings.TrimSpace(voice.Name), 128)}
+	if opt.Name == "" {
+		opt.Name = opt.ID
+	}
+	if voice.Language != nil {
+		opt.Language = clip(strings.TrimSpace(*voice.Language), 32)
+	}
+	return opt, true
+}
+
+func (n *lane) pickVoice(id string) string {
+	var choices map[string]string
+	if n.lib != nil {
+		choices = n.lib.voiceChoices()
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, model := range n.view.Models {
+		if model.ID != id {
+			continue
+		}
+		if voiceFits(model, choices[id]) {
+			return choices[id]
+		}
+		if validVoiceID(model.DefaultVoice) {
+			return model.DefaultVoice
+		}
+		if len(model.Voices) > 0 && validVoiceID(model.Voices[0].ID) {
+			return model.Voices[0].ID
+		}
+	}
+	return ""
+}
+
+// UseVoice 记住这颗朗读模型要用的音色。会话、偶像和其他朗读都读这份选择，重启以后还在。
+// 音色不在这颗模型的目录里时不记。模型还没出现在目录里时也不记。
+func (l *Library) UseVoice(modelID, voice string) (VoiceView, error) {
+	if l == nil || l.tts == nil {
+		return VoiceView{}, fmt.Errorf("%s", CodeModelUnknown)
+	}
+	if !ValidModelID(modelID) || !validVoiceID(voice) {
+		return VoiceView{}, fmt.Errorf("%s", codeVoiceUnknown)
+	}
+	view := l.tts.snapshot()
+	found := false
+	for _, model := range view.Models {
+		if model.ID != modelID {
+			continue
+		}
+		found = true
+		if len(model.Voices) > 0 && !voiceFits(model, voice) {
+			return VoiceView{}, fmt.Errorf("%s", codeVoiceUnknown)
+		}
+	}
+	if !found {
+		return VoiceView{}, fmt.Errorf("%s", codeVoiceUnknown)
+	}
+	if err := l.saveVoice(modelID, voice); err != nil {
+		return VoiceView{}, err
+	}
+	return l.tts.snapshot(), nil
+}
+
+func voiceFits(model VoiceModel, voice string) bool {
+	if !validVoiceID(voice) {
+		return false
+	}
+	if len(model.Voices) == 0 {
+		return true
+	}
+	for _, opt := range model.Voices {
+		if opt.ID == voice {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Library) voiceFile() string {
+	return filepath.Join(l.root, "state", "tts-voices.json")
+}
+
+func (l *Library) voiceChoices() map[string]string {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ensureChoicesLocked()
+	out := make(map[string]string, len(l.choices))
+	for id, voice := range l.choices {
+		out[id] = voice
+	}
+	return out
+}
+
+func (l *Library) saveVoice(modelID, voice string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ensureChoicesLocked()
+	if l.choices == nil {
+		l.choices = map[string]string{}
+	}
+	l.choices[modelID] = voice
+	return l.writeChoicesLocked()
+}
+
+func (l *Library) ensureChoicesLocked() {
+	if l.choicesLoaded {
+		return
+	}
+	l.choicesLoaded = true
+	l.choices = map[string]string{}
+	raw, err := os.ReadFile(l.voiceFile())
+	if err != nil {
+		return
+	}
+	var doc map[string]string
+	if json.Unmarshal(raw, &doc) != nil {
+		return
+	}
+	for id, voice := range doc {
+		if ValidModelID(id) && validVoiceID(voice) {
+			l.choices[id] = voice
+		}
+	}
+}
+
+func (l *Library) writeChoicesLocked() error {
+	if strings.TrimSpace(l.root) == "" {
+		return fmt.Errorf("%s", CodeToolFailed)
+	}
+	if err := os.MkdirAll(filepath.Dir(l.voiceFile()), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(l.choices, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	return os.WriteFile(l.voiceFile(), raw, 0o644)
+}
+
+// attachVoices 在 status 没带音色时，用 localmodels tts voices 补上。Linger 也是这样拿目录的。
+func (n *lane) attachVoices(ctx context.Context, view *VoiceView) {
+	if n == nil || view == nil {
+		return
+	}
+	for i := range view.Models {
+		model := &view.Models[i]
+		if len(model.Voices) > 0 {
+			n.storeVoices(model.ID, model.Voices)
+			continue
+		}
+		if cached, ok := n.cachedVoices(model.ID); ok {
+			model.Voices = cached
+			if model.DefaultVoice == "" && len(cached) > 0 {
+				model.DefaultVoice = cached[0].ID
+			}
+			continue
+		}
+		if model.State != "idle" && model.State != "loaded" {
+			continue
+		}
+		voices, err := n.fetchVoices(ctx, model.ID)
+		if err != nil {
+			continue
+		}
+		n.storeVoices(model.ID, voices)
+		model.Voices = voices
+		if model.DefaultVoice == "" && len(voices) > 0 {
+			model.DefaultVoice = voices[0].ID
+		}
+	}
+}
+
+func (n *lane) cachedVoices(id string) ([]VoiceOption, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	voices, ok := n.voices[id]
+	if !ok {
+		return nil, false
+	}
+	return append([]VoiceOption(nil), voices...), true
+}
+
+func (n *lane) storeVoices(id string, voices []VoiceOption) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.voices == nil {
+		n.voices = map[string][]VoiceOption{}
+	}
+	n.voices[id] = append([]VoiceOption(nil), voices...)
+}
+
+func (n *lane) fetchVoices(ctx context.Context, id string) ([]VoiceOption, error) {
+	if !ValidModelID(id) || n.lib == nil {
+		return nil, fmt.Errorf("%s", CodeModelUnknown)
+	}
+	out, code, err := n.lib.runVoice(ctx, n.kind, n.command(voiceAction{Name: "voices", Model: id}), nil)
+	if err != nil || code != 0 {
+		return nil, fmt.Errorf("%s", CodeToolFailed)
+	}
+	return parseTtsVoices([]byte(out))
+}
+
+func parseTtsVoices(raw []byte) ([]VoiceOption, error) {
+	raw = lastJSONObject(raw)
+	var doc struct {
+		Schema string            `json:"schema"`
+		OK     *bool             `json:"ok"`
+		Voices []json.RawMessage `json:"voices"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Schema != ttsVoicesSchema {
+		return nil, fmt.Errorf("%s", CodeToolFailed)
+	}
+	if doc.OK != nil && !*doc.OK {
+		return nil, fmt.Errorf("%s", CodeToolFailed)
+	}
+	out := make([]VoiceOption, 0, len(doc.Voices))
+	for _, rawVoice := range doc.Voices {
+		if len(out) >= 64 {
+			break
+		}
+		opt, ok := parseVoiceOption(rawVoice)
+		if ok {
+			out = append(out, opt)
+		}
+	}
+	return out, nil
+}
+
+func speechPayload(contentType string, raw []byte) ([]byte, string, error) {
+	if contentType == "" {
+		contentType = "audio/wav"
+	}
+	if len(raw) == 0 || raw[0] != '{' {
+		return raw, contentType, nil
+	}
+	var doc struct {
+		Audio       string `json:"audio"`
+		AudioBase64 string `json:"audio_base64"`
+		Data        string `json:"data"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return raw, contentType, nil
+	}
+	encoded := strings.TrimSpace(doc.Audio)
+	if encoded == "" {
+		encoded = strings.TrimSpace(doc.AudioBase64)
+	}
+	if encoded == "" {
+		encoded = strings.TrimSpace(doc.Data)
+	}
+	if encoded == "" {
+		return raw, contentType, nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(decoded) == 0 {
+		return nil, "", fmt.Errorf("%s", CodeToolFailed)
+	}
+	if strings.Contains(contentType, "json") || contentType == "" {
+		contentType = "audio/wav"
+	}
+	return decoded, contentType, nil
+}
+
+func speechWeight(text string) float64 {
+	var total float64
+	for _, r := range text {
+		if r > 0x7f {
+			total += 3.5
+		} else {
+			total++
+		}
+	}
+	return total
+}
+
+func splitSpeak(text string) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	if speechWeight(text) <= speakPackWeight {
+		return []string{withPause(text)}
+	}
+	var parts []string
+	var b strings.Builder
+	flush := func() {
+		s := strings.TrimSpace(b.String())
+		b.Reset()
+		if s == "" {
+			return
+		}
+		if speechWeight(s) <= speakPackWeight {
+			parts = append(parts, s)
+			return
+		}
+		parts = append(parts, splitSpeakHard(s)...)
+	}
+	for _, r := range text {
+		b.WriteRune(r)
+		if r == '.' || r == '!' || r == '?' || r == '。' || r == '！' || r == '？' || r == '\n' ||
+			r == '，' || r == ',' || r == '、' || r == '；' || r == ';' || r == '：' || r == ':' {
+			flush()
+		}
+	}
+	flush()
+	packed := packSpeak(parts)
+	for i, part := range packed {
+		packed[i] = withPause(part)
+	}
+	return packed
+}
+
+// withPause 给还没停顿的一块补上句号。逗号收不住最后一个字，句末的逗号改成句号。
+// 已经顶到长度上限时不再加，避免一块超重。
+func withPause(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if swapped, ok := swapPauseTail(s); ok {
+		return swapped
+	}
+	if speakEndsPause(s) {
+		return s
+	}
+	mark := "."
+	r, _ := utf8.DecodeLastRuneInString(s)
+	if r > 0x7f {
+		mark = "。"
+	}
+	if speechWeight(s)+speechWeight(mark) > speakChunkWeight+4 {
+		return s
+	}
+	return s + mark
+}
+
+func swapPauseTail(s string) (string, bool) {
+	r, size := utf8.DecodeLastRuneInString(s)
+	var mark string
+	switch r {
+	case '，', '、', '；', '：':
+		mark = "。"
+	case ',', ';', ':':
+		mark = "."
+	default:
+		return s, false
+	}
+	base := strings.TrimSpace(s[:len(s)-size])
+	if base == "" {
+		return "", true
+	}
+	return base + mark, true
+}
+
+func speakEndsPause(s string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	switch r {
+	case '.', '!', '?', '。', '！', '？':
+		return true
+	default:
+		return false
+	}
+}
+
+func splitSpeakHard(text string) []string {
+	var out []string
+	var b strings.Builder
+	var weight float64
+	for _, r := range text {
+		add := 1.0
+		if r > 0x7f {
+			add = 3.5
+		}
+		if b.Len() > 0 && weight+add > speakPackWeight {
+			out = append(out, b.String())
+			b.Reset()
+			weight = 0
+		}
+		b.WriteRune(r)
+		weight += add
+	}
+	if b.Len() > 0 {
+		out = append(out, b.String())
+	}
+	return out
+}
+
+func packSpeak(parts []string) []string {
+	var out []string
+	var b strings.Builder
+	var weight float64
+	flush := func() {
+		if b.Len() == 0 {
+			return
+		}
+		out = append(out, strings.TrimSpace(b.String()))
+		b.Reset()
+		weight = 0
+	}
+	for _, part := range parts {
+		partWeight := speechWeight(part)
+		if b.Len() > 0 && weight+partWeight > speakPackWeight {
+			flush()
+		}
+		if b.Len() > 0 {
+			last, _ := utf8.DecodeLastRuneInString(b.String())
+			if last <= 0x7f {
+				b.WriteByte(' ')
+				weight++
+			}
+		}
+		b.WriteString(part)
+		weight += partWeight
+	}
+	flush()
+	return out
+}
+
+// withSpeakGaps 在两段合成结果之间补一小段静音，避免后一句的开头贴上前一句被切掉的字尾。
+func withSpeakGaps(clips [][]byte) [][]byte {
+	if len(clips) < 2 {
+		return clips
+	}
+	format, channels, rate, bits, _, ok := readWav(clips[0])
+	if !ok {
+		return clips
+	}
+	gap := silenceWav(format, channels, rate, bits, 160)
+	if len(gap) == 0 {
+		return clips
+	}
+	out := make([][]byte, 0, len(clips)*2-1)
+	for i, clip := range clips {
+		if i > 0 {
+			out = append(out, gap)
+		}
+		out = append(out, clip)
+	}
+	return out
+}
+
+func silenceWav(format, channels uint16, rate uint32, bits uint16, ms int) []byte {
+	block := int(channels) * int(bits) / 8
+	if block <= 0 || rate == 0 || ms <= 0 {
+		return nil
+	}
+	n := int(rate) * block * ms / 1000
+	n -= n % block
+	if n <= 0 {
+		return nil
+	}
+	return writeWav(format, channels, rate, bits, make([]byte, n))
+}
+
+func joinWav(clips [][]byte) ([]byte, bool) {
+	if len(clips) == 0 {
+		return nil, false
+	}
+	var format, channels, bits uint16
+	var rate uint32
+	var data []byte
+	for i, clip := range clips {
+		gotFormat, gotChannels, gotRate, gotBits, gotData, ok := readWav(clip)
+		if !ok {
+			return nil, false
+		}
+		if i == 0 {
+			format, channels, rate, bits = gotFormat, gotChannels, gotRate, gotBits
+		} else if gotFormat != format || gotChannels != channels || gotRate != rate || gotBits != bits {
+			return nil, false
+		}
+		data = append(data, gotData...)
+	}
+	return writeWav(format, channels, rate, bits, data), true
+}
+
+func readWav(raw []byte) (format, channels uint16, rate uint32, bits uint16, data []byte, ok bool) {
+	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		return 0, 0, 0, 0, nil, false
+	}
+	off := 12
+	var fmtBody []byte
+	for off+8 <= len(raw) {
+		id := string(raw[off : off+4])
+		size := int(binary.LittleEndian.Uint32(raw[off+4 : off+8]))
+		off += 8
+		if size < 0 || off+size > len(raw) {
+			return 0, 0, 0, 0, nil, false
+		}
+		chunk := raw[off : off+size]
+		off += size
+		if size%2 == 1 && off < len(raw) {
+			off++
+		}
+		switch id {
+		case "fmt ":
+			fmtBody = chunk
+		case "data":
+			data = append([]byte(nil), chunk...)
+		}
+	}
+	if len(fmtBody) < 16 || data == nil {
+		return 0, 0, 0, 0, nil, false
+	}
+	format = binary.LittleEndian.Uint16(fmtBody[0:2])
+	channels = binary.LittleEndian.Uint16(fmtBody[2:4])
+	rate = binary.LittleEndian.Uint32(fmtBody[4:8])
+	bits = binary.LittleEndian.Uint16(fmtBody[14:16])
+	if format == 0 || channels == 0 || rate == 0 || bits == 0 {
+		return 0, 0, 0, 0, nil, false
+	}
+	return format, channels, rate, bits, data, true
+}
+
+func writeWav(format, channels uint16, rate uint32, bits uint16, data []byte) []byte {
+	block := uint16(int(channels) * int(bits) / 8)
+	if block == 0 {
+		block = 2
+	}
+	byteRate := rate * uint32(block)
+	buf := make([]byte, 44+len(data))
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+len(data)))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(buf[16:20], 16)
+	binary.LittleEndian.PutUint16(buf[20:22], format)
+	binary.LittleEndian.PutUint16(buf[22:24], channels)
+	binary.LittleEndian.PutUint32(buf[24:28], rate)
+	binary.LittleEndian.PutUint32(buf[28:32], byteRate)
+	binary.LittleEndian.PutUint16(buf[32:34], block)
+	binary.LittleEndian.PutUint16(buf[34:36], bits)
+	copy(buf[36:40], "data")
+	binary.LittleEndian.PutUint32(buf[40:44], uint32(len(data)))
+	copy(buf[44:], data)
+	return buf
 }

@@ -26,33 +26,36 @@ const (
 
 // Library 是一台电脑上的本地模型库。Runner 为空时用工具包自带的 Python。
 type Library struct {
-	mu          sync.Mutex
-	root        string
-	tool        localkit.Tool
-	runner      Runner
-	ensure      func(context.Context) (localkit.Tool, error)
-	view        View
-	keys        map[string]string
-	healthy     map[string]string
-	overlays    map[string]overlay
-	jobs        map[string]*running
-	speech      *lane
-	tts         *lane
-	kitCancel   context.CancelFunc
-	kitNoted    time.Time
-	kitSampleAt time.Time
-	kitSampleN  int64
-	kitRate     int64
-	noted       map[string]time.Time
-	onChange    func(View, []Ready)
-	rev         int64
-	refreshing  bool
-	refreshWait chan struct{}
-	closed      bool
-	closeOnce   sync.Once
-	wg          sync.WaitGroup
-	ctx         context.Context
-	stop        context.CancelFunc
+	mu       sync.Mutex
+	root     string
+	tool     localkit.Tool
+	runner   Runner
+	ensure   func(context.Context) (localkit.Tool, error)
+	view     View
+	keys     map[string]string
+	healthy  map[string]string
+	overlays map[string]overlay
+	jobs     map[string]*running
+	speech   *lane
+	tts      *lane
+	// choices 是用户为每颗朗读模型选定的音色，按模型 id 记在 state/tts-voices.json。
+	choices       map[string]string
+	choicesLoaded bool
+	kitCancel     context.CancelFunc
+	kitNoted      time.Time
+	kitSampleAt   time.Time
+	kitSampleN    int64
+	kitRate       int64
+	noted         map[string]time.Time
+	onChange      func(View, []Ready)
+	rev           int64
+	refreshing    bool
+	refreshWait   chan struct{}
+	closed        bool
+	closeOnce     sync.Once
+	wg            sync.WaitGroup
+	ctx           context.Context
+	stop          context.CancelFunc
 }
 
 type overlay struct {

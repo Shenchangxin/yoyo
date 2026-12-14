@@ -5560,6 +5560,30 @@ html.companion .presence-engine svg {
   width: auto;
   height: auto;
 }
+.idol-chat-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 4px 16px 16px;
+}
+.idol-chat-work {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.idol-chat-work input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .idol-call-screen {
   position: relative;
   display: flex;

@@ -8,7 +8,7 @@ import { Mic } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { useCopy } from "../../lib/i18n";
 import {
-  assistantMarker, localLanes, playTalk, primeCapture, recordUtterance, replyAfter, speakLocal, stopTalkAudio, transcribeLocal, wavBase64,
+  assistantMarker, localLanes, primeAudio, primeCapture, readAloud, recordUtterance, replyAfter, stopTalkAudio, transcribeLocal, wavBase64,
   type CaptureMode, type TalkItem,
 } from "./talk";
 
@@ -127,8 +127,7 @@ export function VoiceTalk(props: {
       const line = typeof direct === "string" ? direct : await waitReply(marker, alive, runningRef, itemsRef);
       if (!alive() || !line) return;
       setPhase("speaking");
-      const url = await speakLocal(lanes.tts, line);
-      if (url && alive()) await playTalk(url);
+      if (alive()) await readAloud(line);
     } catch (err) {
       if (alive()) toast.error(voiceError(text.errors as Record<string, string>, text.voiceNoMic, err));
     } finally {
@@ -152,6 +151,7 @@ export function VoiceTalk(props: {
       return;
     }
     if (props.disabled || props.running) return;
+    primeAudio();
     const id = claim();
     loopId.current = id;
     const ctl = { mode: "run" as CaptureMode };
