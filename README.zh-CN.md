@@ -120,9 +120,29 @@ Yoyo 是一个开源的桌面超级智能体，用 Go 和 [Wails v3](https://v3.
 - 她可以待在桌面上。
 - 你让她干活时，那句话交给这台电脑上的普通 Agent 会话。聊天和通话留在她自己的记录里。
 
+<p align="center">
+  <img src="assets/偶像通话.png" width="920" alt="Yoyo 的偶像通话。和她用语音说话。">
+</p>
+
+### 本地模型
+
+<p align="center">
+  <img src="assets/本地模型.png" width="920" alt="Yoyo 设置里的本地模型：引擎、模型商店、本地听写和本地朗读。">
+</p>
+
+- 设置里有一页 **本地模型**，分四块：引擎、模型商店、本地听写、本地朗读。
+- 模型先下载，再由你自己启动和停止。打开这一页不会把模型拉起来。
+- 听写和朗读各自同一时间只留一颗模型在跑。朗读可以选音色。
+- 需要 NVIDIA 显卡或 Apple Silicon 的 Mac。AMD 和 Intel 显卡暂不支持。
+- 本地朗读模型已经启动却没读出来时，Yoyo 会直接告诉你，不会悄悄改去云端语音。
+
 ## 多 agent 协作
 
 人只跟主会话说话。路由把事情开成工单，再派给工人。工人可以是 Yoyo 自己，也可以是 Buddy 里在线的外部 agent。
+
+<p align="center">
+  <img src="assets/buddy.png" width="920" alt="Yoyo 的 Buddy。外部 agent 在这里安装、登录。">
+</p>
 
 | 你做什么 | 发生什么 |
 | --- | --- |
@@ -284,6 +304,7 @@ iOS 需要一台 Mac、Xcode 和 Apple 签名。这条 CI 不发布可以直接�
 | 能力 | 怎么接 | 密钥 |
 | --- | --- | --- |
 | **对话** | OpenAI 及兼容服务。默认 `gpt-4.1-mini` | 设置，或 `YOYO_API_KEY` / `OPENAI_API_KEY` |
+| **本地听写和朗读** | 在设置 → 本地模型里下载并启动。需要 NVIDIA 显卡或 Apple Silicon | 不需要密钥，留在本机 |
 | **图像、视频、语音、音乐、抠图、转写** | 设置里的连接。目录里有通义、即梦、可灵、Vidu、混元、Kolors、CogView，以及 OpenAI、Gemini 等 | `~/.yoyo/connections`，密钥进保管库 |
 | **搜索、素材、存储、工作流** | 同一套登记 | 同上 |
 | **外部 agent** | 在 Buddy 里安装、登录。走 ACP | 保管库。要复用 Yoyo 的钥匙，得逐项打开 |
@@ -464,11 +485,18 @@ git push origin vX.Y.Z
 
 ## 社区
 
-<p align="center">
-  <img src="qrcode.jpg" width="320" alt="微信群：yoyo ai 交流群">
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="weixin.jpg" width="260" alt="Yoyo 的微信。扫码加入。"></td>
+    <td align="center"><img src="douyin.jpg" width="260" alt="Yoyo 的抖音。扫码关注。"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>微信</b><br>扫码加入</td>
+    <td align="center"><b>抖音</b><br>扫码关注</td>
+  </tr>
+</table>
 
-微信群 **yoyo ai 交流群**。图上写着二维码的有效期，重新进群会刷新。
+扫微信码和其他用户交流，扫抖音码关注演示和更新。
 
 问题请开 [Issue](https://github.com/Shenchangxin/yoyo/issues)。
 

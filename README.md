@@ -123,9 +123,29 @@ Pick one path, and do one thing per page.
 - She can stay on the desktop.
 - When you ask her to work, that line is handed to a normal agent session on this computer. Chat and calls stay in her own record.
 
+<p align="center">
+  <img src="assets/偶像通话.png" width="920" alt="Yoyo's Idol call. Talking with her by voice.">
+</p>
+
+### Local models
+
+<p align="center">
+  <img src="assets/本地模型.png" width="920" alt="Yoyo's local models in Settings: engine, model store, local dictation, and local read-aloud.">
+</p>
+
+- Settings has a **Local models** tab with four parts: the engine, a model store, local dictation, and local read-aloud.
+- You download a model, then start and stop it yourself. Opening the page never starts one.
+- Dictation and read-aloud each keep one model running at a time. Read-aloud can pick a voice.
+- It needs an NVIDIA graphics card or an Apple Silicon Mac. AMD and Intel graphics are not supported yet.
+- If a local read-aloud model is running and fails, Yoyo says so. It does not quietly switch to a cloud voice.
+
 ## Many agents, one router
 
 You talk to the main conversation only. The router turns a request into a ticket and hands it to a worker. The worker can be Yoyo itself, or an external agent that is online in Buddy.
+
+<p align="center">
+  <img src="assets/buddy.png" width="920" alt="Yoyo's Buddy. External agents are installed and signed in here.">
+</p>
 
 | What you do | What happens |
 | --- | --- |
@@ -287,6 +307,7 @@ You bring the chat model. Yoyo does not train one. The weights stay with the ser
 | Capability | How you connect | Keys |
 | --- | --- | --- |
 | **Chat** | OpenAI and compatible services. Default `gpt-4.1-mini` | Settings, or `YOYO_API_KEY` / `OPENAI_API_KEY` |
+| **Local dictation and read-aloud** | Download and start a model in Settings → Local models. NVIDIA GPU or Apple Silicon | Nothing to enter. Stays on this machine |
 | **Image, video, speech, music, matting, transcription** | Connections in Settings. The catalog includes Qwen, Jimeng, Kling, Vidu, Hunyuan, Kolors, CogView, plus OpenAI, Gemini, and others | `~/.yoyo/connections`. Keys stay in the vault |
 | **Search, stock, storage, workflow** | The same registry | Same |
 | **External agents** | Install and sign in from Buddy. They speak ACP | The vault. Reusing one of Yoyo's keys is a switch you turn on per agent |
@@ -467,11 +488,18 @@ These are the edges of the product.
 
 ## Community
 
-<p align="center">
-  <img src="qrcode.jpg" width="320" alt="WeChat group: yoyo ai">
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="weixin.jpg" width="260" alt="Yoyo on WeChat. Scan to join."></td>
+    <td align="center"><img src="douyin.jpg" width="260" alt="Yoyo on Douyin. Scan to follow."></td>
+  </tr>
+  <tr>
+    <td align="center"><b>WeChat</b><br>Scan to join</td>
+    <td align="center"><b>Douyin</b><br>Scan to follow</td>
+  </tr>
+</table>
 
-WeChat group **yoyo ai**. The image states how long the code stays valid. Join again to refresh it.
+Scan the WeChat code to talk with other users. Scan the Douyin code to follow demos and updates.
 
 Bugs and requests go to [Issues](https://github.com/Shenchangxin/yoyo/issues).
 
