@@ -150,6 +150,32 @@ export function describeUnavailable(reason: UnavailableReason, bytes: (n: number
   }
 }
 
+/** KitPhase 是推理引擎这一块同时只显示一种的状态。checking 只在第一次拿到快照之前。 */
+export type KitPhase = "checking" | "missing" | "downloading" | "ready" | "failed";
+
+/**
+ * kitPhase 把服务端状态收成界面上的一种。
+ * hold 为真表示这次更新还没结束。服务端短暂回到 ready 时不能把“正在更新”盖掉，否则更新按钮会闪。
+ */
+export function kitPhase(server: string | undefined, hasView: boolean, hold: boolean): KitPhase {
+  if (!hasView) return "checking";
+  if (hold) return "downloading";
+  if (server === "ready" || server === "downloading" || server === "failed") return server;
+  return "missing";
+}
+
+/** EngineButton 是引擎标题旁的那一个按钮。同一时刻只有一个，没有时不画。 */
+export type EngineButton = "" | "prepare" | "retry" | "update";
+
+/** engineButton 决定画准备、重试还是更新。更新进行中、已经就绪且不是旧版本时，不画按钮。已经装过但没换成新版本时仍是更新，不是第一次准备。 */
+export function engineButton(phase: KitPhase, outdated: boolean): EngineButton {
+  if (phase === "failed" && outdated) return "update";
+  if (phase === "failed") return "retry";
+  if (phase === "missing") return "prepare";
+  if (phase === "ready" && outdated) return "update";
+  return "";
+}
+
 /** fillVars 把文案里的 {name} 换成对应的值。没有给出的占位符保持原样，方便一眼看出缺了什么。 */
 export function fillVars(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole);

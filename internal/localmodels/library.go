@@ -42,20 +42,24 @@ type Library struct {
 	choices       map[string]string
 	choicesLoaded bool
 	kitCancel     context.CancelFunc
-	kitNoted      time.Time
-	kitSampleAt   time.Time
-	kitSampleN    int64
-	kitRate       int64
-	noted         map[string]time.Time
-	onChange      func(View, []Ready)
-	rev           int64
-	refreshing    bool
-	refreshWait   chan struct{}
-	closed        bool
-	closeOnce     sync.Once
-	wg            sync.WaitGroup
-	ctx           context.Context
-	stop          context.CancelFunc
+	// kitGate 在准备或更新工具包期间关上。这段时间不再启动新的 Python，目录刷新也不能改引擎状态。
+	kitGate     chan struct{}
+	toolBusy    int
+	toolIdle    chan struct{}
+	kitNoted    time.Time
+	kitSampleAt time.Time
+	kitSampleN  int64
+	kitRate     int64
+	noted       map[string]time.Time
+	onChange    func(View, []Ready)
+	rev         int64
+	refreshing  bool
+	refreshWait chan struct{}
+	closed      bool
+	closeOnce   sync.Once
+	wg          sync.WaitGroup
+	ctx         context.Context
+	stop        context.CancelFunc
 }
 
 type overlay struct {
@@ -102,6 +106,9 @@ func OpenWith(root string, runner Runner, ensure func(context.Context) (localkit
 		if version := packageVersion(root); version != "" {
 			lib.view.Kit.Version = version
 		}
+	} else if hadLocalInstall(root) {
+		// 以前装成过。更新把目录拆坏时不能当成这台电脑从未准备过引擎，否则按钮会从「更新」变成「准备引擎」。
+		lib.view.Kit.State = "failed"
 	}
 	lib.applyPin()
 	lib.speech = newLane(lib, "speech")
@@ -136,8 +143,9 @@ func (l *Library) OnChange(fn func(View, []Ready)) {
 }
 
 // Status 返回当前快照。refresh 为真且工具包已就绪时再跑一次 library status。
+// 工具包正在更新时不再另起 Python，避免它占着目录，也避免把“正在更新”刷回“可更新”。
 func (l *Library) Status(ctx context.Context, refresh bool) (View, error) {
-	if !refresh || !l.toolReady() {
+	if !refresh || !l.toolReady() || l.installing() {
 		return l.snapshot(), nil
 	}
 	if err := l.refresh(ctx); err != nil {
@@ -163,9 +171,12 @@ func (l *Library) Prepare(ctx context.Context) (View, error) {
 	}
 	jobCtx, cancel := context.WithCancel(context.Background())
 	l.kitCancel = cancel
+	l.kitGate = make(chan struct{})
 	l.view.Kit.State = "downloading"
 	l.view.Kit.Phase = "download"
 	l.view.Kit.Detail = ""
+	l.view.Detail = ""
+	l.view.Reason = ""
 	l.view.Kit.Path = l.root
 	l.view.Kit.Name = localkit.EngineLabel
 	l.view.Kit.Engines = localkit.EngineLabel
@@ -181,36 +192,157 @@ func (l *Library) Prepare(ctx context.Context) (View, error) {
 
 func (l *Library) prepare(ctx context.Context) {
 	defer l.wg.Done()
-	defer func() {
-		l.mu.Lock()
-		l.kitCancel = nil
-		l.mu.Unlock()
-	}()
-	tool, err := l.ensure(ctx)
-	if ctx.Err() != nil {
-		l.finishKit("failed", "CANCELLED", "cancelled")
+	defer l.finishInstall()
+	// 先等正在读目录的 Python 退出。它的工作目录在 kit 里，不退出的话 Windows 会拒绝换目录。
+	if err := l.waitToolIdle(ctx); err != nil {
+		l.finishUpgrade(localkit.Tool{}, err, true)
 		return
 	}
-	if err != nil {
-		l.mu.Lock()
-		l.view.Kit.State = "failed"
-		l.view.Kit.Phase = ""
-		l.view.Kit.Detail = err.Error()
-		l.view.Available = false
-		l.view.Reason = kitReason(err)
-		l.mu.Unlock()
-		l.publish()
+	// 听写和朗读 sidecar 的工作目录在 kit 里，而且不挂在这次更新的进程树上。
+	// 不先结束它们，Windows 会一直拒绝把 kit 改成 kit.retired。
+	releaseKitDir(filepath.Join(l.root, "kit"))
+	tool, err := l.ensure(ctx)
+	cancelled := ctx.Err() != nil
+	l.finishUpgrade(tool, err, cancelled)
+	if err == nil && !cancelled {
+		_ = l.refresh(ctx)
+	}
+}
+
+// installing 在工具包正在下载或换目录时为真。
+func (l *Library) installing() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.kitGate != nil
+}
+
+// finishInstall 打开大门，让等着的目录命令继续。可以重复调用。
+func (l *Library) finishInstall() {
+	if l == nil {
 		return
 	}
 	l.mu.Lock()
-	l.tool = tool
-	l.view.Kit.State = "ready"
-	l.view.Kit.Phase = ""
-	l.view.Kit.Detail = ""
-	l.view.Kit.Path = l.root
+	defer l.mu.Unlock()
+	l.kitCancel = nil
+	if l.kitGate != nil {
+		close(l.kitGate)
+		l.kitGate = nil
+	}
+}
+
+// releaseKitDir 结束仍把工具包目录当作工作目录的进程。测试换成空函数，避免碰到真的进程。
+var releaseKitDir = releaseDirectory
+
+// finishUpgrade 结束一次准备或更新。旧工具包还在时保持就绪，只把失败写在说明里。
+// 这样更新失败不会把整页变成“引擎没有准备好”，按钮也不会在“更新”和“重试”之间跳。
+func (l *Library) finishUpgrade(tool localkit.Tool, err error, cancelled bool) {
+	if (err != nil || cancelled) && !l.toolReady() {
+		if disk, ok := installedTool(l.root); ok {
+			l.mu.Lock()
+			if l.tool.Python == "" {
+				l.tool = disk
+			}
+			l.mu.Unlock()
+		}
+	}
+	l.mu.Lock()
+	switch {
+	case err == nil && !cancelled:
+		l.tool = tool
+		l.view.Available = true
+		l.view.Reason = ""
+		l.view.Detail = ""
+		l.view.Kit.State = "ready"
+		l.view.Kit.Phase = ""
+		l.view.Kit.Detail = ""
+		l.view.Kit.BytesPerSecond = 0
+		l.view.Kit.Path = l.root
+	case l.tool.Python != "":
+		l.view.Available = true
+		l.view.Kit.State = "ready"
+		l.view.Kit.Phase = ""
+		l.view.Kit.BytesPerSecond = 0
+		if cancelled || err == nil {
+			l.view.Reason = ""
+			l.view.Detail = ""
+			l.view.Kit.Detail = ""
+		} else {
+			l.view.Reason = kitReason(err)
+			l.view.Detail = ""
+			l.view.Kit.Detail = err.Error()
+		}
+	default:
+		l.view.Available = false
+		l.view.Kit.State = "failed"
+		l.view.Kit.Phase = ""
+		l.view.Kit.BytesPerSecond = 0
+		if cancelled || err == nil {
+			l.view.Reason = "CANCELLED"
+			l.view.Detail = "cancelled"
+			l.view.Kit.Detail = "cancelled"
+		} else {
+			l.view.Reason = kitReason(err)
+			l.view.Detail = err.Error()
+			l.view.Kit.Detail = err.Error()
+		}
+	}
 	l.mu.Unlock()
 	l.applyPin()
-	_ = l.refresh(ctx)
+	l.finishInstall()
+	l.publish()
+}
+
+func (l *Library) acquireTool(ctx context.Context) error {
+	for {
+		l.mu.Lock()
+		gate := l.kitGate
+		if gate == nil {
+			l.toolBusy++
+			l.mu.Unlock()
+			return nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-gate:
+		}
+	}
+}
+
+func (l *Library) releaseTool() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.toolBusy > 0 {
+		l.toolBusy--
+	}
+	if l.toolBusy == 0 && l.toolIdle != nil {
+		close(l.toolIdle)
+		l.toolIdle = nil
+	}
+}
+
+func (l *Library) waitToolIdle(ctx context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for l.toolBusy > 0 {
+		if l.toolIdle == nil {
+			l.toolIdle = make(chan struct{})
+		}
+		idle := l.toolIdle
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			l.mu.Lock()
+			return ctx.Err()
+		case <-idle:
+		}
+		l.mu.Lock()
+	}
+	return nil
 }
 
 func (l *Library) noteKit(p localkit.Progress) {
@@ -648,21 +780,30 @@ func (l *Library) refresh(ctx context.Context) error {
 		}
 	}
 	l.mu.Lock()
+	installing := l.kitGate != nil
 	l.view.Available = true
-	l.view.Reason = ""
-	l.view.Detail = ""
 	l.view.ToolVersion = version
 	l.view.Host = host
 	l.view.Models = models
-	l.view.Kit.State = "ready"
-	l.view.Kit.Detail = ""
+	// 更新还没结束时，目录结果不能把“正在更新”或失败说明盖掉。那会让更新按钮一闪一闪。
+	if !installing {
+		preserve := l.view.Kit.Outdated && l.view.Reason == CodeToolFailed && l.view.Kit.Detail != ""
+		if !preserve {
+			l.view.Reason = ""
+			l.view.Detail = ""
+			l.view.Kit.Detail = ""
+		}
+		l.view.Kit.State = "ready"
+	}
 	for id, key := range keys {
 		if key != "" {
 			l.keys[id] = key
 		}
 	}
 	l.mu.Unlock()
-	l.applyPin()
+	if !installing {
+		l.applyPin()
+	}
 	l.probeLoaded(ctx)
 	return nil
 }
@@ -690,7 +831,7 @@ func (l *Library) endRefresh() {
 func (l *Library) applyPin() {
 	pinned := localkit.Version
 	outdated := false
-	if l.toolReady() {
+	if l.toolReady() || hadLocalInstall(l.root) {
 		outdated = kitOutdated(l.root)
 	}
 	l.mu.Lock()
@@ -705,6 +846,12 @@ func kitOutdated(root string) bool {
 		return false
 	}
 	return !localkit.StampMatches(root, pin)
+}
+
+// hadLocalInstall 为真表示这台电脑上曾经准备成功过。摘要是换目录成功之后才写的。
+func hadLocalInstall(root string) bool {
+	_, err := os.Stat(filepath.Join(root, "kit.sha256"))
+	return err == nil
 }
 
 func packageVersion(root string) string {
@@ -807,6 +954,10 @@ func (l *Library) probeLoaded(ctx context.Context) {
 
 func (l *Library) failRefresh(err error) error {
 	l.mu.Lock()
+	if l.kitGate != nil || l.view.Kit.State == "downloading" {
+		l.mu.Unlock()
+		return err
+	}
 	// 引擎已经在磁盘上时，一次目录刷新失败只留下说明。把状态改成失败会让商店整段消失，页面变成空白。
 	keep := len(l.view.Models) > 0 || (l.tool.Python != "" && l.view.Kit.State == "ready")
 	l.view.Detail = err.Error()
@@ -822,6 +973,10 @@ func (l *Library) failRefresh(err error) error {
 }
 
 func (l *Library) run(ctx context.Context, action Action, onLine func(string)) (string, int, error) {
+	if err := l.acquireTool(ctx); err != nil {
+		return "", 0, err
+	}
+	defer l.releaseTool()
 	l.mu.Lock()
 	tool := l.tool
 	root := l.root

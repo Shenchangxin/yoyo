@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -287,6 +288,159 @@ func (a *atomicInt) add() int {
 	defer a.mu.Unlock()
 	a.n++
 	return a.n
+}
+
+func TestStatusDuringUpgradeDoesNotStartPython(t *testing.T) {
+	block := make(chan struct{})
+	var calls atomic.Int32
+	root := t.TempDir()
+	lib := OpenWith(root, scriptRunner{fn: func(args []string) (int, string) {
+		if contains(args, "status") {
+			calls.Add(1)
+			return 0, statusJSON("http://127.0.0.1:9/v1", "absent")
+		}
+		return 0, ""
+	}}, func(ctx context.Context) (localkit.Tool, error) {
+		<-block
+		if err := ctx.Err(); err != nil {
+			return localkit.Tool{}, err
+		}
+		return localkit.Tool{Python: filepath.Join(root, "python"), ModuleDir: root}, nil
+	})
+	defer lib.Close()
+	lib.tool = localkit.Tool{Python: filepath.Join(root, "python"), ModuleDir: root}
+	if _, err := lib.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := lib.Status(context.Background(), true)
+	if err != nil || view.Kit.State != "downloading" || calls.Load() != 0 {
+		t.Fatalf("state %s calls %d err %v", view.Kit.State, calls.Load(), err)
+	}
+	close(block)
+	waitUntil(t, func() bool {
+		got, _ := lib.Status(context.Background(), false)
+		return got.Kit.State == "ready" || got.Kit.State == "failed"
+	})
+}
+
+func TestPrepareWaitsUntilPythonLeavesTheKit(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	var inStatus atomic.Int32
+	var overlapped atomic.Int32
+	root := t.TempDir()
+	lib := OpenWith(root, scriptRunner{fn: func(args []string) (int, string) {
+		if !contains(args, "status") {
+			return 0, ""
+		}
+		inStatus.Add(1)
+		defer inStatus.Add(-1)
+		once.Do(func() { close(started) })
+		<-release
+		return 0, statusJSON("http://127.0.0.1:9/v1", "absent")
+	}}, func(context.Context) (localkit.Tool, error) {
+		if inStatus.Load() != 0 {
+			overlapped.Add(1)
+		}
+		return localkit.Tool{Python: filepath.Join(root, "python"), ModuleDir: root}, nil
+	})
+	defer lib.Close()
+	lib.tool = localkit.Tool{Python: "python", ModuleDir: root}
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := lib.Status(context.Background(), true)
+		errCh <- err
+	}()
+	<-started
+	if _, err := lib.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if overlapped.Load() != 0 {
+		t.Fatal("update replaced the kit while python was still running")
+	}
+	close(release)
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		got, _ := lib.Status(context.Background(), false)
+		return got.Kit.State == "ready" || got.Kit.State == "failed"
+	})
+	if overlapped.Load() != 0 {
+		t.Fatal("update overlapped the kit python")
+	}
+}
+
+func TestBrokenKitStaysAnUpdate(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "kit.sha256"), []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib := Open(root)
+	defer lib.Close()
+	got, err := lib.Status(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kit.State != "failed" || !got.Kit.Outdated || got.Kit.PinnedVersion == "" {
+		t.Fatalf("kit %+v", got.Kit)
+	}
+}
+
+func TestPrepareDropsKitLocksBeforeTheSwap(t *testing.T) {
+	root := t.TempDir()
+	orig := releaseKitDir
+	var released string
+	releaseKitDir = func(dir string) { released = dir }
+	t.Cleanup(func() { releaseKitDir = orig })
+	lib := OpenWith(root, scriptRunner{fn: func(args []string) (int, string) {
+		if contains(args, "status") {
+			return 0, statusJSON("http://127.0.0.1:9/v1", "absent")
+		}
+		return 0, ""
+	}}, func(context.Context) (localkit.Tool, error) {
+		if released != filepath.Join(root, "kit") {
+			return localkit.Tool{}, fmt.Errorf("kit locks still held, released %q", released)
+		}
+		return localkit.Tool{Python: filepath.Join(root, "python"), ModuleDir: root}, nil
+	})
+	defer lib.Close()
+	if _, err := lib.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		got, _ := lib.Status(context.Background(), false)
+		return got.Kit.State == "ready" || got.Kit.State == "failed"
+	})
+	got, _ := lib.Status(context.Background(), false)
+	if got.Kit.State != "ready" {
+		t.Fatalf("kit %+v released %q", got.Kit, released)
+	}
+}
+
+func TestUpgradeFailureKeepsTheInstalledKit(t *testing.T) {
+	root := t.TempDir()
+	lib := OpenWith(root, scriptRunner{fn: func(args []string) (int, string) {
+		return 0, statusJSON("http://127.0.0.1:9/v1", "absent")
+	}}, func(context.Context) (localkit.Tool, error) {
+		return localkit.Tool{}, fmt.Errorf("rename kit.stage kit: Access is denied.")
+	})
+	defer lib.Close()
+	lib.tool = localkit.Tool{Python: filepath.Join(root, "python"), ModuleDir: root}
+	lib.view.Kit.State = "ready"
+	if _, err := lib.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		got, _ := lib.Status(context.Background(), false)
+		return got.Kit.State == "ready" && strings.Contains(got.Kit.Detail, "Access is denied")
+	})
+	got, _ := lib.Status(context.Background(), false)
+	if got.Kit.State != "ready" || !strings.Contains(got.Kit.Detail, "Access is denied") {
+		t.Fatalf("kit %+v", got.Kit)
+	}
 }
 
 func TestPrepareReturnsWhileTheKitIsStillDownloading(t *testing.T) {

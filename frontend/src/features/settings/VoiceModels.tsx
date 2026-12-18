@@ -55,16 +55,16 @@ const WATCH_MS = 120_000;
 const LISTEN_MS = 30_000;
 
 /** VoiceDesk 画出听写和朗读。引擎还没就绪时只留说明，不去问工具包。 */
-export function VoiceDesk({ ready, mine }: { ready: boolean; mine?: boolean }) {
+export function VoiceDesk({ ready, mine, pendingUpdate }: { ready: boolean; mine?: boolean; pendingUpdate?: boolean }) {
   return (
     <>
-      <VoiceLane kind="speech" ready={ready} mine={!!mine} />
-      <VoiceLane kind="tts" ready={ready} mine={!!mine} />
+      <VoiceLane kind="speech" ready={ready} mine={!!mine} pendingUpdate={!!pendingUpdate} />
+      <VoiceLane kind="tts" ready={ready} mine={!!mine} pendingUpdate={!!pendingUpdate} />
     </>
   );
 }
 
-function VoiceLane({ kind, ready, mine }: { kind: VoiceKind; ready: boolean; mine: boolean }) {
+function VoiceLane({ kind, ready, mine, pendingUpdate }: { kind: VoiceKind; ready: boolean; mine: boolean; pendingUpdate: boolean }) {
   const copy = useCopy();
   const text = copy.settings.localModels;
   const title = kind === "speech" ? copy.settings.sections.localSpeech : copy.settings.sections.localTts;
@@ -152,7 +152,7 @@ function VoiceLane({ kind, ready, mine }: { kind: VoiceKind; ready: boolean; min
 
   return (
     <SettingSection id={kind === "speech" ? "local-speech" : "local-tts"} bare title={title} description={hint}>
-      {!ready ? <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{text.storeNeedsEngine}</p> : null}
+      {!ready ? <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{pendingUpdate ? text.storeAfterUpdate : text.storeNeedsEngine}</p> : null}
       {ready && problem ? <p className="px-1 text-ui-footnote leading-[1.5] text-muted">{problem}</p> : null}
       {ready && listed.length > 0 ? (
         <div className="grid gap-3 sm:grid-cols-2">

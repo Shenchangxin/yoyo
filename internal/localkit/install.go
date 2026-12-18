@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -140,7 +141,9 @@ func ensurePin(ctx context.Context, root string, pin Pin, report func(Progress))
 	}
 	notify(report, Progress{Phase: "verify", Name: name, Path: root, Done: total, Total: total})
 	stage := filepath.Join(root, "kit.stage")
-	_ = os.RemoveAll(stage)
+	if err := removeRetry(ctx, stage); err != nil {
+		return Tool{}, err
+	}
 	notify(report, Progress{Phase: "extract", Name: name, Path: root, Done: total, Total: total})
 	if err := extractPackage(archive, stage); err != nil {
 		return Tool{}, err
@@ -161,8 +164,8 @@ func ensurePin(ctx context.Context, root string, pin Pin, report func(Progress))
 			return Tool{}, ChecksumError{Got: sum, Want: pin.Manifest}
 		}
 	}
-	_ = os.RemoveAll(kit)
-	if err := os.Rename(stage, kit); err != nil {
+	// Windows 上目录还在时，rename 到同名会直接 Access is denied，不是“已存在”。先挪开旧目录。
+	if err := replaceDir(ctx, stage, kit); err != nil {
 		return Tool{}, err
 	}
 	if err := os.WriteFile(filepath.Join(root, "kit.sha256"), []byte(pin.SHA256+"\n"), 0o644); err != nil {
@@ -180,7 +183,7 @@ func ensurePin(ctx context.Context, root string, pin Pin, report func(Progress))
 }
 
 // bindRuntime 确认工具包指向的 python 真的在磁盘上。
-// 0.2.0 的 tool.json 必须指向这次钉死的那份运行时，不能指到旁边另一份目录。
+// tool.json 必须指向这次钉死的那份运行时，不能指到旁边另一份目录。
 func bindRuntime(root string, pin Pin, tool Tool) error {
 	if _, err := os.Stat(tool.Python); err != nil {
 		return fmt.Errorf("localmodels kit is missing python")
@@ -248,7 +251,9 @@ func ensureRuntime(ctx context.Context, root string, rt Runtime, report func(don
 		return err
 	}
 	stage := filepath.Join(root, "python.stage")
-	_ = os.RemoveAll(stage)
+	if err := removeRetry(ctx, stage); err != nil {
+		return err
+	}
 	if err := extractPackage(archive, stage); err != nil {
 		return err
 	}
@@ -265,11 +270,111 @@ func ensureRuntime(ctx context.Context, root string, rt Runtime, report func(don
 	if _, err := os.Stat(py); err != nil {
 		return fmt.Errorf("python runtime is missing %s", rt.Python)
 	}
-	_ = os.RemoveAll(dir)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(stage, dir)
+	return replaceDir(ctx, stage, dir)
+}
+
+// replaceDir 用 stage 换掉 dest。dest 已存在时先改名为旁边的 retired，再把 stage 换进去。
+// 换失败会把 retired 移回去。Windows 上杀毒软件或刚退出的进程会短时间锁住目录，锁住就等一会儿再试。
+func replaceDir(ctx context.Context, stage, dest string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dest); errors.Is(err, os.ErrNotExist) {
+		return renameRetry(ctx, stage, dest)
+	} else if err != nil {
+		return err
+	}
+	retired := dest + ".retired"
+	if err := removeRetry(ctx, retired); err != nil {
+		return err
+	}
+	if err := renameRetry(ctx, dest, retired); err != nil {
+		return err
+	}
+	if err := renameRetry(ctx, stage, dest); err != nil {
+		if back := renameRetry(context.Background(), retired, dest); back != nil {
+			return fmt.Errorf("%w (restore %s: %v)", err, dest, back)
+		}
+		return err
+	}
+	_ = removeRetry(context.Background(), retired)
+	return nil
+}
+
+// replaceWait 是目录被锁住时最多再等多久。测试可以把它改短。
+var replaceWait = 15 * time.Second
+
+var (
+	renamePath = os.Rename
+	removeTree = os.RemoveAll
+	waitLocked = func(ctx context.Context, pause time.Duration) error {
+		timer := time.NewTimer(pause)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+)
+
+func renameRetry(ctx context.Context, from, to string) error {
+	return retryLocked(ctx, func() error { return renamePath(from, to) })
+}
+
+func removeRetry(ctx context.Context, path string) error {
+	return retryLocked(ctx, func() error { return removeTree(path) })
+}
+
+func retryLocked(ctx context.Context, op func() error) error {
+	wait := 50 * time.Millisecond
+	deadline := time.Now().Add(replaceWait)
+	var last error
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := op()
+		if err == nil {
+			return nil
+		}
+		last = err
+		if !isLocked(err) || !time.Now().Before(deadline) {
+			return err
+		}
+		pause := wait
+		if remain := time.Until(deadline); pause > remain {
+			pause = remain
+		}
+		if pause <= 0 {
+			return last
+		}
+		if err := waitLocked(ctx, pause); err != nil {
+			return err
+		}
+		if wait < time.Second {
+			wait *= 2
+		}
+	}
+}
+
+// isLocked 在 Windows 的 Access is denied、共享冲突，以及 POSIX 的 EACCES / EPERM 时为真。
+// 这种错误过一会儿会消失。别的错误原样返回。
+func isLocked(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	switch int(errno) {
+	case int(syscall.EPERM), int(syscall.EACCES), 5, 16, 32, 33:
+		return true
+	default:
+		return false
+	}
 }
 
 func runtimeReady(dir string, rt Runtime) bool {
