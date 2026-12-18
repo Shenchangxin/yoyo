@@ -384,18 +384,6 @@ func (l *Library) noteKit(p localkit.Progress) {
 	l.publish()
 }
 
-func (l *Library) finishKit(state, code, detail string) {
-	l.mu.Lock()
-	l.view.Kit.State = state
-	l.view.Kit.Phase = ""
-	l.view.Kit.Detail = detail
-	if code != "" {
-		l.view.Reason = code
-	}
-	l.mu.Unlock()
-	l.publish()
-}
-
 // Download 开始下载。返回时任务已经记下，完成与否看后续的 Status。
 func (l *Library) Download(ctx context.Context, id string) (View, error) {
 	return l.start(ctx, Action{Name: ActionDownload, Model: id}, "downloading")
