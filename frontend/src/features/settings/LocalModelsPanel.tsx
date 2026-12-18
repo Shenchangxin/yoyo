@@ -3,6 +3,7 @@
  * 不拥有：模型菜单。启动并探活之后，模型作为聊天连接出现在作曲栏。
  */
 import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { useCopy } from "../../lib/i18n";
 import { videoCall } from "../../lib/client";
@@ -13,7 +14,7 @@ import { Input } from "../../components/ui/input";
 import { SettingRow, SettingSection, SettingSegmented, SettingValueRow } from "./SettingChrome";
 import { ProviderMark } from "./ProviderMark";
 import { useUI } from "../../lib/store";
-import { describeUnavailable, fillVars, hostBlocker, isBlocked, modelFace, type HostBlocker, type UnavailableReason } from "./local-models-rules";
+import { describeUnavailable, engineButton, fillVars, hostBlocker, isBlocked, kitPhase, modelFace, type HostBlocker, type KitPhase, type UnavailableReason } from "./local-models-rules";
 import { VoiceDesk } from "./VoiceModels";
 import type { SettingsHost } from "./host";
 
@@ -84,9 +85,6 @@ type LocalView = {
   models?: LocalModel[];
 };
 
-/** KitState 是推理引擎的唯一状态。checking 只在第一次拿到快照之前出现。 */
-type KitState = "checking" | "missing" | "downloading" | "ready" | "failed";
-
 type StoreFilter = "all" | "mine";
 
 /** POLL_MS 是下载和启动进行中读快照的间隔。 */
@@ -105,14 +103,24 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   const [pathTouched, setPathTouched] = useState(false);
   const [pending, setPending] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<StoreFilter>("all");
+  const [holdDownload, setHoldDownload] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const viewRef = useRef(view);
   const pendingRef = useRef(pending);
+  const holdRef = useRef(false);
+  const holdRev = useRef(0);
   const revRef = useRef(0);
   const watchRef = useRef<Record<string, number>>({});
   const diskAt = useRef(0);
+  const alive = useRef(true);
   viewRef.current = view;
   pendingRef.current = pending;
   const savedPath = view?.kit?.path || "";
+
+  function setHold(on: boolean) {
+    holdRef.current = on;
+    setHoldDownload(on);
+  }
 
   function apply(next: LocalView | null | undefined) {
     if (!next) return;
@@ -150,8 +158,40 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   }
 
   useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  async function reloadCatalog() {
+    setRefreshing(true);
+    try {
+      await load(true);
+    } catch (e) {
+      toast.error(errMessage(e));
+    } finally {
+      if (alive.current) setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
     if (!pathTouched && savedPath) setPath(savedPath);
   }, [savedPath, pathTouched]);
+
+  useEffect(() => {
+    if (!holdDownload || !view?.kit) return;
+    const rev = view.rev || 0;
+    // 点击时那一帧还是旧的“可更新”。编号没有往前走，就继续显示正在更新。
+    if (rev <= holdRev.current) return;
+    const state = view.kit.state;
+    if (state === "downloading") return;
+    if (state === "failed" || state === "missing" || state === "ready") {
+      const outdated = !!view.kit.outdated && !view.kit.detail;
+      if (state === "ready" && outdated) return;
+      setHold(false);
+    }
+  }, [holdDownload, view]);
 
   useEffect(() => {
     // 先用内存里的快照把页面撑起来，再向工具包要一次目录，已经在跑的模型才会显示成运行中。
@@ -163,6 +203,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
       const live =
         models.some((m) => m.state === "downloading" || m.state === "loading") ||
         current?.kit?.state === "downloading" ||
+        holdRef.current ||
         Object.keys(pendingRef.current).length > 0;
       const armed = watching();
       if (!live && !armed) return;
@@ -184,11 +225,17 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
     const key = verb === "prepare" ? "kit" : id;
     const optimistic = verb === "download" || verb === "prepare" ? "downloading" : verb === "load" ? "loading" : "";
     if (verb === "load" && id) watchRef.current[id] = Date.now() + WATCH_MS;
+    if (verb === "cancel") setHold(false);
+    if (verb === "prepare") {
+      holdRev.current = viewRef.current?.rev || 0;
+      setHold(true);
+    }
     if (optimistic) setPending((cur) => ({ ...cur, [key]: optimistic }));
     setBusy(id + method);
     try {
       apply((await videoCall(method, { id, ...params })) as LocalView);
     } catch (e) {
+      if (verb === "prepare") setHold(false);
       toast.error(explain(text.errors as Record<string, string>, e));
     } finally {
       if (optimistic) {
@@ -202,7 +249,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
     }
   }
 
-  const kit = kitState(view, pending.kit === "downloading");
+  const kit = kitPhase(view?.kit?.state, view !== null, holdDownload || pending.kit === "downloading");
   const models = [...(view?.models || [])].sort(byStatus).map((model) => {
     const want = pending[model.id];
     if (!want || model.state === "downloading" || model.state === "loading" || model.state === "loaded") return model;
@@ -211,7 +258,11 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
   const shown = filter === "mine" ? models.filter((model) => modelFace(model).mine) : models;
   const version = view?.tool_version || view?.kit?.version;
   const pinned = view?.kit?.pinned_version || "";
-  const outdated = kit === "ready" && !!view?.kit?.outdated && pinned !== "";
+  const pinOutdated = !!view?.kit?.outdated && pinned !== "";
+  const outdated = kit === "ready" && pinOutdated;
+  const action = engineButton(kit, kit === "failed" ? pinOutdated : outdated);
+  // 更新进行中服务端仍是 downloading。已经装过的引擎不要因此把商店和语音收成“先准备引擎”。
+  const hadKit = !!(view?.tool_version || view?.kit?.version);
   const catalogPending = (kit === "checking" || kit === "ready") && models.length === 0 && !view?.tool_version && !view?.detail;
   const hardware = hostLine(view?.host);
   const locked = kit === "downloading";
@@ -227,17 +278,19 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
         footnote={version ? `${text.tool} ${version}` : undefined}
         headerActions={
           <>
-            <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void load(true).catch((e) => toast.error(errMessage(e)))}>
-              {text.refresh}
+            <Button
+              size="sm"
+              variant="lift"
+              disabled={busy !== "" || refreshing}
+              aria-busy={refreshing || undefined}
+              onClick={() => void reloadCatalog()}
+            >
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} aria-hidden />
+              {refreshing ? text.refreshing : text.refresh}
             </Button>
-            {kit === "missing" || kit === "failed" ? (
-              <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void act("", "localmodels.prepare")}>
-                {kit === "failed" ? text.retry : text.prepare}
-              </Button>
-            ) : null}
-            {outdated ? (
-              <Button size="sm" variant="lift" disabled={busy !== ""} onClick={() => void act("", "localmodels.prepare")}>
-                {fillVars(text.kitUpdate, { version: pinned })}
+            {action ? (
+              <Button size="sm" variant="lift" disabled={busy !== "" || refreshing} onClick={() => void act("", "localmodels.prepare")}>
+                {action === "retry" ? text.retry : action === "update" ? fillVars(text.kitUpdate, { version: pinned }) : text.prepare}
               </Button>
             ) : null}
           </>
@@ -250,7 +303,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
             kit={kit}
             view={view}
             text={text}
-            outdated={outdated}
+            outdated={pinOutdated}
             onCancel={() => void act("kit", "localmodels.cancel")}
           />
         )}
@@ -297,7 +350,7 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
         {hardware ? <SettingValueRow title={text.hardware} value={hardware} /> : null}
       </SettingSection>
 
-      {kit === "checking" || kit === "ready" || (kit === "downloading" && models.length > 0) ? (
+      {kit === "checking" || kit === "ready" || models.length > 0 || (kit === "downloading" && hadKit) ? (
         <SettingSection
           id="local-store"
           bare
@@ -340,25 +393,20 @@ export function LocalModelsSettings({ host }: { host: SettingsHost }) {
         </SettingSection>
       ) : (
         <SettingSection id="local-store" title={copy.settings.sections.localStore} description={text.storeHint}>
-          <SettingRow title={text.storeNeedsEngine} />
+          <SettingRow title={pinOutdated ? text.storeAfterUpdate : text.storeNeedsEngine} />
         </SettingSection>
       )}
-      <VoiceDesk ready={kit === "ready"} mine={filter === "mine"} />
+      <VoiceDesk
+        ready={kit === "ready" || (kit === "downloading" && hadKit)}
+        mine={filter === "mine"}
+        pendingUpdate={pinOutdated && kit !== "ready"}
+      />
     </>
   );
 }
 
-/** kitState 把后端的引擎状态和点击后还没回来的乐观状态合成一个。后端已经就绪或失败时以后端为准。 */
-function kitState(view: LocalView | null, optimisticPrepare: boolean): KitState {
-  if (!view) return "checking";
-  const state = view.kit?.state;
-  if (optimisticPrepare && state !== "ready" && state !== "failed") return "downloading";
-  if (state === "ready" || state === "downloading" || state === "failed") return state;
-  return "missing";
-}
-
 /** EngineStatus 是引擎区块里的状态行：就绪、未准备、失败或正在准备，同一时刻只画一种。 */
-function EngineStatus({ kit, view, text, outdated, onCancel }: { kit: KitState; view: LocalView | null; text: LocalText; outdated: boolean; onCancel: () => void }) {
+function EngineStatus({ kit, view, text, outdated, onCancel }: { kit: KitPhase; view: LocalView | null; text: LocalText; outdated: boolean; onCancel: () => void }) {
   const info = view?.kit;
   if (kit === "downloading") {
     const source = info?.source ? `${text.fromSource} ${info.source}` : "";
@@ -385,16 +433,30 @@ function EngineStatus({ kit, view, text, outdated, onCancel }: { kit: KitState; 
   }
   if (kit === "ready") {
     const installed = view?.tool_version || info?.version || "";
-    const description = outdated
-      ? fillVars(text.kitOutdated, { installed: installed || text.tool, version: info?.pinned_version || "" })
-      : info?.engines || text.engines;
+    const problem = info?.detail ? reason(text.errors as Record<string, string>, view?.reason, info.detail) : "";
+    const description = problem
+      ? problem
+      : outdated
+        ? fillVars(text.kitOutdated, { installed: installed || text.tool, version: info?.pinned_version || "" })
+        : info?.engines || text.engines;
     return (
-      <SettingRow title={text.kitReady} description={description}>
-        <StatusChip tone="loaded" label={text.downloaded} />
+      <SettingRow title={problem ? text.kitUpdateFailed : text.kitReady} description={description}>
+        <StatusChip tone={problem ? "failed" : "loaded"} label={problem ? text.failed : text.downloaded} />
       </SettingRow>
     );
   }
   if (kit === "failed") {
+    if (outdated) {
+      const problem = info?.detail ? reason(text.errors as Record<string, string>, view?.reason, info.detail) : "";
+      return (
+        <SettingRow
+          title={text.kitUpdateFailed}
+          description={problem || fillVars(text.kitResume, { version: info?.pinned_version || "" })}
+        >
+          <StatusChip tone="failed" label={text.failed} />
+        </SettingRow>
+      );
+    }
     return (
       <SettingRow
         title={text.kitFailed}

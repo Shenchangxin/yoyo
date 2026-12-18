@@ -1,12 +1,13 @@
 // Package localkit 准备 Linger 的 localmodels 工具包。
-// 0.2.0 起工具包和 Python 运行时分成两份归档，和 Linger Desktop 的分发清单一致。
+// 0.2.0 起工具包和 Python 运行时分成两份归档。当前钉死的是 Linger Desktop 分发清单里的 0.2.5rc1。
 // 本包只校验并解开这两份归档。模型目录、下载和加载在 localmodels。
 package localkit
 
 import "fmt"
 
-// Version 是钉死的工具包版本，与 Linger Desktop 分发清单里的 0.2.0 相同。
-const Version = "0.2.0"
+// Version 是钉死的工具包版本，与 Linger Desktop 分发清单里的 localmodelsTool.version 相同。
+// 发布站路径用这一串。npm 包名是 0.2.5-rc.1，两处不能合成同一个字符串。
+const Version = "0.2.5rc1"
 
 // EngineLabel 是这一份工具包里的推理引擎。界面用它告诉用户正在下载什么。
 const EngineLabel = "llama.cpp · PolyStrata · Strata"
@@ -61,13 +62,13 @@ func PinFor(goos, goarch string) (Pin, error) {
 		return Pin{
 			GOOS: goos, GOARCH: goarch,
 			URLs: []string{
-				"https://releases.heylinger.com/cli/localmodels/0.2.0/win32-x64.tgz",
-				"https://registry.npmjs.org/@simplexai/localmodels-win32-x64/-/localmodels-win32-x64-0.2.0.tgz",
-				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-win32-x64/0.2.0/localmodels-win32-x64-0.2.0.tgz",
+				"https://releases.heylinger.com/cli/localmodels/0.2.5rc1/win32-x64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-win32-x64/-/localmodels-win32-x64-0.2.5-rc.1.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-win32-x64/0.2.5-rc.1/localmodels-win32-x64-0.2.5-rc.1.tgz",
 			},
-			SHA256:   "e23e79c42d5496dc1a71b7857e25b9d11373659ecfad9bc1398ad37b93063269",
-			Bytes:    2189587,
-			Manifest: "e01998e94a9439da17d999bacf0d4cd76065ed3ca2a22f571604f0055afed04a",
+			SHA256:   "9ed23f643082d03c5a7c14b34853228d403840b1dfec983df943a812ed7f7af0",
+			Bytes:    2552571,
+			Manifest: "f959d837e1b54cff4f470a71ab15e04fc001e362681e49bcfe803857d056858c",
 			Runtime: Runtime{
 				Version: "3.12.16-r20261026.hd8863e436db8",
 				Package: "@simplexai/localmodels-python-win32-x64",
@@ -86,13 +87,13 @@ func PinFor(goos, goarch string) (Pin, error) {
 		return Pin{
 			GOOS: goos, GOARCH: goarch,
 			URLs: []string{
-				"https://releases.heylinger.com/cli/localmodels/0.2.0/darwin-arm64.tgz",
-				"https://registry.npmjs.org/@simplexai/localmodels-darwin-arm64/-/localmodels-darwin-arm64-0.2.0.tgz",
-				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-darwin-arm64/0.2.0/localmodels-darwin-arm64-0.2.0.tgz",
+				"https://releases.heylinger.com/cli/localmodels/0.2.5rc1/darwin-arm64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-darwin-arm64/-/localmodels-darwin-arm64-0.2.5-rc.1.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-darwin-arm64/0.2.5-rc.1/localmodels-darwin-arm64-0.2.5-rc.1.tgz",
 			},
-			SHA256:   "21c557883377a377b1c77fe9cc085d71a144e0618606181c2e3f307086e7069e",
-			Bytes:    2189594,
-			Manifest: "4530538f52a51084b95b3581abde8c400288955a70877d1081ec053ad3620e7c",
+			SHA256:   "294743f0f644c1fa6ee6a59a18fbb4049335e9258ae14dba9b6312b97828dfb7",
+			Bytes:    2552559,
+			Manifest: "5aa022ce43138f6316caeccce1471f6dc703e0c2a3162e7ca13d13a1ba4643f6",
 			Runtime: Runtime{
 				Version: "3.12.16-r20261026.h82f48b18154f",
 				Package: "@simplexai/localmodels-python-darwin-arm64",
@@ -111,13 +112,13 @@ func PinFor(goos, goarch string) (Pin, error) {
 		return Pin{
 			GOOS: goos, GOARCH: goarch,
 			URLs: []string{
-				"https://releases.heylinger.com/cli/localmodels/0.2.0/linux-x64.tgz",
-				"https://registry.npmjs.org/@simplexai/localmodels-linux-x64/-/localmodels-linux-x64-0.2.0.tgz",
-				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-linux-x64/0.2.0/localmodels-linux-x64-0.2.0.tgz",
+				"https://releases.heylinger.com/cli/localmodels/0.2.5rc1/linux-x64.tgz",
+				"https://registry.npmjs.org/@simplexai/localmodels-linux-x64/-/localmodels-linux-x64-0.2.5-rc.1.tgz",
+				"https://cdn.npmmirror.com/packages/@simplexai/localmodels-linux-x64/0.2.5-rc.1/localmodels-linux-x64-0.2.5-rc.1.tgz",
 			},
-			SHA256:   "e58385104975d2748f24ce4c8f888cffe0d9a04a79abfcced21acc69bca46e92",
-			Bytes:    2189597,
-			Manifest: "5e5defa238e61236fbde708efa5617e6fb912e6e271193ad6a648088a881b9a6",
+			SHA256:   "fbcd26c13c2fec2a67bad10fe7b4b41faf8f92c5a24d99833cffa43abb28a467",
+			Bytes:    2552566,
+			Manifest: "f024d56f9e1e5cbfabedbcdd2b9b6c2f26f932670553d422ff91b11b7b71b7e9",
 			Runtime: Runtime{
 				Version: "3.12.16-r20261026.h95d6e95f601e",
 				Package: "@simplexai/localmodels-python-linux-x64",

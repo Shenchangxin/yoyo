@@ -794,6 +794,10 @@ func (n *lane) readyEndpoint(ctx context.Context, modelID string) (string, strin
 }
 
 func (l *Library) runVoice(ctx context.Context, kind string, args []string, onLine func(string)) (string, int, error) {
+	if err := l.acquireTool(ctx); err != nil {
+		return "", 0, err
+	}
+	defer l.releaseTool()
 	l.mu.Lock()
 	tool := l.tool
 	root := l.root

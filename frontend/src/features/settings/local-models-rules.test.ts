@@ -1,7 +1,7 @@
 // 锁住本地模型页对「不可用原因」的读法：整机拦截的判定和优先级，以及每条原因对应的文案键。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeUnavailable, fillVars, hostBlocker, isBlocked, modelFace, type RuleModel } from "./local-models-rules.ts";
+import { describeUnavailable, engineButton, fillVars, hostBlocker, isBlocked, kitPhase, modelFace, type RuleModel } from "./local-models-rules.ts";
 
 const bytes = (n: number) => `${Math.round(n / (1 << 30))} GB`;
 
@@ -94,4 +94,15 @@ test("status, mine, and buttons follow the kit state", () => {
   assert.equal(modelFace({ state: "failed", error_code: "LOAD_NO_ROOM" }).retry, "load");
   assert.equal(modelFace({ state: "loading" }).cancel, true);
   assert.equal(modelFace({ state: "loading" }).primary, undefined);
+});
+
+test("an update keeps one phase and one button until it finishes", () => {
+  assert.equal(kitPhase("ready", true, true), "downloading");
+  assert.equal(engineButton("downloading", true), "");
+  assert.equal(engineButton(kitPhase("ready", true, false), true), "update");
+  assert.equal(engineButton("failed", true), "update");
+  assert.equal(engineButton("failed", false), "retry");
+  assert.equal(engineButton("missing", false), "prepare");
+  assert.equal(engineButton("ready", false), "");
+  assert.equal(engineButton("checking", true), "");
 });

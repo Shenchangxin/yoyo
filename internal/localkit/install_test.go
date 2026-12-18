@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -51,9 +52,15 @@ func TestStampMatchesThePinnedArchive(t *testing.T) {
 }
 
 func TestPinForMatchesLingerDistribution(t *testing.T) {
+	if Version != "0.2.5rc1" {
+		t.Fatalf("version %s", Version)
+	}
 	win, err := PinFor("windows", "amd64")
-	if err != nil || win.SHA256 != "e23e79c42d5496dc1a71b7857e25b9d11373659ecfad9bc1398ad37b93063269" || Version != "0.2.0" {
+	if err != nil || win.SHA256 != "9ed23f643082d03c5a7c14b34853228d403840b1dfec983df943a812ed7f7af0" || win.Bytes != 2552571 || win.Manifest != "f959d837e1b54cff4f470a71ab15e04fc001e362681e49bcfe803857d056858c" {
 		t.Fatalf("windows pin %+v %v", win, err)
+	}
+	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.5rc1/win32-x64.tgz" {
+		t.Fatalf("windows url %v", win.URLs)
 	}
 	if win.Runtime.Python != "python/python.exe" || win.Runtime.SHA256 != "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4" {
 		t.Fatalf("windows runtime %+v", win.Runtime)
@@ -61,8 +68,12 @@ func TestPinForMatchesLingerDistribution(t *testing.T) {
 	if win.DownloadBytes() != win.Bytes+win.Runtime.Bytes {
 		t.Fatalf("download bytes %d", win.DownloadBytes())
 	}
+	mac, err := PinFor("darwin", "arm64")
+	if err != nil || mac.SHA256 != "294743f0f644c1fa6ee6a59a18fbb4049335e9258ae14dba9b6312b97828dfb7" || mac.Bytes != 2552559 || mac.Manifest != "5aa022ce43138f6316caeccce1471f6dc703e0c2a3162e7ca13d13a1ba4643f6" {
+		t.Fatalf("darwin pin %+v %v", mac, err)
+	}
 	linux, err := PinFor("linux", "amd64")
-	if err != nil || linux.Runtime.Python != "python/bin/python3.12" {
+	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "fbcd26c13c2fec2a67bad10fe7b4b41faf8f92c5a24d99833cffa43abb28a467" || linux.Bytes != 2552566 || linux.Manifest != "f024d56f9e1e5cbfabedbcdd2b9b6c2f26f932670553d422ff91b11b7b71b7e9" {
 		t.Fatalf("linux pin %+v %v", linux, err)
 	}
 	if _, err := PinFor("windows", "arm64"); err == nil {
@@ -326,6 +337,89 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestReplaceDirSwapsAnExistingDirectory(t *testing.T) {
+	root := t.TempDir()
+	dest := filepath.Join(root, "kit")
+	stage := filepath.Join(root, "kit.stage")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dest, "old.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceDir(context.Background(), stage, dest); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dest, "new.txt"))
+	if err != nil || string(body) != "new" {
+		t.Fatalf("new kit %q %v", body, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "old.txt")); !os.IsNotExist(err) {
+		t.Fatal("old kit remained in place")
+	}
+	if _, err := os.Stat(stage); !os.IsNotExist(err) {
+		t.Fatal("stage remained")
+	}
+	if _, err := os.Stat(dest + ".retired"); !os.IsNotExist(err) {
+		t.Fatal("retired kit remained")
+	}
+}
+
+func TestReplaceDirRetriesWhenWindowsDeniesTheRename(t *testing.T) {
+	origRename := renamePath
+	origWait := waitLocked
+	t.Cleanup(func() {
+		renamePath = origRename
+		waitLocked = origWait
+	})
+	var calls int
+	renamePath = func(from, to string) error {
+		calls++
+		if calls < 3 {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.Errno(5)}
+		}
+		return origRename(from, to)
+	}
+	waitLocked = func(context.Context, time.Duration) error { return nil }
+	root := t.TempDir()
+	dest := filepath.Join(root, "kit")
+	stage := filepath.Join(root, "kit.stage")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dest, "old.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceDir(context.Background(), stage, dest); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dest, "new.txt"))
+	if err != nil || string(body) != "new" || calls < 3 {
+		t.Fatalf("body %q calls %d err %v", body, calls, err)
+	}
+}
+
+func TestIsLockedRecognizesWindowsAccessDenied(t *testing.T) {
+	if !isLocked(&os.LinkError{Op: "rename", Err: syscall.Errno(5)}) {
+		t.Fatal("access denied should be retried")
+	}
+	if isLocked(os.ErrNotExist) {
+		t.Fatal("a missing directory is not a lock")
+	}
 }
 
 func asChecksum(err error, dest *ChecksumError) bool {
