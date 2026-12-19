@@ -16,6 +16,7 @@ import (
 //go:embed curated.json
 var curatedJSON []byte
 
+// registry.json 是官方 ACP 注册表的内嵌快照。没有缓存时用它；后台刷新成功后改用新表。
 //go:embed registry.json
 var registryJSON []byte
 

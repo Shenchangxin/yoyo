@@ -25,6 +25,15 @@ func TestEmbeddedSnapshotsParse(t *testing.T) {
 			t.Errorf("curated %s points at missing registry id %s", c.ID, c.Registry)
 		}
 	}
+	// ACP 注册表已于 2026-12-14 撤下 agoragentic-acp；内嵌快照不能再把它放进「更多」。
+	if ids["agoragentic-acp"] {
+		t.Fatal("embedded registry still lists withdrawn agoragentic-acp")
+	}
+	for _, e := range buildCatalog(curated, reg, nil) {
+		if e.ID == "agoragentic-acp" || e.RegistryID == "agoragentic-acp" {
+			t.Fatalf("catalog still offers withdrawn agent %+v", e)
+		}
+	}
 }
 
 // TestCatalogOrder 锁住 yoyo 第一、精选按 order、自定义随后、其余按名字进「更多」，被精选引用的注册表项不再重复出现。
