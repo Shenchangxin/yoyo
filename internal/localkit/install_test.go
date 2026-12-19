@@ -52,14 +52,14 @@ func TestStampMatchesThePinnedArchive(t *testing.T) {
 }
 
 func TestPinForMatchesLingerDistribution(t *testing.T) {
-	if Version != "0.2.5rc1" {
+	if Version != "0.2.5" {
 		t.Fatalf("version %s", Version)
 	}
 	win, err := PinFor("windows", "amd64")
-	if err != nil || win.SHA256 != "9ed23f643082d03c5a7c14b34853228d403840b1dfec983df943a812ed7f7af0" || win.Bytes != 2552571 || win.Manifest != "f959d837e1b54cff4f470a71ab15e04fc001e362681e49bcfe803857d056858c" {
+	if err != nil || win.SHA256 != "9e847ddadae0b6f1f5fbf4851701a4506ae28f9e035ee51185e54f47c3dee1bb" || win.Bytes != 2558011 || win.Manifest != "01ed8b106e1043da1de8317bd96c562ce9c98bd60b5e073e0db977ce19b07b96" {
 		t.Fatalf("windows pin %+v %v", win, err)
 	}
-	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.5rc1/win32-x64.tgz" {
+	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.5/win32-x64.tgz" {
 		t.Fatalf("windows url %v", win.URLs)
 	}
 	if win.Runtime.Python != "python/python.exe" || win.Runtime.SHA256 != "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4" {
@@ -69,11 +69,11 @@ func TestPinForMatchesLingerDistribution(t *testing.T) {
 		t.Fatalf("download bytes %d", win.DownloadBytes())
 	}
 	mac, err := PinFor("darwin", "arm64")
-	if err != nil || mac.SHA256 != "294743f0f644c1fa6ee6a59a18fbb4049335e9258ae14dba9b6312b97828dfb7" || mac.Bytes != 2552559 || mac.Manifest != "5aa022ce43138f6316caeccce1471f6dc703e0c2a3162e7ca13d13a1ba4643f6" {
+	if err != nil || mac.SHA256 != "d1d7bb2119f5b63ced19b18e49309976cfcdd78877caab78a696da5f1ecc3c52" || mac.Bytes != 2558078 || mac.Manifest != "59c6b85759298a1b2dc5bf28f728a4811617140c64207b4454a0d07747d517d6" {
 		t.Fatalf("darwin pin %+v %v", mac, err)
 	}
 	linux, err := PinFor("linux", "amd64")
-	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "fbcd26c13c2fec2a67bad10fe7b4b41faf8f92c5a24d99833cffa43abb28a467" || linux.Bytes != 2552566 || linux.Manifest != "f024d56f9e1e5cbfabedbcdd2b9b6c2f26f932670553d422ff91b11b7b71b7e9" {
+	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "bb2c630135bfd8e4ecd4b82fe684d9ca3a1853143fa586874ba375b8a313b34c" || linux.Bytes != 2558066 || linux.Manifest != "c709aaf2ecce94cdedb7e22e7394acbf4bcb657bb849948509a643f9185450f3" {
 		t.Fatalf("linux pin %+v %v", linux, err)
 	}
 	if _, err := PinFor("windows", "arm64"); err == nil {
