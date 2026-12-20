@@ -417,6 +417,7 @@ func (a *App) dropOrchestrator() {
 		rt.Stop()
 		rt.CloseWorkers()
 	}
+	a.stopLocalPortLoop()
 }
 
 // followView 是跟随时的编排台：从数据库读领头进程写下的那一份，不跑轮次，也不落盘。两秒内复用上一次。

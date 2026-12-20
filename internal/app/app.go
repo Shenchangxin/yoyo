@@ -270,6 +270,10 @@ type App struct {
 	control *mcpserve.Server
 	// localPorts 记住工人拉起的端口，连续两次扫描都在才交给任务页。
 	localPorts *localenv.Detector
+	// localPortMu 护着最近一次扫到的端口。编排快照只读这份缓存，扫描在后台跑。
+	localPortMu    sync.Mutex
+	localPortCache map[string][]superagent.LocalPort
+	localPortStop  chan struct{}
 	// buddyDial 换掉连 agent 的方式，探测、健康检查和外部工人都用它；nil 时启动真进程。测试换成同进程的假 agent。
 	buddyDial func(ctx context.Context, opts acp.Options) (*acp.Client, error)
 	// buddyLog 记着每项最后写进诊断日志的状态。

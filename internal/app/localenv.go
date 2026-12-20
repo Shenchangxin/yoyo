@@ -1,5 +1,6 @@
 // localenv.go 把工人拉起的本机端口挂到任务页快照上，并提供停止一个端口。
 // 探测在 internal/localenv。工人停下不杀这些监听；目录回收前才停。
+// 扫描不挡 OrchestratorView：后台按两秒一轮写入缓存，快照只读缓存。
 
 package app
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Shenchangxin/yoyo/internal/localenv"
 	"github.com/Shenchangxin/yoyo/internal/procgroup"
@@ -29,6 +31,95 @@ func (a *App) attachLocalPorts(view *superagent.View) {
 	if a == nil || view == nil || len(view.Tickets) == 0 {
 		return
 	}
+	a.startLocalPortLoop()
+	a.localPortMu.Lock()
+	cache := a.localPortCache
+	a.localPortMu.Unlock()
+	if len(cache) == 0 {
+		return
+	}
+	for i := range view.Tickets {
+		ports := cache[view.Tickets[i].ID]
+		if len(ports) == 0 {
+			continue
+		}
+		view.Tickets[i].Local = ports
+	}
+}
+
+func (a *App) startLocalPortLoop() {
+	if a == nil {
+		return
+	}
+	a.localPortMu.Lock()
+	if a.localPortStop != nil {
+		a.localPortMu.Unlock()
+		return
+	}
+	stop := make(chan struct{})
+	a.localPortStop = stop
+	a.localPortMu.Unlock()
+	go a.localPortLoop(stop)
+}
+
+func (a *App) stopLocalPortLoop() {
+	if a == nil {
+		return
+	}
+	a.localPortMu.Lock()
+	stop := a.localPortStop
+	a.localPortStop = nil
+	a.localPortCache = nil
+	a.localPortMu.Unlock()
+	if stop == nil {
+		return
+	}
+	select {
+	case <-stop:
+	default:
+		close(stop)
+	}
+}
+
+func (a *App) localPortLoop(stop <-chan struct{}) {
+	a.scanLocalPorts()
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+			a.scanLocalPorts()
+		}
+	}
+}
+
+func (a *App) runningOrchestrator() *superagent.Runtime {
+	if a == nil {
+		return nil
+	}
+	a.deskMu.Lock()
+	rt := a.orch
+	a.deskMu.Unlock()
+	return rt
+}
+
+func (a *App) scanLocalPorts() {
+	if a == nil {
+		return
+	}
+	rt := a.runningOrchestrator()
+	if rt == nil {
+		return
+	}
+	view := rt.View()
+	if len(view.Tickets) == 0 {
+		a.localPortMu.Lock()
+		a.localPortCache = nil
+		a.localPortMu.Unlock()
+		return
+	}
 	d := a.localDetector()
 	if d == nil {
 		return
@@ -41,8 +132,8 @@ func (a *App) attachLocalPorts(view *superagent.View) {
 		scopes = append(scopes, localenv.Scope{TicketID: t.ID, Dir: t.Directory, WorkerPIDs: workerPIDs(t.Directory)})
 	}
 	found := d.Scan(context.Background(), scopes)
-	for i := range view.Tickets {
-		ports := found[view.Tickets[i].ID]
+	cache := make(map[string][]superagent.LocalPort, len(found))
+	for id, ports := range found {
 		if len(ports) == 0 {
 			continue
 		}
@@ -50,8 +141,11 @@ func (a *App) attachLocalPorts(view *superagent.View) {
 		for _, p := range ports {
 			rows = append(rows, superagent.LocalPort{PID: p.PID, Port: p.Port, URL: p.URL, Name: p.Name})
 		}
-		view.Tickets[i].Local = rows
+		cache[id] = rows
 	}
+	a.localPortMu.Lock()
+	a.localPortCache = cache
+	a.localPortMu.Unlock()
 }
 
 func workerPIDs(dir string) []int {
@@ -92,7 +186,11 @@ func (a *App) StopLocalPort(ticketID string, pid, port int) error {
 	if !ok {
 		return errString("unknown listener")
 	}
-	return localenv.Stop(context.Background(), pid, port)
+	if err := localenv.Stop(context.Background(), pid, port); err != nil {
+		return err
+	}
+	a.scanLocalPorts()
+	return nil
 }
 
 func (a *App) reclaimTicketDir(dir string) {

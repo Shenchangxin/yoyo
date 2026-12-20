@@ -250,7 +250,7 @@ Release 里的 `yoyo-cli-*` 是不依赖 CGO 的命令行压缩包。Windows 是
 对于要改界面或原生壳的开发者。需要 Go 1.26+、Git、Node.js 22+，以及 Wails v3。Node 只在构建界面时需要，Wails 只在打开原生窗口时需要。
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 npm run dev
 ```
 

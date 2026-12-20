@@ -49,6 +49,7 @@ import type { Lab, Surface, Thread, VideoProject } from "../lib/protocol";
 import { isSubagentThread, threadChannel } from "../lib/protocol";
 import * as api from "../lib/client";
 import { railBody } from "../lib/rail-body";
+import { SurfaceLiveContext } from "../lib/live-data";
 import { SidebarCard } from "./shell/AppFrame";
 import { RailDock } from "./shell/RailDock";
 import { YoyoMark } from "./shell/YoyoMark";
@@ -393,8 +394,15 @@ export function ThreadRail(props: {
         </Tooltip>
       </div>
       {videoOn ? <VideoShellNav onNavigate={() => { if (window.matchMedia("(max-width: 799px)").matches) props.onCollapse(); }} /> : null}
-      {body === "home" && props.day ? (
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{props.day}</div>
+      {props.day ? (
+        <SurfaceLiveContext.Provider value={body === "home"}>
+          <div
+            className={cn("min-h-0 min-w-0 flex-1 overflow-hidden", body === "home" ? "" : "hidden")}
+            aria-hidden={body !== "home"}
+          >
+            {props.day}
+          </div>
+        </SurfaceLiveContext.Provider>
       ) : null}
       {showSessions ? (
       <div className="px-2.5 pb-2">

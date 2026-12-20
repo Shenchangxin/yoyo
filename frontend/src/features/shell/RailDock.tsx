@@ -9,6 +9,19 @@ import GlassIcons from "./GlassIcons";
 import { useTheme } from "../../lib/theme";
 import type { Copy } from "../../lib/copy";
 import type { Surface } from "../../lib/protocol";
+import { preloadModule } from "../../lib/lazy-modules";
+
+const PRELOAD: Partial<Record<string, "video" | "learn" | "harness" | "settings">> = {
+  video: "video",
+  pages: "learn",
+  harness: "harness",
+  settings: "settings",
+};
+
+function warmDock(id: string) {
+  const name = PRELOAD[id];
+  if (name) preloadModule(name);
+}
 
 const DOCK = {
   light: {
@@ -126,11 +139,11 @@ export function RailDock(props: {
   const needs = props.needs || 0;
   const items = [
     { id: "sessions", icon: <MessageSquare />, color: tokens.accent, label: label.sessions, onClick: props.onChats, current: props.surface === "agent", badge: needs, badgeLabel: label.needsBadge.replace("{n}", String(needs)) },
-    { id: "video", icon: <Clapperboard />, color: tokens.warning, label: label.video, onClick: props.onVideo, current: props.surface === "video" },
-    { id: "pages", icon: <FileText />, color: tokens.muted, label: label.pages, onClick: props.onPages, current: props.surface === "pages" },
+    { id: "video", icon: <Clapperboard />, color: tokens.warning, label: label.video, onClick: props.onVideo, current: props.surface === "video", onPointerEnter: () => warmDock("video"), onFocus: () => warmDock("video") },
+    { id: "pages", icon: <FileText />, color: tokens.muted, label: label.pages, onClick: props.onPages, current: props.surface === "pages", onPointerEnter: () => warmDock("pages"), onFocus: () => warmDock("pages") },
     { id: "idol", icon: <Heart />, color: tokens.markDeep, label: label.idol, onClick: props.onIdol, current: props.surface === "idol" },
-    { id: "harness", icon: <GitBranch />, color: tokens.success, label: label.harness, onClick: props.onHarness, current: props.surface === "harness", className: props.mark ? "has-mark" : "" },
-    { id: "settings", icon: <Settings />, color: tokens.muted, label: label.settings, onClick: props.onSettings, current: props.surface === "settings" },
+    { id: "harness", icon: <GitBranch />, color: tokens.success, label: label.harness, onClick: props.onHarness, current: props.surface === "harness", className: props.mark ? "has-mark" : "", onPointerEnter: () => warmDock("harness"), onFocus: () => warmDock("harness") },
+    { id: "settings", icon: <Settings />, color: tokens.muted, label: label.settings, onClick: props.onSettings, current: props.surface === "settings", onPointerEnter: () => warmDock("settings"), onFocus: () => warmDock("settings") },
   ];
   return (
     <div className="rail-glass-host" ref={rowRef}>

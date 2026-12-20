@@ -949,6 +949,7 @@ const GlassIcons = ({
             onClick={item.onClick}
             onPointerEnter={event => {
               if (event.pointerType !== 'touch') engineRef.current?.hover(index, true);
+              item.onPointerEnter?.(event);
             }}
             onPointerMove={event => point(index, event)}
             onPointerLeave={() => engineRef.current?.hover(index, false)}
@@ -957,6 +958,7 @@ const GlassIcons = ({
             onPointerCancel={() => engineRef.current?.press(index, false)}
             onFocus={event => {
               if (focusVisible(event.currentTarget)) engineRef.current?.hover(index, true);
+              item.onFocus?.(event);
             }}
             onBlur={() => engineRef.current?.hover(index, false)}
           >

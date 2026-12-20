@@ -39,8 +39,8 @@ export const useNeeds = create<NeedsState>((set) => ({
   focusGroup: "",
   paneMounted: false,
   pendingDesk: null,
-  setView: (view) => set({ view }),
-  setQueue: (queue) => set({ queue }),
+  setView: (view) => set((s) => (sameView(s.view, view) ? s : { view })),
+  setQueue: (queue) => set((s) => (sameQueue(s.queue, queue) ? s : { queue })),
   setFocusTask: (focusTask) => set({ focusTask }),
   setFocusGroup: (focusGroup) => set({ focusGroup }),
   setPaneMounted: (paneMounted) => set({ paneMounted }),
@@ -122,6 +122,18 @@ export async function refreshNeeds(): Promise<void> {
 export async function refreshQueue(): Promise<void> {
   const queue = await reviewQueue().catch(() => null);
   if (queue && typeof queue === "object") useNeeds.getState().setQueue(normalizeQueue(queue));
+}
+
+/** sameView 比较两份编排快照。`at` 每次拉取都会变，不参与比较。 */
+function sameView(a: DeskView | null, b: DeskView | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return JSON.stringify({ ...a, at: "" }) === JSON.stringify({ ...b, at: "" });
+}
+
+/** sameQueue 比较两份待审队列。内容没变时不重画。 */
+function sameQueue(a: ReviewQueue, b: ReviewQueue): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 const NO_TICKETS: Ticket[] = [];

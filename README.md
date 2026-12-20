@@ -253,7 +253,7 @@ The `yoyo-cli-*` archives on a Release are CGO-free CLI builds. Windows ships a 
 For people changing the UI or the native shell. You need Go 1.26+, Git, Node.js 22+, and Wails v3. Node is only for building the UI. Wails is only for the native window.
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 npm run dev
 ```
 

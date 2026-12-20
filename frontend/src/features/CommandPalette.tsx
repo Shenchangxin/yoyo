@@ -37,6 +37,7 @@ import { useUI } from "../lib/store";
 import { Kbd } from "../components/ui/kbd";
 import { shownSeriesTitle } from "./video/drama-lib";
 import { useStudioSelection } from "./video/workshop-store";
+import { preloadModule } from "../lib/lazy-modules";
 
 /** 设置分组图标名对应的组件。名字取自 registry 里的 GROUP_ICONS，认不出的用齿轮。 */
 const GROUP_ICON_COMPONENTS = {
@@ -134,17 +135,17 @@ export function CommandPalette(props: {
                 </Command.Item>
               </Command.Group>
               <Command.Group heading={copy.palette.rsi}>
-                <Command.Item value={`${copy.palette.openHarness} harness overview rsi`} onSelect={() => { props.onOpenHarness(); props.onClose(); }}>
+                <Command.Item value={`${copy.palette.openHarness} harness overview rsi`} onMouseEnter={() => preloadModule("harness")} onFocus={() => preloadModule("harness")} onSelect={() => { props.onOpenHarness(); props.onClose(); }}>
                   {copy.palette.openHarness}
                 </Command.Item>
-                <Command.Item value={`${copy.palette.openSkills} skills market catalog`} onSelect={() => { useUI.getState().openSkills(); props.onClose(); }}>
+                <Command.Item value={`${copy.palette.openSkills} skills market catalog`} onMouseEnter={() => preloadModule("skills")} onFocus={() => preloadModule("skills")} onSelect={() => { useUI.getState().openSkills(); props.onClose(); }}>
                   {copy.palette.openSkills}
                 </Command.Item>
                 <Command.Item value={`${copy.palette.openBuddy} buddy agent codex claude gemini 智能体`} onSelect={() => { useUI.getState().openBuddy(); props.onClose(); }}>
                   <Bot className="size-4 text-muted" />
                   {copy.palette.openBuddy}
                 </Command.Item>
-                <Command.Item value={`${copy.palette.openPages} pages library notes`} onSelect={() => { useUI.getState().openPages(); props.onClose(); }}>
+                <Command.Item value={`${copy.palette.openPages} pages library notes`} onMouseEnter={() => preloadModule("learn")} onFocus={() => preloadModule("learn")} onSelect={() => { useUI.getState().openPages(); props.onClose(); }}>
                   <FileText className="size-4 text-muted" />
                   {copy.palette.openPages}
                 </Command.Item>
@@ -155,10 +156,10 @@ export function CommandPalette(props: {
                 <Command.Item value={`${copy.palette.openPacks} superpowers novel-to-game skill packs methodology domain`} onSelect={() => { useUI.getState().openPacks(); props.onClose(); }}>
                   {copy.palette.openPacks}
                 </Command.Item>
-                <Command.Item value={`${copy.palette.openVideo} video short drama`} onSelect={() => { useUI.getState().openVideo(); props.onClose(); }}>
+                <Command.Item value={`${copy.palette.openVideo} video short drama`} onMouseEnter={() => preloadModule("video")} onFocus={() => preloadModule("video")} onSelect={() => { useUI.getState().openVideo(); props.onClose(); }}>
                   {copy.palette.openVideo}
                 </Command.Item>
-                <Command.Item value={`${copy.rsi.overview} overview`} onSelect={() => { useUI.getState().openHarness("overview"); props.onClose(); }}>
+                <Command.Item value={`${copy.rsi.overview} overview`} onMouseEnter={() => preloadModule("harness")} onFocus={() => preloadModule("harness")} onSelect={() => { useUI.getState().openHarness("overview"); props.onClose(); }}>
                   {copy.rsi.overview}
                 </Command.Item>
                 <Command.Item value={`${copy.rsi.propose} evolve propose ace`} onSelect={() => { props.onLab("evolve"); props.onClose(); }}>
@@ -235,6 +236,8 @@ export function CommandPalette(props: {
                   <Command.Item
                     key={t.key}
                     value={`settings ${t.key} ${copy.settings.tabs[t.key]} ${copy.settings.groups[t.group]}`}
+                    onMouseEnter={() => preloadModule("settings")}
+                    onFocus={() => preloadModule("settings")}
                     onSelect={() => {
                       useUI.getState().openSettings(t.key);
                       props.onClose();
@@ -250,6 +253,8 @@ export function CommandPalette(props: {
                   <Command.Item
                     key={s.id}
                     value={`settings section ${s.id} ${s.keywords || ""} ${copy.settings.sections[s.titleKey]} ${copy.settings.tabs[s.tab]}`}
+                    onMouseEnter={() => preloadModule("settings")}
+                    onFocus={() => preloadModule("settings")}
                     onSelect={() => {
                       useUI.getState().openSettings(s.tab, s.id);
                       props.onClose();

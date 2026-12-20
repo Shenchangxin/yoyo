@@ -5,7 +5,7 @@
  * 不拥有：工单怎么执行，也不拥有检查器里的差异。执行在 Go 的 superagent，审查页由 App 传入。开口门怎么算在 Go 的 initiative。
  */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Activity, ArrowRight, Brain, Calendar, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Clock, Coffee, Compass, Folder, FolderOpen, GitBranch, Inbox, Info, ListChecks, Mail, MapPin, Megaphone, MessageCircle, Monitor, Moon, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { orchestratorAct, orchestratorDecide, orchestratorDeliver, orchestratorView, inboxDismiss, inboxRead, memoryEdit, memoryMute, memoryForget, memoryList, memoryRevert, memoryWrite, personalAnswer, personalDecide, type DeskMute } from "../../lib/client";
@@ -33,6 +33,8 @@ import { BriefVoice } from "./BriefVoice";
 import { BRIEF_PREFS_EVENT, type ProactiveLevel } from "../../lib/proactive";
 import { DayScroll } from "./DayScroll";
 import { buddyScrollKey, readPaneRoute, writePaneRoute } from "../../lib/pane-place";
+
+const BuddyTab = memo(BuddyPane);
 
 type Tab = "now" | "tasks" | "memory" | "buddy";
 
@@ -69,10 +71,23 @@ export function WorkPane(props: {
   onClipboard?: () => Promise<string>;
   onScreenshot?: () => Promise<string>;
   showThinking?: boolean;
+  /** live 为假时今天栏仍挂着但看不见，轮询停掉。不传时当作在场。 */
+  live?: boolean;
 }) {
   const copy = useCopy();
+  const live = props.live !== false;
   const remembered = readPaneRoute();
-  const [tab, setTab] = useState<Tab>(remembered.tab);
+  const [tab, setTabState] = useState<Tab>(remembered.tab);
+  const [seen, setSeen] = useState<Record<Tab, boolean>>(() => ({
+    now: remembered.tab === "now",
+    tasks: remembered.tab === "tasks",
+    memory: remembered.tab === "memory",
+    buddy: remembered.tab === "buddy",
+  }));
+  const setTab = (next: Tab) => {
+    setSeen((cur) => (cur[next] ? cur : { ...cur, [next]: true }));
+    setTabState(next);
+  };
   // groupId 是任务栏里打开的任务组。从任务组点进成员时留着，读完工单返回时回到任务组。离开会话再回来也留在这次打开的内存里。
   const [groupId, setGroupId] = useState(remembered.groupId);
   useEffect(() => {
@@ -93,20 +108,26 @@ export function WorkPane(props: {
       window.removeEventListener(DESK_EVENT, pull);
     };
   }, []);
+  const deliveredAt = useRef(0);
   const load = useCallback(async () => {
     try {
       // 先把工单快照画出来。投递会落盘，放在前面时今天和记忆会一直停在「加载」。
       useNeeds.getState().setView(await orchestratorView());
       setErr("");
-      void orchestratorDeliver().catch(() => undefined);
+      const now = Date.now();
+      if (now - deliveredAt.current >= 10_000) {
+        deliveredAt.current = now;
+        void orchestratorDeliver().catch(() => undefined);
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
   }, []);
 
-  // 窗口不可见时两路都暂停，重新可见时立刻补拉。
-  useLiveData(load, { every: 2000 });
-  useLiveData(refreshQueue, { every: 10_000 });
+  // 窗口不可见或今天栏藏起来时暂停。今天/任务两秒一次，记忆和 Buddy 放慢。重新可见时立刻补拉。
+  const hot = tab === "now" || tab === "tasks";
+  useLiveData(load, { every: hot ? 2000 : 8000, enabled: live });
+  useLiveData(refreshQueue, { every: 10_000, enabled: live });
 
   useEffect(() => onFocusBrief((target) => {
     setTab("now");
@@ -128,7 +149,12 @@ export function WorkPane(props: {
       }
     };
     const state = useNeeds.getState();
-    state.setPaneMounted(true);
+    state.setPaneMounted(live);
+    if (!live) {
+      return () => {
+        useNeeds.getState().setPaneMounted(false);
+      };
+    }
     if (state.pendingDesk) {
       go(state.pendingDesk);
       state.setPendingDesk(null);
@@ -138,7 +164,7 @@ export function WorkPane(props: {
       off();
       useNeeds.getState().setPaneMounted(false);
     };
-  }, []);
+  }, [live]);
 
   const pullMemory = useCallback(async () => {
     setMemory(await memoryList().catch(() => []) as MemoryRow[]);
@@ -147,7 +173,7 @@ export function WorkPane(props: {
   // 只在记忆页打开时刷新；窗口不可见时暂停，重新可见时立刻补拉。
   useLiveData(
     () => memoryList().then((rows) => setMemory(rows as MemoryRow[])).catch(() => {}),
-    { every: 10_000, enabled: tab === "memory" },
+    { every: 10_000, enabled: live && tab === "memory" },
   );
 
   useEffect(() => {
@@ -167,8 +193,8 @@ export function WorkPane(props: {
   }, [buddyPulse]);
 
   function pick(next: Tab) {
-    setTab(next);
     props.onReview(false);
+    setTab(next);
   }
 
   const openProactive = (section?: string) => (props.onOpenProactive ? props.onOpenProactive(section) : props.onOpenSettings());
@@ -233,9 +259,15 @@ export function WorkPane(props: {
       </div>
       <DayScroll reading={reading} route={scrollRoute}>
           {err && tab !== "buddy" ? <p className="px-3 py-2 text-ui-footnote text-danger">{err}</p> : null}
-          {!view && !err && (tab === "now" || tab === "tasks") ? <p className="px-3 py-3 text-ui-body text-muted">{copy.work.loading}</p> : null}
-          {tab === "buddy" ? <BuddyPane /> : null}
-          {view && tab === "now" ? (
+          {seen.buddy ? (
+            <div hidden={tab !== "buddy"} aria-hidden={tab !== "buddy"}>
+              <BuddyTab />
+            </div>
+          ) : null}
+          {seen.now ? (
+            <div hidden={tab !== "now"} aria-hidden={tab !== "now"}>
+              {!view && !err ? <p className="px-3 py-3 text-ui-body text-muted">{copy.work.loading}</p> : null}
+              {view ? (
             <Now
               needs={needs}
               tickets={tickets}
@@ -253,8 +285,13 @@ export function WorkPane(props: {
               onOpenSettings={() => openProactive()}
               onBriefTimes={props.onBriefTimes}
             />
+              ) : null}
+            </div>
           ) : null}
-          {view && tab === "tasks" && props.openTaskId ? (
+          {seen.tasks ? (
+            <div hidden={tab !== "tasks"} aria-hidden={tab !== "tasks"}>
+              {!view && !err ? <p className="px-3 py-3 text-ui-body text-muted">{copy.work.loading}</p> : null}
+          {view && props.openTaskId ? (
             <TaskRead
               ticket={(view.tickets ?? []).find((row) => row.id === props.openTaskId) ?? null}
               onBack={() => props.onOpenTask("")}
@@ -271,7 +308,7 @@ export function WorkPane(props: {
               showThinking={!!props.showThinking}
             />
           ) : null}
-          {view && tab === "tasks" && !props.openTaskId && groupId ? (
+          {view && !props.openTaskId && groupId ? (
             <GroupPage
               group={openGroup}
               tickets={tickets}
@@ -282,7 +319,7 @@ export function WorkPane(props: {
               onSent={() => { void load(); }}
             />
           ) : null}
-          {view && tab === "tasks" && !props.openTaskId && !groupId ? (
+          {view && !props.openTaskId && !groupId ? (
             <Tasks
               sections={sections}
               observed={observed}
@@ -298,8 +335,10 @@ export function WorkPane(props: {
               onMoreSchedules={props.onOpenProactive ? () => openProactive("personal-jobs") : undefined}
             />
           ) : null}
-          {tab === "memory" ? (
-            <>
+            </div>
+          ) : null}
+          {seen.memory ? (
+            <div hidden={tab !== "memory"} aria-hidden={tab !== "memory"}>
               <Memory
                 rows={memory}
                 onAdd={async (text) => {
@@ -325,7 +364,7 @@ export function WorkPane(props: {
                 {copy.work.connectionsInSettings}{" "}
                 <button type="button" className="underline-offset-2 hover:underline" onClick={props.onOpenSettings}>{copy.work.openConnections}</button>
               </p>
-            </>
+            </div>
           ) : null}
       </DayScroll>
     </div>

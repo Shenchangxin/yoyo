@@ -3,7 +3,7 @@
  * 不拥有：会话状态，那些在 useWorkstation。会调用 api 改工作区、模型、权限、隔离、置顶、归档、分叉、页面和密钥。
  */
 
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, useGroupRef } from "react-resizable-panels";
 import { toast } from "./lib/toast";
 import { cn } from "./lib/utils";
@@ -15,6 +15,7 @@ import { writeClipboard } from "./lib/clipboard";
 import { readLayout, writeLayout } from "./lib/layout";
 import { useMedia } from "./lib/media";
 import { loaders, preloadModules } from "./lib/lazy-modules";
+import { SurfaceLiveContext } from "./lib/live-data";
 import { useUI } from "./lib/store";
 import { adoptPendingAuthMode } from "./lib/pending-auth";
 import { AppFrame, MainColumn } from "./features/shell/AppFrame";
@@ -221,7 +222,10 @@ function WorkstationApp() {
   useEffect(() => {
     if (!ws.booted || popout) return;
     void refreshNeeds();
-    const timer = window.setInterval(() => { void refreshNeeds(); }, 15_000);
+    const timer = window.setInterval(() => {
+      if (useNeeds.getState().paneMounted) return;
+      void refreshNeeds();
+    }, 15_000);
     return () => window.clearInterval(timer);
   }, [ws.booted, popout]);
   useEffect(() => {
@@ -276,6 +280,21 @@ function WorkstationApp() {
   const showRail = !popout && !ws.sidebarCollapsed && !railNarrow;
   const overlayRail = !popout && !showRail && ws.sidebarHover;
   const navInRail = showRail || overlayRail;
+  const dayLive = dayInRail && navInRail;
+  const [kept, setKept] = useState({ settings: false, pages: false, harness: false, video: false, day: false });
+  useEffect(() => {
+    setKept((prev) => {
+      const next = {
+        settings: prev.settings || settings,
+        pages: prev.pages || paging,
+        harness: prev.harness || harnessing,
+        video: prev.video || staged,
+        day: prev.day || dayInRail,
+      };
+      if (next.settings === prev.settings && next.pages === prev.pages && next.harness === prev.harness && next.video === prev.video && next.day === prev.day) return prev;
+      return next;
+    });
+  }, [settings, paging, harnessing, staged, dayInRail]);
   const [idolSlot, setIdolSlotState] = useState<HTMLDivElement | null>(null);
   const onIdolSlot = useCallback((node: HTMLDivElement | null) => {
     setIdolSlotState((cur) => (cur === node ? cur : node));
@@ -603,6 +622,7 @@ function WorkstationApp() {
       onClipboard={bindComposer.onClipboard}
       onScreenshot={bindComposer.onScreenshot}
       showThinking={!!ws.savedCfg.showThinking}
+      live={dayLive}
     />
   );
 
@@ -967,7 +987,7 @@ function WorkstationApp() {
         }).catch((e) => ws.fail(e));
       }}
       onIdolSlot={onIdolSlot}
-      day={dayInRail ? work : undefined}
+      day={!popout && (dayInRail || kept.day) ? work : undefined}
       needs={needCount}
       onRename={async (t, title) => {
         try {
@@ -1508,7 +1528,59 @@ function WorkstationApp() {
                     {agentPane}
                   </div>
                 ) : null}
-                {sessionShown ? null : staged ? videoBoard : (
+                {(settings || kept.settings) ? (
+                  <KeptSurface show={settings}>
+                    <Suspense fallback={<ModuleSkeleton />}>
+                      <div className="no-drag flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+                        <SettingsSurface ws={ws} navInRail={navInRail} />
+                      </div>
+                    </Suspense>
+                  </KeptSurface>
+                ) : null}
+                {(paging || kept.pages) ? (
+                  <KeptSurface show={paging}>
+                    <Suspense fallback={<ModuleSkeleton />}>
+                      <div className="no-drag flex h-full min-h-0 flex-col overflow-hidden" data-skin-pane data-testid="pages-surface">
+                        <LearnWorkspace
+                          sessionId={ws.activeId}
+                          boundPageId={ws.active?.channel === "learn" ? ws.active?.pageId : ""}
+                          navInRail={navInRail}
+                          tutorQuiet={ws.items.length === 0 && !ws.threadRunning}
+                          onTutorPrompt={(text) => useUI.getState().setDraft(ws.draftKey, text)}
+                          onTutorSend={(text) => { void ws.onSend({ text }); }}
+                          onEnsureScope={(spec) => ws.ensureLearnScope(spec)}
+                          onOpenInChat={(pageId) => {
+                            void ws.ensureLearnScope(learnScopeSpec({ lane: "library", shelf: "notes", title: copy.learn.notesTab })).then(async (t) => {
+                              const next = await api.setSessionPage(t.id, pageId);
+                              ws.setActive(next);
+                              ws.setThreads((list) => patchThread(list, next.id, next));
+                            });
+                          }}
+                          onUnbindChat={() => {
+                            const id = ws.active?.channel === "learn" ? ws.activeId : "";
+                            if (!id) return;
+                            void api.setSessionPage(id, "").then((t) => {
+                              ws.setActive(t);
+                              ws.setThreads((list) => patchThread(list, t.id, t));
+                            });
+                          }}
+                          chat={learnChat}
+                        />
+                      </div>
+                    </Suspense>
+                  </KeptSurface>
+                ) : null}
+                {(harnessing || kept.harness) ? (
+                  <KeptSurface show={harnessing}>
+                    <Suspense fallback={<ModuleSkeleton />}>
+                      <div className="no-drag flex h-full min-h-0 flex-col overflow-hidden" data-skin-pane>{labPane}</div>
+                    </Suspense>
+                  </KeptSurface>
+                ) : null}
+                {(staged || kept.video) ? (
+                  <KeptSurface show={staged}>{videoBoard}</KeptSurface>
+                ) : null}
+                {sessionShown || settings || paging || harnessing || staged ? null : (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{workspace}</div>
                 )}
               </div>
@@ -1548,6 +1620,20 @@ function WorkstationApp() {
     </AppFrame>
     </RailSlotContext.Provider>
     </PresenceLayer>
+  );
+}
+
+/** KeptSurface 把已经打开过的模块留在树上。看不见时用和会话保活同一套隐藏方式，不改页面样式，并停掉这一层的轮询。 */
+function KeptSurface({ show, children }: { show: boolean; children: ReactNode }) {
+  return (
+    <SurfaceLiveContext.Provider value={show}>
+      <div
+        className={show ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" : "pointer-events-none invisible absolute inset-0"}
+        aria-hidden={!show}
+      >
+        {children}
+      </div>
+    </SurfaceLiveContext.Provider>
   );
 }
 
