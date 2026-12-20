@@ -82,7 +82,6 @@ type Worker struct {
 	cancel  context.CancelCauseFunc
 	timer   *time.Timer
 	live    bool
-	steerQ  []string
 }
 
 // client 是一种原生协议的一次连接。

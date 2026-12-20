@@ -105,18 +105,6 @@ func (m *Manager) setQuota(id string, q QuotaView) {
 	m.publish(id)
 }
 
-func (m *Manager) quotaOf(id string) *QuotaView {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	q, ok := m.quota[id]
-	if !ok || len(q.Windows) == 0 {
-		return nil
-	}
-	cp := q
-	cp.Windows = append([]QuotaWindow(nil), q.Windows...)
-	return &cp
-}
-
 // NoteQuota 收下任务中厂商报的套餐窗口。解析不出窗口时保持原样。
 func (m *Manager) NoteQuota(id string, raw []byte) {
 	if m == nil || !quotaSupported(id) {

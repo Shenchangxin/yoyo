@@ -90,15 +90,6 @@ func (p *proc) close() {
 	<-p.done
 }
 
-func (p *proc) kill() {
-	if p == nil {
-		return
-	}
-	_ = p.stdin.Close()
-	p.stop()
-	<-p.done
-}
-
 func (p *proc) stop() {
 	if p == nil || p.p == nil {
 		return

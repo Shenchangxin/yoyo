@@ -754,9 +754,7 @@ func TestChoicePermissionWaitsForThePerson(t *testing.T) {
 			if !strings.Contains(form, `"hold":true`) || !strings.Contains(form, `"id":"second"`) {
 				t.Fatalf("form = %s", form)
 			}
-			select {
-			case <-time.After(80 * time.Millisecond):
-			}
+			time.Sleep(80 * time.Millisecond)
 			if end := lastEnd(w); end.Kind != "" {
 				t.Fatalf("turn ended before the person answered: %+v", end)
 			}
@@ -869,9 +867,7 @@ func TestFormElicitationWaitsForThePerson(t *testing.T) {
 	if !strings.Contains(form, `"hold":true`) || !strings.Contains(form, `"id":"stop"`) || strings.Contains(form, `"recommended"`) {
 		t.Fatalf("form = %s", form)
 	}
-	select {
-	case <-time.After(80 * time.Millisecond):
-	}
+	time.Sleep(80 * time.Millisecond)
 	if end := lastEnd(w); end.Kind != "" {
 		t.Fatalf("turn ended before the person answered: %+v", end)
 	}
