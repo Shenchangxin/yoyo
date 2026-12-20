@@ -6,7 +6,35 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestRemoveRetriesWhileBusy(t *testing.T) {
+	dir := t.TempDir()
+	hold := filepath.Join(dir, "hold.txt")
+	if err := os.WriteFile(hold, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(hold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		Remove("", dir)
+		close(done)
+	}()
+	time.Sleep(80 * time.Millisecond)
+	_ = f.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Remove did not finish after the file was released")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("dir still there: %v", err)
+	}
+}
 
 // TestIsolateCopy 锁住 Isolate 的目标里能读到源文件，清理函数会删掉临时目录。
 func TestIsolateCopy(t *testing.T) {

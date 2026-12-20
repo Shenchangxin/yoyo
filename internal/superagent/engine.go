@@ -714,7 +714,15 @@ func transientReport(asg *Assignment) bool {
 		return false
 	}
 	last := asg.Reports[len(asg.Reports)-1]
-	return last.State == "failed" && passingError(last.Summary)
+	if last.State != "failed" {
+		return false
+	}
+	switch Classify(last.Summary) {
+	case ClassRetry, ClassNewSession:
+		return true
+	default:
+		return false
+	}
 }
 
 // settled 在最近一次报告已经是等待、完成、受阻或失败时为真。

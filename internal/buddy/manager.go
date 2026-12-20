@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -108,7 +109,9 @@ type Manager struct {
 	probing  map[string]int
 	removing map[string]bool
 	// detected 表示第一次全量检测（只看文件和 PATH）已经做完。
-	detected bool
+	detected  bool
+	quota     map[string]QuotaView
+	quotaSkip map[string]bool
 
 	installSem chan struct{}
 	probeSem   chan struct{}
@@ -172,6 +175,7 @@ func New(opts Options) *Manager {
 		lastPub: map[string]time.Time{}, pending: map[string]bool{}, probing: map[string]int{}, removing: map[string]bool{},
 		installSem: make(chan struct{}, 2), probeSem: make(chan struct{}, 2),
 		keyCache: map[string]bool{}, yoyoKeys: map[string]yoyoKeyHit{},
+		quota: map[string]QuotaView{}, quotaSkip: map[string]bool{},
 	}
 	m.paths = newPathFinder(plat.GOOS, opts.Now)
 	if m.opts.LookPath == nil {
@@ -200,7 +204,9 @@ func (m *Manager) Start() {
 	}
 	m.rebuildLocked()
 	m.mu.Unlock()
+	m.loadQuota()
 	m.goSafe(func() { m.healthLoop(m.ctx) })
+	m.goSafe(func() { m.quotaLoop(m.ctx) })
 }
 
 // kick 第一次列出时在后台检测全部项、全探还没探过的，并按天刷新注册表。重复调用无效。
@@ -215,6 +221,7 @@ func (m *Manager) kick() {
 	m.goSafe(func() {
 		m.detectAll(m.ctx)
 		m.probeUnknown(m.ctx)
+		m.probeQuotas(m.ctx)
 	})
 	m.goSafe(func() { _ = m.refreshRegistry(m.ctx, false) })
 }
@@ -354,7 +361,7 @@ func prefsOf(s Settings) Prefs {
 // installedLocked 判断一项装了没有：托管、系统或自定义命令找得到。调用方持有 m.mu。
 func (m *Manager) installedLocked(e Entry) bool {
 	d := m.det[e.ID]
-	return d.Managed != nil || d.SystemPath != ""
+	return d.Managed != nil || d.SystemPath != "" || nativeInstalled(e, d)
 }
 
 // viewLocked 把目录项、配置、检测结果、记录和安装任务合成界面上的一项。调用方持有 m.mu。
@@ -385,6 +392,11 @@ func (m *Manager) viewLocked(e Entry, settings Settings, working map[string]int)
 		v.Version = d.Managed.Version
 	case d.SystemPath != "":
 		v.Install = InstallView{Kind: "system", Source: "path", Path: d.SystemPath}
+	case nativeInstalled(e, d):
+		v.Install = InstallView{Kind: "system", Source: "cli", Path: d.CLIPath}
+		if v.Version == "" {
+			v.Version = d.CLIVersion
+		}
 	}
 	if d.SystemPath != "" && !e.Custom {
 		v.System = &SystemView{Path: d.SystemPath, Version: d.SystemVersion}
@@ -415,11 +427,11 @@ func (m *Manager) viewLocked(e Entry, settings Settings, working map[string]int)
 		return v
 	}
 	if !m.installedLocked(e) {
-		v.CLIOnly = d.CLIPath != ""
+		v.CLIOnly = d.CLIPath != "" && !nativeInstalled(e, d)
 		if r != nil && r.Detail != "" {
 			v.Detail = r.Detail
 		}
-		if !e.Custom && !installable(e, m.plat) && !v.SystemInstall.Available {
+		if !e.Custom && !nativeAgent(e.ID) && !installable(e, m.plat) && !v.SystemInstall.Available {
 			v.State = StateUnsupported
 			v.Detail = m.say("此系统不可用", "Not available on this system")
 			return v
@@ -438,11 +450,52 @@ func (m *Manager) viewLocked(e Entry, settings Settings, working map[string]int)
 		v.State = StateNeedsConfig
 		v.Detail = strings.Join(missing, ", ")
 	}
+	if tooOldOpenCode(e.ID, v.Version) {
+		v.State = StateNeedsConfig
+		v.Detail = m.say("OpenCode 太旧，请升级到 1.1.54 或更新。旧版会往系统临时目录堆文件。", "OpenCode is too old. Upgrade to 1.1.54 or newer. Older builds pile files into the system temp folder.")
+	}
 	if v.Working > 0 && (v.State == StateRecentlyLost || v.State == StateOffline || v.State == StateError || v.State == StateProbing) {
 		v.State = StateOnline
 		v.Detail = ""
 	}
+	if q, ok := m.quota[e.ID]; ok && len(q.Windows) > 0 {
+		cp := q
+		cp.Windows = append([]QuotaWindow(nil), q.Windows...)
+		v.Quota = &cp
+	}
+	if isCursorAgent(e.ID, "") {
+		v.CursorMCP = m.cursorMCPNeedView(e.ID)
+	}
 	return v
+}
+
+func tooOldOpenCode(id, version string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "opencode", "opencode-v2":
+	default:
+		return false
+	}
+	return version != "" && compareVersion(version, "1.1.54") < 0
+}
+
+func compareVersion(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		var av, bv int
+		if i < len(as) {
+			av, _ = strconv.Atoi(strings.TrimLeft(as[i], "vV"))
+		}
+		if i < len(bs) {
+			bv, _ = strconv.Atoi(bs[i])
+		}
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
 }
 
 // locale 返回界面语言，没注入时当中文。
@@ -463,7 +516,7 @@ func (m *Manager) configViewLocked(e Entry, item ItemConfig, d detection, r *rec
 		}
 	}
 	cv := ConfigView{
-		Enabled: !item.Disabled, Mode: mode, Model: item.Model, Approval: firstNonEmpty(item.Approval, "yoyo"),
+		Enabled: !item.Disabled, Mode: mode, Model: item.Model, Effort: item.Effort, Approval: firstNonEmpty(item.Approval, "yoyo"),
 		MaxParallel: item.MaxParallelOf(), Args: item.Args, Env: item.Env,
 		Strengths: firstNonEmpty(item.Strengths, e.Strengths.Pick(m.locale())),
 		Secrets:   m.secretViews(withEnvMethods(e, r), item),
@@ -475,8 +528,46 @@ func (m *Manager) configViewLocked(e Entry, item ItemConfig, d detection, r *rec
 		for _, model := range r.Probe.Models {
 			cv.Models = append(cv.Models, ModelView{ID: model.ModelID, Name: firstNonEmpty(model.Name, model.ModelID)})
 		}
+		cv.Efforts = effortViews(r.Probe.Options)
+		if cv.Effort == "" {
+			cv.Effort = effortCurrent(r.Probe.Options)
+		}
 	}
 	return cv
+}
+
+// effortViews 从探测到的设置里取出思考强度。没有 thought_level 或 effort 时返回空，界面就不放这一项。
+func effortViews(opts []acp.SessionConfigOption) []ModelView {
+	opt := effortOption(opts)
+	if opt == nil {
+		return nil
+	}
+	var out []ModelView
+	for _, v := range opt.Values() {
+		if v.Value == "" {
+			continue
+		}
+		out = append(out, ModelView{ID: v.Value, Name: firstNonEmpty(v.Name, v.Value)})
+	}
+	return out
+}
+
+func effortCurrent(opts []acp.SessionConfigOption) string {
+	if opt := effortOption(opts); opt != nil {
+		return opt.CurrentValue
+	}
+	return ""
+}
+
+func effortOption(opts []acp.SessionConfigOption) *acp.SessionConfigOption {
+	for i := range opts {
+		cat := strings.ToLower(strings.TrimSpace(opts[i].Category))
+		id := strings.ToLower(strings.TrimSpace(opts[i].ID))
+		if cat == "thought_level" || cat == "effort" || id == "effort" || id == "thought_level" {
+			return &opts[i]
+		}
+	}
+	return nil
 }
 
 // withEnvMethods 把探测到的 env_var 型登录方式补成密钥声明，这样界面能直接填。
@@ -612,6 +703,7 @@ type ConfigPatch struct {
 	Enabled     *bool              `json:"enabled,omitempty"`
 	Mode        *string            `json:"mode,omitempty"`
 	Model       *string            `json:"model,omitempty"`
+	Effort      *string            `json:"effort,omitempty"`
 	Approval    *string            `json:"approval,omitempty"`
 	MaxParallel *int               `json:"maxParallel,omitempty"`
 	Args        *[]string          `json:"args,omitempty"`
@@ -709,6 +801,9 @@ func applyPatch(item *ItemConfig, p ConfigPatch) {
 		} else {
 			item.ModelOrigin = ModelOriginUser
 		}
+	}
+	if p.Effort != nil {
+		item.Effort = strings.TrimSpace(*p.Effort)
 	}
 	if p.Approval != nil {
 		item.Approval = *p.Approval
@@ -942,6 +1037,41 @@ func (m *Manager) MaxParallel(id string) int {
 // Approval 返回一项的审批方式：yoyo 或 ask。
 func (m *Manager) Approval(id string) string {
 	return firstNonEmpty(m.opts.Settings().Item(id).Approval, "yoyo")
+}
+
+// Effort 返回人给这一项选的思考强度。没选时返回空串。
+func (m *Manager) Effort(id string) string {
+	return strings.TrimSpace(m.opts.Settings().Item(id).Effort)
+}
+
+// SessionOptions 返回最近一次探测看到的会话设置，给工人在 resume/load 之后换模型和强度。
+func (m *Manager) SessionOptions(id string) []acp.SessionConfigOption {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.recs[id]; r != nil && r.Probe != nil {
+		return slices.Clone(r.Probe.Options)
+	}
+	return nil
+}
+
+// HasSessionModels 在探测到 session/new 的 models 字段时为真，换模型走 session/set_model。
+func (m *Manager) HasSessionModels(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.recs[id]
+	return r != nil && r.Probe != nil && len(r.Probe.Models) > 0 && !modelsFromOptions(r)
+}
+
+func modelsFromOptions(r *record) bool {
+	if r == nil || r.Probe == nil || len(r.Probe.Options) == 0 {
+		return false
+	}
+	for _, opt := range r.Probe.Options {
+		if opt.Category == "model" {
+			return true
+		}
+	}
+	return false
 }
 
 // Model 返回这一项这次启动该用的模型。人钉住的用钉住的；其余跟着 yoyo 当前的聊天模型。

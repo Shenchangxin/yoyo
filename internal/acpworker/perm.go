@@ -57,11 +57,15 @@ func approvalOf(c toolCall, dir string) Approval {
 	return a
 }
 
-// onPermission 处理 session/request_permission。Approve 为 nil、出错或拒绝时选拒绝；对方没给允许选项时也拒绝。
+// onPermission 处理 session/request_permission。选择题先问人，不走 Approve，也不自动选第一项。
+// 其余请求在 Approve 为 nil、出错或拒绝时选拒绝；对方没给允许选项时也拒绝。
 func (w *Worker) onPermission(ctx context.Context, req acp.PermissionRequest) (acp.PermissionOutcome, error) {
 	w.holding.Add(1)
 	defer w.holding.Add(-1)
 	w.touchHeard()
+	if choicePermission(req) {
+		return w.askChoice(ctx, req)
+	}
 	ap := approvalOf(w.jr.merge(req.ToolCall), w.spec.Dir)
 	stop := w.waitNote(ap.Label())
 	ok := false
@@ -80,6 +84,127 @@ func (w *Worker) onPermission(ctx context.Context, req acp.PermissionRequest) (a
 	}
 	w.jr.deny(req.ToolCall.ToolCallID)
 	return acp.Reject(req.Options), nil
+}
+
+// choicePermission 在标题或名字是 AskUserQuestion，或 allow_once 多于一个时为真。
+func choicePermission(req acp.PermissionRequest) bool {
+	if strings.EqualFold(strings.TrimSpace(req.ToolCall.Title), "AskUserQuestion") || strings.EqualFold(strings.TrimSpace(req.ToolCall.Name), "AskUserQuestion") {
+		return true
+	}
+	n := 0
+	for _, opt := range req.Options {
+		if opt.Kind == acp.PermAllowOnce {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// askChoice 把选项编成 hold 表单问人。选中回对应 optionId；跳过或没人选 reject_once；整轮取消才回 cancelled。
+func (w *Worker) askChoice(ctx context.Context, req acp.PermissionRequest) (acp.PermissionOutcome, error) {
+	_ = w.jr.merge(req.ToolCall)
+	label := strings.TrimSpace(req.ToolCall.Title)
+	if label == "" {
+		label = strings.TrimSpace(req.ToolCall.Name)
+	}
+	if label == "" {
+		label = "选一项"
+	}
+	stop := w.waitNote(label)
+	answer := ""
+	var err error
+	if w.cfg.Ask != nil {
+		answer, err = w.cfg.Ask(ctx, choiceForm(req, label))
+	}
+	stop()
+	if ctx.Err() != nil {
+		return acp.Cancelled(), nil
+	}
+	if err == nil {
+		if id, ok := pickedOption(answer, req.Options); ok {
+			return acp.Selected(id), nil
+		}
+	}
+	w.jr.deny(req.ToolCall.ToolCallID)
+	return rejectOnce(req.Options), nil
+}
+
+// choiceForm 把 ACP 选项收成 AskDeck 表单。option id 用 optionId，hold 为真，不写建议项。
+func choiceForm(req acp.PermissionRequest, label string) string {
+	type option struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	}
+	opts := make([]option, 0, len(req.Options))
+	for _, opt := range req.Options {
+		if opt.OptionID == "" {
+			continue
+		}
+		name := strings.TrimSpace(opt.Name)
+		if name == "" {
+			name = opt.OptionID
+		}
+		opts = append(opts, option{ID: opt.OptionID, Label: name})
+	}
+	prompt := label
+	if prompt == "" {
+		prompt = "选一项"
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"title": label,
+		"hold":  true,
+		"questions": []map[string]any{{
+			"id":      "choice",
+			"prompt":  prompt,
+			"options": opts,
+		}},
+	})
+	return string(payload)
+}
+
+// pickedOption 从 AskDeck 答复里取出 optionId。跳过、拒绝和没人作答都算没选。
+func pickedOption(answer string, options []acp.PermissionOption) (string, bool) {
+	answer = strings.TrimSpace(answer)
+	if answer == "" || strings.Contains(answer, "nobody answered") || strings.HasPrefix(answer, "operator decision: deny") || strings.EqualFold(answer, "skip") {
+		return "", false
+	}
+	ids := map[string]bool{}
+	for _, opt := range options {
+		if opt.OptionID != "" {
+			ids[opt.OptionID] = true
+		}
+	}
+	if ids[answer] {
+		return answer, true
+	}
+	for _, line := range strings.Split(answer, "\n") {
+		_, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		id, _, _ := strings.Cut(strings.TrimSpace(rest), " — ")
+		id = strings.TrimSpace(id)
+		if ids[id] {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// rejectOnce 选 reject_once，没有再选名字或 id 带 skip 的项，再没有才走原来的 Reject。
+func rejectOnce(options []acp.PermissionOption) acp.PermissionOutcome {
+	for _, opt := range options {
+		if opt.Kind == acp.PermRejectOnce {
+			return acp.Selected(opt.OptionID)
+		}
+	}
+	for _, opt := range options {
+		name := strings.ToLower(opt.Name + " " + opt.OptionID)
+		if strings.Contains(name, "skip") {
+			return acp.Selected(opt.OptionID)
+		}
+	}
+	return acp.Reject(options)
 }
 
 // waitNote 在 attentionDelay 之后写「等批准：label」。返回的函数停掉计时；已经写过时清掉。

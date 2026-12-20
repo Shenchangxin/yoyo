@@ -1308,9 +1308,15 @@ func (a *App) extraTools(sessionID string) map[string]runtime.ExtraTool {
 	return extra
 }
 
+// askUserOn 把选择题交给同一套 ask_user。ctx 用这一轮的，取消整轮时提问也停。
+func (a *App) askUserOn(sessionID string) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, question string) (string, error) {
+		return a.askUserFn(ctx, sessionID)(question)
+	}
+}
+
 // askUserFn 返回向用户提问的函数：先把问题写入轨迹和 Hub，再经 Gate 询问。有事先存下的回答就用它。
-// ctx 传给 Gate.AskOffer。
-// sessionID 写入提问事件和能力请求的 SessionID。
+// ctx 传给 Gate.AskOffer。sessionID 写入提问事件和能力请求的 SessionID。
 func (a *App) askUserFn(ctx context.Context, sessionID string) func(string) (string, error) {
 	return func(question string) (string, error) {
 		shown := runtime.AskPrompt(question)

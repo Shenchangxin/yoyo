@@ -1,6 +1,6 @@
 // detect.go 拥有本机检测：依次看托管安装（buddies/<id>/install.json 且入口还在）、PATH 上的 ACP 命令、只有 CLI 没有适配器三种情况；
 // PATH 上没有的，再看厂商安装器和桌面应用常放的位置（host.go）。
-// 再用 --version 取系统版本（超时 10 秒、并发 8，文件没变就用缓存）。检测时不读任何凭证文件。
+// 再用版本命令取系统版本（默认 --version，超时 10 秒、并发 8，文件没变就用缓存）。检测时不读任何凭证文件。
 
 package buddy
 
@@ -23,6 +23,7 @@ type detection struct {
 	SystemPath    string
 	SystemVersion string
 	CLIPath       string
+	CLIVersion    string
 	Host          *hostHit
 }
 
@@ -69,6 +70,9 @@ func (m *Manager) detectAll(ctx context.Context) {
 		if prev, ok := m.det[id]; ok && prev.SystemPath == d.SystemPath {
 			d.SystemVersion = prev.SystemVersion
 		}
+		if prev, ok := m.det[id]; ok && prev.CLIPath == d.CLIPath {
+			d.CLIVersion = prev.CLIVersion
+		}
 		m.det[id] = d
 	}
 	m.detected = true
@@ -90,6 +94,9 @@ func (m *Manager) detectOne(ctx context.Context, e Entry) {
 	m.mu.Lock()
 	if prev, ok := m.det[e.ID]; ok && prev.SystemPath == d.SystemPath {
 		d.SystemVersion = prev.SystemVersion
+	}
+	if prev, ok := m.det[e.ID]; ok && prev.CLIPath == d.CLIPath {
+		d.CLIVersion = prev.CLIVersion
 	}
 	m.det[e.ID] = d
 	m.mu.Unlock()
@@ -148,7 +155,7 @@ func (m *Manager) detectFast(e Entry) detection {
 	}
 	// 没有能直接连的命令时找 CLI，用来提示「装了 CLI，还缺适配器」。
 	// 适配器能改用本机 CLI 的（CLIEnv），不管适配器在不在都找，启动时把路径交给它。
-	if d.SystemPath == "" || e.CLIEnv != "" {
+	if d.SystemPath == "" || e.CLIEnv != "" || nativeAgent(e.ID) {
 		for _, bin := range e.CLIBins {
 			if slices.Contains(e.ACPBins, bin) {
 				continue
@@ -231,6 +238,24 @@ func (m *Manager) fillVersions(ctx context.Context, entries []Entry) {
 		d := m.det[e.ID]
 		r := m.recs[e.ID]
 		m.mu.Unlock()
+		if nativeAgent(e.ID) && d.CLIPath != "" && d.CLIVersion == "" {
+			cliPath := d.CLIPath
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(id, path string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				v := m.versionOf(ctx, path, []string{"--version"})
+				m.mu.Lock()
+				cur := m.det[id]
+				if cur.CLIPath == path {
+					cur.CLIVersion = v
+					m.det[id] = cur
+				}
+				m.mu.Unlock()
+				m.publish(id)
+			}(e.ID, cliPath)
+		}
 		if d.SystemPath == "" || e.Custom {
 			continue
 		}
@@ -244,13 +269,13 @@ func (m *Manager) fillVersions(ctx context.Context, entries []Entry) {
 		}
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(id, path string, mod time.Time) {
+		go func(id, path string, mod time.Time, args []string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			v := m.versionOf(ctx, path)
+			v := m.versionOf(ctx, path, args)
 			m.setVersion(id, path, mod, v)
 			m.publish(id)
-		}(e.ID, d.SystemPath, info.ModTime())
+		}(e.ID, d.SystemPath, info.ModTime(), versionArgsFor(e, d.SystemPath))
 	}
 	wg.Wait()
 	m.saveRecords()
@@ -270,19 +295,55 @@ func (m *Manager) setVersion(id, path string, mod time.Time, version string) {
 	r.SysPath, r.SysMod, r.SysVersion = path, mod, version
 }
 
-// versionOf 跑 path --version，取输出里第一个像版本号的词。
-func (m *Manager) versionOf(ctx context.Context, path string) string {
+// versionArgsFor 返回这项探测版本该用的参数。Hermes 的 --version 会去查更新，改用它自己的 ACP 版本参数。
+func versionArgsFor(e Entry, path string) []string {
+	base := strings.ToLower(filepath.Base(path))
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	if e.ID == "hermes" && strings.Contains(base, "hermes-acp") {
+		return []string{"--version"}
+	}
+	if len(e.VersionArgs) > 0 {
+		return append([]string(nil), e.VersionArgs...)
+	}
+	return []string{"--version"}
+}
+
+// versionOf 在独立临时目录跑版本命令，丢掉明显是日志的行。超时或没有版本号时返回空，调用方不当成合格。
+func (m *Manager) versionOf(ctx context.Context, path string, args []string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	l := commandFor(path, []string{"--version"}, m.nodePath)
+	dir, err := os.MkdirTemp("", "yoyo-ver-*")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(dir)
+	if len(args) == 0 {
+		args = []string{"--version"}
+	}
+	l := commandFor(path, args, m.nodePath)
 	l.Env = m.baseEnv(nil)
-	out, _ := m.opts.Run(ctx, Cmd{Launch: l})
+	l.Dir = dir
+	out, err := m.opts.Run(ctx, Cmd{Launch: l})
+	if err != nil && ctx.Err() != nil {
+		return ""
+	}
 	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || looksLikeLog(line) {
+			continue
+		}
 		if v := reVersion.FindString(line); v != "" {
 			return v
 		}
 	}
 	return ""
+}
+
+func looksLikeLog(line string) bool {
+	low := strings.ToLower(line)
+	return strings.HasPrefix(low, "debug") || strings.HasPrefix(low, "info") || strings.HasPrefix(low, "warn") || strings.HasPrefix(low, "error") || strings.Contains(low, "checking for update")
 }
 
 // fileExists 判断 path 是不是存在的普通文件。

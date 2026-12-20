@@ -68,6 +68,23 @@ function approvalOffer(offer: unknown): boolean {
   return text(field(req, "action", "Action")) !== "ask_user";
 }
 
+/** askTitle 从提问表单里取标题或第一题。解析不了时用原文的前一段。 */
+function askTitle(command: string): string {
+  const raw = command.trim();
+  if (raw.startsWith("{")) {
+    try {
+      const form = JSON.parse(raw) as { title?: unknown; questions?: { prompt?: unknown }[] };
+      const title = text(form.title);
+      if (title) return title;
+      const prompt = text(form.questions?.[0]?.prompt);
+      if (prompt) return prompt;
+    } catch {
+      /* 用原文 */
+    }
+  }
+  return raw.slice(0, 80);
+}
+
 function ticketKind(ticket: Ticket): NeedKind {
   if (ticket.action === "review") return "review";
   if (ticket.action === "blocked" || ticket.action === "failed" || ticket.action === "delivery") return "failed";
@@ -100,10 +117,27 @@ export function needItems(view: DeskView | null, queue: ReviewQueue, now = new D
   const due: NeedItem[] = [];
   const rest: NeedItem[] = [];
   for (const offer of queue.offers) {
-    if (!approvalOffer(offer)) continue;
     const id = text(field(offer, "id", "ID"));
     if (!id) continue;
     const req = field(offer, "request", "Request");
+    const sessionId = text(field(req, "session_id", "SessionID"));
+    if (!approvalOffer(offer)) {
+      if (!sessionId.startsWith("ticket-")) continue;
+      const ticketId = sessionId.slice("ticket-".length);
+      if (!ticketId) continue;
+      rest.push({
+        id: `ask:${id}`,
+        kind: "question",
+        title: askTitle(text(field(req, "command", "Command"))) || ticketId,
+        detail: "",
+        source: "task",
+        at: text(field(offer, "at", "At", "created_at", "CreatedAt")),
+        ticketId,
+        offerId: id,
+        sessionId,
+      });
+      continue;
+    }
     rest.push({
       id: `offer:${id}`,
       kind: "approval",
@@ -112,7 +146,7 @@ export function needItems(view: DeskView | null, queue: ReviewQueue, now = new D
       source: "session",
       at: text(field(offer, "at", "At", "created_at", "CreatedAt")),
       offerId: id,
-      sessionId: text(field(req, "session_id", "SessionID")),
+      sessionId,
     });
   }
   for (const ticket of view?.tickets ?? []) {

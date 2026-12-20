@@ -17,11 +17,44 @@ import { ticketAgent } from "../superagent/agent-model";
 import { DAY_INPUT, DayArea, DayBack, DayField, DayInput, DayMore, DayPill, DayRound, DayRow, DaySwitch, DayText } from "../superagent/day-ui";
 import { useNeeds, useOpenTickets } from "../superagent/needs";
 import { taskStatus } from "../superagent/TaskPage";
-import { AgentAvatar, ApprovalField, BuddyCard, BuddyConfirms, BuddyMore, BuddyNote, BuddyPrimary, KeyField, ModelField } from "./BuddyParts";
+import { AgentAvatar, ApprovalField, BuddyCard, BuddyConfirms, BuddyMore, BuddyNote, BuddyPrimary, EffortField, KeyField, ModelField } from "./BuddyParts";
 import { buddyConfigure, buddyDo, buddyLogin } from "./buddy-actions";
 import { draftPatch, emptyDraft, type KeyDraft } from "./buddy-fields";
 import { buddyStatusText, buddyTone, checkedAgo, envText, fill, foundOnHost, installed, parseEnv, progressBar, setupSecrets, splitLines, type BuddyCopy } from "./buddy-model";
 import { useBuddy } from "./buddy-store";
+
+/** QuotaRow 是套餐剩余。有窗口才出现，点开列出各窗口，不新开对话框。 */
+function QuotaRow({ v, c }: { v: BuddyView; c: BuddyCopy }) {
+  const [open, setOpen] = useState(false);
+  const q = v.quota;
+  if (!q?.windows?.length) return null;
+  const tight = q.tightest;
+  return (
+    <div className="mt-3" data-testid="buddy-quota">
+      <button type="button" className={cn("text-left text-ui-footnote", tight <= 20 ? "text-warning" : "text-muted")} onClick={() => setOpen((on) => !on)}>
+        {c.detail.quota} · {fill(c.detail.quotaLeft, { n: String(tight) })}
+      </button>
+      {open ? (
+        <ul className="mt-1 space-y-0.5 text-ui-caption text-muted">
+          {q.windows.map((w) => (
+            <li key={`${w.kind}-${w.label || ""}`}>
+              {(w.label || quotaKind(w.kind, c))} · {fill(c.detail.quotaLeft, { n: String(w.remaining) })}
+              {w.resetsAt ? ` · ${fill(c.detail.quotaReset, { t: w.resetsAt })}` : ""}
+            </li>
+          ))}
+          {q.credits ? <li>{fill(c.detail.quotaCredits, { n: q.credits })}</li> : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function quotaKind(kind: string, c: BuddyCopy): string {
+  if (kind === "session") return c.detail.quotaSession;
+  if (kind === "weekly" || kind === "weekly_opus" || kind === "weekly_sonnet") return c.detail.quotaWeekly;
+  if (kind === "monthly") return c.detail.quotaMonthly;
+  return kind;
+}
 
 /** sourceLabel 是来源的说法：托管、系统或自定义命令。 */
 function sourceLabel(v: BuddyView, c: BuddyCopy): string {
@@ -76,6 +109,18 @@ function Tasks({ v }: { v: BuddyView }) {
           </li>
         ))}
       </ul>
+    </BuddyCard>
+  );
+}
+
+/** CursorMCPLogin 缺 MCP 登录时就地给出命令，不新开对话框。 */
+function CursorMCPLogin({ v, c }: { v: BuddyView; c: BuddyCopy }) {
+  const mcp = v.cursorMcp;
+  if (!mcp?.command) return null;
+  return (
+    <BuddyCard title={c.detail.mcpLogin} testId="buddy-cursor-mcp">
+      <p className="text-ui-footnote leading-5 text-muted">{c.detail.mcpLoginHint}</p>
+      <p className="mt-2 break-all font-mono text-ui-caption text-foreground/85">{mcp.command}</p>
     </BuddyCard>
   );
 }
@@ -166,6 +211,7 @@ function Settings({ v, c, keys }: { v: BuddyView; c: BuddyCopy; keys: boolean })
   const [base, setBase] = useState(v.config);
   const [enabled, setEnabled] = useState(base.enabled);
   const [model, setModel] = useState(base.model ?? "");
+  const [effort, setEffort] = useState(base.effort ?? "");
   const [approval, setApproval] = useState(base.approval);
   const [maxParallel, setMaxParallel] = useState(base.maxParallel);
   const [hostCli, setHostCli] = useState(base.hostCli?.on ?? true);
@@ -189,6 +235,7 @@ function Settings({ v, c, keys }: { v: BuddyView; c: BuddyCopy; keys: boolean })
     const patch: BuddyConfigPatch = { ...draftPatch(secrets, draft) };
     if (enabled !== base.enabled) patch.enabled = enabled;
     if (model !== (base.model ?? "")) patch.model = model;
+    if (effort !== (base.effort ?? "")) patch.effort = effort;
     if (approval !== base.approval) patch.approval = approval;
     if (maxParallel !== base.maxParallel) patch.maxParallel = maxParallel;
     if (host && hostCli !== host.on) patch.hostCli = hostCli;
@@ -227,6 +274,12 @@ function Settings({ v, c, keys }: { v: BuddyView; c: BuddyCopy; keys: boolean })
         <DayField label={c.detail.model} htmlFor="buddy-model" hint={c.detail.modelHint}>
           <ModelField id="buddy-model" v={v} value={model} onChange={(m) => { setModel(m); touch(); }} c={c} />
         </DayField>
+        {(v.config.efforts ?? []).length ? (
+          <DayField label={c.detail.effort} htmlFor="buddy-effort" hint={c.detail.effortHint}>
+            <EffortField id="buddy-effort" efforts={v.config.efforts ?? []} value={effort} onChange={(next) => { setEffort(next); touch(); }} c={c} />
+          </DayField>
+        ) : null}
+        {v.quota?.windows?.length ? <QuotaRow v={v} c={c} /> : null}
         <DayField label={c.detail.approval} htmlFor="buddy-approval">
           <ApprovalField id="buddy-approval" value={approval} onChange={(a) => { setApproval(a); touch(); }} c={c} />
         </DayField>
@@ -373,6 +426,7 @@ export function BuddyAgentPage({ v, onBack }: { v: BuddyView; onBack: () => void
       <BuddyConfirms only={v.id} />
       {needsSetup ? <Setup key={`setup-${v.id}`} v={v} c={c} /> : null}
       {has ? <Login v={v} c={c} /> : null}
+      {v.cursorMcp?.command ? <CursorMCPLogin v={v} c={c} /> : null}
       <Tasks v={v} />
       {has ? <Settings key={`settings-${v.id}`} v={v} c={c} keys={!needsSetup} /> : null}
       {has ? <About v={v} c={c} /> : null}

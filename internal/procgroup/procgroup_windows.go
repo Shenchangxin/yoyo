@@ -16,9 +16,10 @@ import (
 
 // group 是一个 Job Object。job 为 0 表示没建成或已经关掉，只能杀主进程。
 type group struct {
-	mu   sync.Mutex
-	job  windows.Handle
-	proc *exec.Cmd
+	mu           sync.Mutex
+	job          windows.Handle
+	proc         *exec.Cmd
+	keepChildren bool
 }
 
 // prepare 按 opts 设置窗口标志。
@@ -36,8 +37,8 @@ func prepare(cmd *exec.Cmd, opts Options) {
 }
 
 // startGroup 建作业、启动 cmd，再把进程放进作业。作业建不成时进程照常启动，Kill 退回到只杀主进程。
-func startGroup(cmd *exec.Cmd) (*group, error) {
-	job, _ := newJob()
+func startGroup(cmd *exec.Cmd, opts Options) (*group, error) {
+	job, _ := newJob(opts.KeepChildren)
 	if err := cmd.Start(); err != nil {
 		if job != 0 {
 			_ = windows.CloseHandle(job)
@@ -54,18 +55,25 @@ func startGroup(cmd *exec.Cmd) (*group, error) {
 			_ = windows.CloseHandle(h)
 		}
 	}
-	return &group{job: job, proc: cmd}, nil
+	return &group{job: job, proc: cmd, keepChildren: opts.KeepChildren}, nil
 }
 
-// newJob 建一个句柄关闭时结束全部成员的作业。
-func newJob() (windows.Handle, error) {
+// jobSilentBreakaway 让 KeepChildren 工人的子孙离开作业。工人自己仍在作业里，yoyo 退出时工人跟着停。
+const jobSilentBreakaway = 0x00001000
+
+// newJob 建作业。句柄关闭时结束仍在作业里的成员。KeepChildren 时子孙静默离开作业，本地监听才能在工人停下后留下。
+func newJob(keepChildren bool) (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
 	}
+	flags := uint32(windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+	if keepChildren {
+		flags |= jobSilentBreakaway
+	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
 		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
-			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+			LimitFlags: flags,
 		},
 	}
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
@@ -79,6 +87,9 @@ func newJob() (windows.Handle, error) {
 func (g *group) kill(done <-chan struct{}) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.keepChildren {
+		return g.killKeepLocked(pidOf(g.proc), nil, done)
+	}
 	if g.job != 0 {
 		return windows.TerminateJobObject(g.job, 1)
 	}
@@ -91,6 +102,37 @@ func (g *group) kill(done <-chan struct{}) error {
 		return g.proc.Process.Kill()
 	}
 	return nil
+}
+
+func (g *group) killKeep(root int, spare map[int]bool, done <-chan struct{}) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.killKeepLocked(root, spare, done)
+}
+
+func (g *group) killKeepLocked(root int, spare map[int]bool, done <-chan struct{}) error {
+	for _, pid := range descendants(root) {
+		if spare[pid] {
+			continue
+		}
+		killTree(pid)
+	}
+	select {
+	case <-done:
+		return nil
+	default:
+	}
+	if g.proc != nil && g.proc.Process != nil {
+		return g.proc.Process.Kill()
+	}
+	return nil
+}
+
+func pidOf(cmd *exec.Cmd) int {
+	if cmd != nil && cmd.Process != nil {
+		return cmd.Process.Pid
+	}
+	return 0
 }
 
 // exited 在主进程退出后关掉作业句柄，留下的子进程一起结束。

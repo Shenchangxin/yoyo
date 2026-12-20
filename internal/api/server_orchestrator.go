@@ -124,6 +124,26 @@ func mountOrchestrator(mux *http.ServeMux, a *app.App) {
 		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
+	mux.HandleFunc("POST /api/orchestrator/local/stop", func(w http.ResponseWriter, r *http.Request) {
+		if a == nil {
+			writeJSONStatus(w, 503, map[string]any{"error": "app is not running"})
+			return
+		}
+		var body struct {
+			TicketID string `json:"ticketId"`
+			PID      int    `json:"pid"`
+			Port     int    `json:"port"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONStatus(w, 400, map[string]any{"error": err.Error()})
+			return
+		}
+		if err := a.StopLocalPort(body.TicketID, body.PID, body.Port); err != nil {
+			writeJSONStatus(w, 400, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("GET /api/orchestrator/transcript", func(w http.ResponseWriter, r *http.Request) {
 		if a == nil {
 			writeJSONStatus(w, 503, map[string]any{"error": "app is not running"})

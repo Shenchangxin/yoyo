@@ -33,6 +33,7 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/journal"
 	"github.com/Shenchangxin/yoyo/internal/kernel"
 	"github.com/Shenchangxin/yoyo/internal/learn"
+	"github.com/Shenchangxin/yoyo/internal/localenv"
 	"github.com/Shenchangxin/yoyo/internal/localmodels"
 	"github.com/Shenchangxin/yoyo/internal/mcpserve"
 	"github.com/Shenchangxin/yoyo/internal/memory"
@@ -267,6 +268,8 @@ type App struct {
 	buddyMu       sync.Mutex
 	// control 是外部工人调 orchestrator_* 的控制面，第一次登记时才监听本机回环地址。
 	control *mcpserve.Server
+	// localPorts 记住工人拉起的端口，连续两次扫描都在才交给任务页。
+	localPorts *localenv.Detector
 	// buddyDial 换掉连 agent 的方式，探测、健康检查和外部工人都用它；nil 时启动真进程。测试换成同进程的假 agent。
 	buddyDial func(ctx context.Context, opts acp.Options) (*acp.Client, error)
 	// buddyLog 记着每项最后写进诊断日志的状态。

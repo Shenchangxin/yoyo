@@ -1189,11 +1189,22 @@ export async function interrupt(sessionID: string): Promise<void> {
   await http(`/api/sessions/${sessionID}/interrupt`, { method: "POST" });
 }
 
+/** approvalList 把待审批收成数组。本身是数组就用它；否则取 offers、Offers 或 result。单条带 id 的对象收成一项。raw 交给 asArray 做最后兜底。 */
+export function approvalList(raw: any): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (raw == null || typeof raw !== "object") return [];
+  if (Array.isArray(raw.offers)) return raw.offers;
+  if (Array.isArray(raw.Offers)) return raw.Offers;
+  if (Array.isArray(raw.result)) return raw.result;
+  if (raw.id || raw.ID) return [raw];
+  return asArray(raw);
+}
+
 /** approvals 走 PendingApprovals 或 /api/approvals。 */
 export async function approvals(): Promise<Approval[]> {
   const s = await wailsService();
   const raw = s?.PendingApprovals ? await s.PendingApprovals() : await http("/api/approvals");
-  return asArray(raw).map(approvalOf).filter((a) => a.id);
+  return approvalList(raw).map(approvalOf).filter((a) => a.id);
 }
 
 /**
@@ -3434,12 +3445,15 @@ export type BuddyView = {
   caps?: { resume?: boolean; load?: boolean; close?: boolean; systemPrompt?: boolean; mcpHttp?: boolean; image?: boolean; dirs?: boolean; logout?: boolean };
   config: {
     enabled: boolean; mode: "managed" | "system"; model?: string; models?: { id: string; name: string }[];
+    effort?: string; efforts?: { id: string; name: string }[];
     approval: "yoyo" | "ask"; maxParallel: number; args?: string[]; env?: Record<string, string>; strengths?: string;
     secrets: BuddySecret[];
     /** hostCli 是「用这台电脑上已装的 CLI」：适配器支持、本机又找到了才有。on 为假时用适配器自带的。 */
     hostCli?: { path: string; on: boolean };
   };
   systemInstall?: { available: boolean; command?: string; reason?: string };
+  quota?: { windows: { kind: string; label?: string; remaining: number; resetsAt?: string }[]; credits?: string; tightest: number };
+  cursorMcp?: { servers: string[]; command: string; dir: string };
 };
 
 /** BuddyPrefs 是 Buddy 的偏好，字段和 Go 的 buddy.Prefs 对齐。 */
@@ -3447,7 +3461,7 @@ export type BuddyPrefs = { npmRegistry: string; pyIndex: string; defaultAgent: s
 
 /** BuddyConfigPatch 是 buddy.configure 的参数。没给的字段不改；secrets 里给空串表示删掉那把钥匙。 */
 export type BuddyConfigPatch = {
-  enabled?: boolean; mode?: "managed" | "system"; model?: string; approval?: "yoyo" | "ask"; maxParallel?: number;
+  enabled?: boolean; mode?: "managed" | "system"; model?: string; effort?: string; approval?: "yoyo" | "ask"; maxParallel?: number;
   args?: string[]; env?: Record<string, string>; secrets?: Record<string, string>; reuse?: string[]; strengths?: string;
   hostCli?: boolean;
 };
@@ -3948,6 +3962,11 @@ export function composeToday(slot: string): Promise<{ cards?: TodayCard[]; woven
     method: "POST",
     body: JSON.stringify({ slot }),
   });
+}
+
+/** stopLocalPort 停掉任务页上的一个本机端口。只结束监听进程。 */
+export function stopLocalPort(ticketId: string, pid: number, port: number): Promise<any> {
+  return videoCall("orchestrator.local.stop", { ticketId, pid, port });
 }
 
 /** orchestratorAct 执行编排台动作。kind 是动作名。ticketId、triggerId、text 和 reason 按动作使用。 */

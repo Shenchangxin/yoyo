@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
+	"github.com/Shenchangxin/yoyo/internal/acpworker"
 	"github.com/Shenchangxin/yoyo/internal/api"
 	"github.com/Shenchangxin/yoyo/internal/app"
 	"github.com/Shenchangxin/yoyo/internal/boot"
@@ -82,6 +83,10 @@ func main() {
 	}
 	if os.Getenv("YOYO_MCP_BRIDGE") == "1" {
 		os.Exit(runMCPBridge())
+	}
+	if acpworker.SteerHookRequested() {
+		acpworker.RunSteerHook()
+		return
 	}
 	_ = os.Setenv("YOYO_DESKTOP", "1")
 	evals := boot.EvalsDir()

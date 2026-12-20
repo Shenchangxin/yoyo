@@ -28,7 +28,7 @@ export function AskDeck({
   const [index, setIndex] = useState(0);
   const [held, setHeld] = useState(false);
   const [remain, setRemain] = useState(ASK_IDLE_MS);
-  const [picks, setPicks] = useState(() => recommendedPicks(form));
+  const [picks, setPicks] = useState(() => (form.hold ? {} : recommendedPicks(form)));
   const [free, setFree] = useState<Record<string, string>>({});
   const done = useRef(false);
   const formRef = useRef(form);
@@ -37,6 +37,7 @@ export function AskDeck({
   const page = Math.min(index, Math.max(0, form.questions.length - 1));
   const question = form.questions[page];
   const seconds = Math.max(1, Math.ceil(remain / 1000));
+  const holdReady = !form.hold || form.questions.every((q) => !q.options.length || !!picks[q.id]);
 
   /** finish 已经交过就不再交。决策固定为 once。answer 传给 onResolve。 */
   function finish(answer: string) {
@@ -84,7 +85,7 @@ export function AskDeck({
       {question.options.length ? (
         <div className="mt-2.5 grid gap-1.5" role="radiogroup" aria-label={question.prompt}>
           {question.options.map((opt) => {
-            const on = (picks[question.id] || question.recommended) === opt.id;
+            const on = form.hold ? picks[question.id] === opt.id : (picks[question.id] || question.recommended) === opt.id;
             return (
               <button
                 key={opt.id}
@@ -140,11 +141,29 @@ export function AskDeck({
         ) : null}
         <button
           type="button"
-          className="inline-flex items-center rounded-full bg-foreground px-3 py-1.5 text-ui-footnote font-medium text-background hover:opacity-[0.92]"
-          onClick={() => finish(chosenAnswer(form, picks, free))}
+          className="inline-flex items-center rounded-full bg-foreground px-3 py-1.5 text-ui-footnote font-medium text-background hover:opacity-[0.92] disabled:opacity-40"
+          disabled={!holdReady}
+          onClick={() => {
+            if (!holdReady) return;
+            finish(chosenAnswer(form, picks, free));
+          }}
         >
           {copy.transcript.askContinue}
         </button>
+        {form.hold ? (
+          <button
+            type="button"
+            className="inline-flex items-center rounded-full px-2.5 py-1.5 text-ui-footnote text-muted hover:bg-lift hover:text-foreground"
+            data-testid="ask-skip"
+            onClick={() => {
+              if (done.current) return;
+              done.current = true;
+              onResolve(approval.id, "deny");
+            }}
+          >
+            {copy.transcript.askSkip}
+          </button>
+        ) : null}
         <span className="ml-auto text-ui-caption text-muted">
           {held ? copy.transcript.askHold : canIdle ? copy.transcript.askIdle.replace("{n}", String(seconds)) : ""}
         </span>

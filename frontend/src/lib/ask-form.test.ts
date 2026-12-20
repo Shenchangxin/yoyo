@@ -68,4 +68,22 @@ describe("ask form", () => {
     const shell: Approval = { id: "c", action: "shell", command: "rm", path: "", level: "", sessionId: "s1" };
     assert.equal(pendingAsk([shell, other, mine], "s1")?.id, "a");
   });
+
+  /** 工人选择题用 optionId 当选项，hold 为真，不能空闲自动选。 */
+  it("reads a worker choice form and never idles it", () => {
+    const form = parseAskCommand(JSON.stringify({
+      title: "AskUserQuestion",
+      hold: true,
+      questions: [{
+        id: "choice",
+        prompt: "AskUserQuestion",
+        options: [{ id: "opt-a", label: "先看目录" }, { id: "opt-b", label: "直接改" }],
+      }],
+    }));
+    assert.equal(form.hold, true);
+    assert.equal(form.questions[0].options[1].id, "opt-b");
+    assert.equal(form.questions[0].recommended, "");
+    assert.equal(askCanIdle(form), false);
+    assert.equal(pendingAsk([{ id: "q", action: "ask_user", command: JSON.stringify(form), path: "", level: "", sessionId: "ticket-T1" }], "ticket-T1")?.id, "q");
+  });
 });

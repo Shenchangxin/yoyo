@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,7 +191,7 @@ func TestPrepareDetectsOneBeforeFirstList(t *testing.T) {
 	f.m.Prepare(YoyoID)
 }
 
-// TestDetectSystemAndCLIOnly 锁住注入的 LookPath 决定系统安装，只有 CLI 时视图标 cliOnly 且仍是未安装。
+// TestDetectSystemAndCLIOnly 锁住注入的 LookPath 决定系统安装。Claude 只有 CLI 时按原生工人算已装；没有原生协议的项仍标 cliOnly。
 func TestDetectSystemAndCLIOnly(t *testing.T) {
 	f := newFixture(t, func(o *Options) {
 		o.LookPath = func(name string) (string, error) {
@@ -209,7 +210,7 @@ func TestDetectSystemAndCLIOnly(t *testing.T) {
 		t.Fatalf("gemini %+v", gemini)
 	}
 	claude, _ := f.m.Get("claude")
-	if claude.Install.Kind != "none" || !claude.CLIOnly || claude.State != StateNotInstalled {
+	if claude.Install.Kind != "system" || claude.CLIOnly || claude.Install.Path != "/usr/local/bin/claude" {
 		t.Fatalf("claude %+v", claude)
 	}
 	codex, _ := f.m.Get("codex")
@@ -316,5 +317,81 @@ func TestPathFinderExtensions(t *testing.T) {
 	_ = os.Chmod(filepath.Join(dir, "gemini"), 0o755)
 	if got, err := unix.LookPath("gemini"); err != nil || filepath.Base(got) != "gemini" {
 		t.Fatalf("unix lookup %q %v", got, err)
+	}
+}
+
+// TestDetectFeaturedPathAndMissing 锁住新精选项：PATH 上找到命令即算已安装，找不到不报错。
+func TestDetectFeaturedPathAndMissing(t *testing.T) {
+	f := newFixture(t, func(o *Options) {
+		o.LookPath = func(name string) (string, error) {
+			if name == "traecli" {
+				return "/usr/local/bin/traecli", nil
+			}
+			return "", errNotFound
+		}
+	})
+	f.m.detectAll(context.Background())
+	trae, err := f.m.Get("trae")
+	if err != nil || trae.Install.Kind != "system" || trae.System == nil || trae.System.Path != "/usr/local/bin/traecli" {
+		t.Fatalf("trae %+v %v", trae, err)
+	}
+	l, err := f.m.Launch("trae")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(l.Args, " ") != "acp serve --disallowed-tool EnterPlanMode --disallowed-tool ExitPlanMode" {
+		t.Fatalf("trae args %v", l.Args)
+	}
+	for _, arg := range l.Args {
+		if arg == "--yolo" || arg == "-y" {
+			t.Fatalf("trae launch lowered supervision: %v", l.Args)
+		}
+	}
+	for _, id := range []string{"reasonix", "hermes", "antigravity", "minimax", "droid", "amp"} {
+		v, err := f.m.Get(id)
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if v.Install.Kind == "system" {
+			t.Fatalf("%s looked installed without a command: %+v", id, v)
+		}
+	}
+}
+
+// TestLaunchHermesAndMiniMaxArgs 锁住独立 ACP 入口和带 acp 子命令的主命令用不同参数。
+func TestLaunchHermesAndMiniMaxArgs(t *testing.T) {
+	f := newFixture(t, func(o *Options) {
+		o.LookPath = func(name string) (string, error) {
+			switch name {
+			case "hermes-acp":
+				return "/usr/local/bin/hermes-acp", nil
+			case "mcode":
+				return "/usr/local/bin/mcode", nil
+			}
+			return "", errNotFound
+		}
+	})
+	f.m.detectAll(context.Background())
+	hermes, err := f.m.Launch("hermes")
+	if err != nil || len(hermes.Args) != 0 {
+		t.Fatalf("hermes-acp args %v %v", hermes.Args, err)
+	}
+	mcode, err := f.m.Launch("minimax")
+	if err != nil || strings.Join(mcode.Args, " ") != "acp" {
+		t.Fatalf("mcode args %v %v", mcode.Args, err)
+	}
+}
+
+// TestVersionArgsForHermes 锁住 Hermes 主命令用 acp --version，独立入口仍用 --version。
+func TestVersionArgsForHermes(t *testing.T) {
+	e := Entry{ID: "hermes", VersionArgs: []string{"acp", "--version"}}
+	if got := versionArgsFor(e, "/usr/local/bin/hermes"); strings.Join(got, " ") != "acp --version" {
+		t.Fatalf("hermes %v", got)
+	}
+	if got := versionArgsFor(e, "/usr/local/bin/hermes-acp"); strings.Join(got, " ") != "--version" {
+		t.Fatalf("hermes-acp %v", got)
+	}
+	if got := versionArgsFor(Entry{ID: "trae"}, "/usr/local/bin/traecli"); strings.Join(got, " ") != "--version" {
+		t.Fatalf("default %v", got)
 	}
 }

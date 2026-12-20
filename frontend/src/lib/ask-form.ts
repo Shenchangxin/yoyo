@@ -31,8 +31,9 @@ export function parseAskCommand(command: string): AskForm {
   if (text.startsWith("{")) {
     try {
       const raw = JSON.parse(text) as { title?: unknown; questions?: unknown; hold?: unknown };
-      const questions = normalizeQuestions(raw.questions);
-      if (questions.length) return { title: textOf(raw.title), questions, hold: raw.hold === true };
+      const hold = raw.hold === true;
+      const questions = normalizeQuestions(raw.questions, hold);
+      if (questions.length) return { title: textOf(raw.title), questions, hold };
     } catch {
       /* 当成一道普通题，不当表单 */
     }
@@ -81,8 +82,8 @@ function formatAsk(form: AskForm, picks: Record<string, string>, free: Record<st
   return lines.join("\n");
 }
 
-/** 只保留有题干的题目。建议必须是某个选项，否则改成第一项。没有选项则建议为空。最多六题，每题最多八个选项。raw 用来遍历，传给 Array.isArray。 */
-function normalizeQuestions(raw: unknown): AskQuestion[] {
+/** 只保留有题干的题目。非 hold 卡没写建议时用第一项。hold 卡没写建议就空着，避免把第一项当成已经选过。没有选项则建议为空。最多六题，每题最多八个选项。raw 用来遍历，传给 Array.isArray。hold 为真时不补默认建议。 */
+function normalizeQuestions(raw: unknown, hold = false): AskQuestion[] {
   if (!Array.isArray(raw)) return [];
   const out: AskQuestion[] = [];
   for (const item of raw) {
@@ -92,7 +93,7 @@ function normalizeQuestions(raw: unknown): AskQuestion[] {
     if (!prompt) continue;
     const options = normalizeOptions(rec.options).slice(0, 8);
     let recommended = textOf(rec.recommended);
-    if (options.length && !options.some((o) => o.id === recommended)) recommended = options[0].id;
+    if (options.length && !options.some((o) => o.id === recommended)) recommended = hold ? "" : options[0].id;
     if (!options.length) recommended = "";
     out.push({
       id: textOf(rec.id) || `q${out.length + 1}`,

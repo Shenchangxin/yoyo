@@ -4,8 +4,11 @@
 package acpworker
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Shenchangxin/yoyo/internal/acp"
@@ -141,8 +144,9 @@ func lastReportSummary(events []agentloop.Event) string {
 	return ""
 }
 
-// promptBlocks 把前言和这一轮领到的消息拼成一段文字。多条消息之间空一行。
-func promptBlocks(preface string, msgs []agentloop.UserMessage) []acp.ContentBlock {
+// promptBlocks 把前言和这一轮领到的消息拼成提示。多条消息之间空一行。
+// image 为真且消息带图片片段时，才在文字后面追加 image block。
+func promptBlocks(preface string, msgs []agentloop.UserMessage, image bool) []acp.ContentBlock {
 	var parts []string
 	if p := strings.TrimSpace(preface); p != "" {
 		parts = append(parts, p)
@@ -155,7 +159,73 @@ func promptBlocks(preface string, msgs []agentloop.UserMessage) []acp.ContentBlo
 	if len(parts) == 0 {
 		parts = append(parts, "继续。")
 	}
-	return []acp.ContentBlock{acp.TextBlock(strings.Join(parts, "\n\n"))}
+	out := []acp.ContentBlock{acp.TextBlock(strings.Join(parts, "\n\n"))}
+	if !image {
+		return out
+	}
+	for _, msg := range msgs {
+		for _, part := range msg.Parts {
+			if block, ok := imageBlock(part); ok {
+				out = append(out, block)
+			}
+		}
+	}
+	return out
+}
+
+const maxImageBytes = 8 << 20
+
+func imageBlock(part agentloop.Part) (acp.ContentBlock, bool) {
+	if part.Type != "" && part.Type != "image" && part.Type != "image_url" {
+		return acp.ContentBlock{}, false
+	}
+	mime, data := "", ""
+	switch {
+	case strings.HasPrefix(part.URL, "data:"):
+		mime, data = splitDataURL(part.URL)
+	case part.URL != "":
+		raw, err := os.ReadFile(part.URL)
+		if err != nil || len(raw) == 0 || len(raw) > maxImageBytes {
+			return acp.ContentBlock{}, false
+		}
+		mime = part.MIME
+		if mime == "" {
+			mime = mimeOf(part.URL)
+		}
+		data = base64.StdEncoding.EncodeToString(raw)
+	case part.Text != "":
+		mime, data = part.MIME, part.Text
+	}
+	if data == "" {
+		return acp.ContentBlock{}, false
+	}
+	if mime == "" {
+		mime = "image/png"
+	}
+	return acp.ImageBlock(mime, data), true
+}
+
+func splitDataURL(url string) (string, string) {
+	rest := strings.TrimPrefix(url, "data:")
+	meta, data, ok := strings.Cut(rest, ",")
+	if !ok {
+		return "", ""
+	}
+	mime, _, _ := strings.Cut(meta, ";")
+	return mime, data
+}
+
+func mimeOf(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	default:
+		return "image/png"
+	}
 }
 
 // oneLine 把换行收成空格。

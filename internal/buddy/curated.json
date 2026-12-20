@@ -209,5 +209,151 @@
       "linux": "curl -fsSL https://cli.kiro.dev/install | bash"
     },
     "unsupported": ["windows"]
+  },
+  {
+    "id": "antigravity",
+    "registry": "antigravity-acp",
+    "name": "Antigravity",
+    "vendor": "Google",
+    "order": 15,
+    "aliases": ["google antigravity", "agy"],
+    "acpBins": ["agy", "antigravity"],
+    "cliBins": ["agy"],
+    "acpArgs": ["acp", "--process-per-session"],
+    "docs": "https://antigravity.google/docs/cli/acp/",
+    "login": [{"label": "agy login", "cmd": ["agy", "login"]}],
+    "strengths": {"zh": "Google 的编码 agent", "en": "Google's coding agent"}
+  },
+  {
+    "id": "minimax",
+    "registry": "minimax-code",
+    "name": "MiniMax Code",
+    "vendor": "MiniMax",
+    "order": 16,
+    "aliases": ["mcode", "minimax code"],
+    "acpBins": ["mcode", "minimax-code", "code-acp"],
+    "cliBins": ["mcode"],
+    "docs": "https://code.minimax.io/docs/cli/integrations",
+    "login": [{"label": "mcode login", "cmd": ["mcode", "login"]}],
+    "strengths": {"zh": "MiniMax 的编码 agent", "en": "MiniMax coding agent"},
+    "system": {
+      "npm": "@minimax-ai/code",
+      "windows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://filecdn.minimax.chat/public/install.ps1 | iex\"",
+      "darwin": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
+      "linux": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash"
+    },
+    "host": {
+      "windows": [{"kind": "acp", "dir": "%USERPROFILE%/.minimax-code/bin"}],
+      "darwin": [{"kind": "acp", "dir": "~/.minimax-code/bin"}],
+      "linux": [{"kind": "acp", "dir": "~/.minimax-code/bin"}]
+    }
+  },
+  {
+    "id": "droid",
+    "registry": "factory-droid",
+    "name": "Factory Droid",
+    "vendor": "Factory",
+    "order": 17,
+    "aliases": ["factory droid"],
+    "acpBins": ["droid"],
+    "cliBins": ["droid"],
+    "docs": "https://docs.factory.com/droid-cli/quickstart",
+    "secrets": [{"name": "FACTORY_API_KEY", "label": "Factory API key"}],
+    "strengths": {"zh": "Factory 的编码 agent", "en": "Factory's coding agent"},
+    "system": {
+      "npm": "droid",
+      "windows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://app.factory.ai/cli/windows | iex\"",
+      "darwin": "curl -fsSL https://app.factory.ai/cli | sh",
+      "linux": "curl -fsSL https://app.factory.ai/cli | sh"
+    }
+  },
+  {
+    "id": "amp",
+    "registry": "amp-acp",
+    "name": "Amp",
+    "vendor": "Amp",
+    "order": 18,
+    "acpBins": ["amp-acp"],
+    "cliBins": ["amp"],
+    "docs": "https://ampcode.com/docs/cli",
+    "login": [{"label": "amp login", "cmd": ["amp", "login"]}],
+    "strengths": {"zh": "Amp 的 ACP 包装", "en": "ACP wrapper for Amp"},
+    "system": {
+      "darwin": "curl -fsSL https://ampcode.com/install.sh | bash",
+      "linux": "curl -fsSL https://ampcode.com/install.sh | bash"
+    }
+  },
+  {
+    "id": "trae",
+    "name": "Trae",
+    "vendor": "ByteDance",
+    "order": 19,
+    "aliases": ["traecli", "trae code"],
+    "acpBins": ["traecli"],
+    "cliBins": ["traecli"],
+    "acpArgs": ["acp", "serve", "--disallowed-tool", "EnterPlanMode", "--disallowed-tool", "ExitPlanMode"],
+    "docs": "https://docs.trae.cn/cli_agent-client-protocol",
+    "strengths": {"zh": "Trae 的编码 CLI", "en": "Trae's coding CLI"},
+    "system": {
+      "windows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://trae.cn/trae-cli/install_v2.ps1 | iex\"",
+      "darwin": "sh -c \"$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)\"",
+      "linux": "sh -c \"$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)\""
+    },
+    "host": {
+      "windows": [{"kind": "acp", "dir": "%USERPROFILE%/.local/bin"}],
+      "darwin": [{"kind": "acp", "dir": "~/.local/bin"}],
+      "linux": [{"kind": "acp", "dir": "~/.local/bin"}]
+    }
+  },
+  {
+    "id": "reasonix",
+    "name": "Reasonix",
+    "vendor": "Reasonix",
+    "order": 20,
+    "acpBins": ["reasonix"],
+    "cliBins": ["reasonix"],
+    "acpArgs": ["acp"],
+    "docs": "https://reasonix.io/docs/",
+    "login": [{"label": "reasonix setup", "cmd": ["reasonix", "setup"]}],
+    "strengths": {"zh": "DeepSeek 路线的编码 agent", "en": "coding agent on the DeepSeek path"},
+    "system": {"npm": "reasonix"}
+  },
+  {
+    "id": "hermes",
+    "name": "Hermes",
+    "vendor": "Nous Research",
+    "order": 21,
+    "aliases": ["hermes agent", "nous hermes"],
+    "acpBins": ["hermes-acp", "hermes"],
+    "cliBins": ["hermes"],
+    "acpArgs": ["acp"],
+    "versionArgs": ["acp", "--version"],
+    "docs": "https://hermesagent.com/docs/user-guide/features/acp",
+    "login": [{"label": "hermes acp --setup", "cmd": ["hermes", "acp", "--setup"]}],
+    "strengths": {"zh": "Nous 的通用 agent", "en": "Nous Research general agent"},
+    "system": {
+      "windows": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm https://hermesagent.com/install.ps1)\"",
+      "darwin": "curl -fsSL https://hermesagent.com/install.sh | bash",
+      "linux": "curl -fsSL https://hermesagent.com/install.sh | bash"
+    },
+    "host": {
+      "windows": [
+        {"kind": "acp", "dir": "%LOCALAPPDATA%/hermes/bin"},
+        {"kind": "acp", "dir": "%USERPROFILE%/.local/bin"}
+      ],
+      "darwin": [{"kind": "acp", "dir": "~/.local/bin"}],
+      "linux": [{"kind": "acp", "dir": "~/.local/bin"}]
+    }
+  },
+  {
+    "id": "zcode",
+    "name": "ZCode",
+    "vendor": "ZCode",
+    "order": 22,
+    "aliases": ["zcode"],
+    "cliBins": ["zcode"],
+    "docs": "https://zcode.dev/",
+    "login": [{"label": "zcode login", "cmd": ["zcode", "login"]}],
+    "strengths": {"zh": "本机 ZCode 原生协议", "en": "local ZCode native protocol"}
   }
 ]

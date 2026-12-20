@@ -28,12 +28,20 @@ type Script struct {
 	NeedAuth bool
 	// Models 非空时 session/new 带上 models。
 	Models []acp.ModelInfo
+	// ConfigOptions 非空时 session/new 带上 configOptions，并接受 session/set_config_option。
+	ConfigOptions []acp.SessionConfigOption
 	// Replay 是 session/load 时先回放的更新原文。
 	Replay []map[string]any
 	// LoadFails 和 ResumeFails 让对应调用回错误。
 	LoadFails, ResumeFails bool
 	// OnPrompt 处理一轮提示并返回 stopReason。nil 时回显提示文字。
 	OnPrompt func(t *Turn) acp.StopReason
+	// PromptError 非空时 session/prompt 直接回这个错误。
+	PromptError *acp.RPCError
+	// AfterPrompt 在 prompt 结果发出后再跑。用来模拟 stopReason 之后才到的正文。
+	AfterPrompt func(t *Turn)
+	// OnCall 处理标准方法之外的请求，例如厂商插话。返回 nil, nil 表示没处理。
+	OnCall func(method string, params json.RawMessage) (any, error)
 }
 
 // Agent 是一个跑起来的假 agent。
@@ -42,12 +50,13 @@ type Agent struct {
 	conn   *acp.Conn
 	crash  func(code int, stderr string)
 
-	mu       sync.Mutex
-	authed   bool
-	n        int
-	sessions map[string]*Session
-	turns    map[string]context.CancelFunc
-	calls    []string
+	mu         sync.Mutex
+	authed     bool
+	n          int
+	sessions   map[string]*Session
+	turns      map[string]context.CancelFunc
+	calls      []string
+	clientCaps json.RawMessage
 }
 
 // Session 是假 agent 记下的一个会话。
@@ -74,6 +83,13 @@ func newAgent(script Script, r io.Reader, w io.Writer, crash func(code int, stde
 	a := &Agent{script: script, crash: crash, sessions: map[string]*Session{}, turns: map[string]context.CancelFunc{}}
 	a.conn = acp.NewConn(r, w, acp.ConnOptions{OnRequest: a.onRequest, OnNotify: a.onNotify})
 	return a
+}
+
+// ClientCapabilities 返回 initialize 里客户端声明的能力原文。
+func (a *Agent) ClientCapabilities() json.RawMessage {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append(json.RawMessage(nil), a.clientCaps...)
 }
 
 // Calls 返回收到的请求方法名，按到达顺序。
@@ -117,6 +133,13 @@ func (a *Agent) onRequest(ctx context.Context, method string, params json.RawMes
 	a.mu.Unlock()
 	switch method {
 	case "initialize":
+		var init struct {
+			ClientCapabilities json.RawMessage `json:"clientCapabilities"`
+		}
+		_ = json.Unmarshal(params, &init)
+		a.mu.Lock()
+		a.clientCaps = append(json.RawMessage(nil), init.ClientCapabilities...)
+		a.mu.Unlock()
 		version := a.script.Version
 		if version == 0 {
 			version = acp.ProtocolVersion
@@ -158,7 +181,31 @@ func (a *Agent) onRequest(ctx context.Context, method string, params json.RawMes
 		if len(a.script.Models) > 0 {
 			out["models"] = map[string]any{"currentModelId": a.script.Models[0].ModelID, "availableModels": a.script.Models}
 		}
+		if len(a.script.ConfigOptions) > 0 {
+			out["configOptions"] = a.script.ConfigOptions
+		}
 		return out, nil
+	case "session/set_model":
+		if len(a.script.Models) == 0 {
+			return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
+		}
+		return map[string]any{}, nil
+	case "session/set_config_option":
+		if len(a.script.ConfigOptions) == 0 {
+			return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
+		}
+		var req struct {
+			ConfigID string `json:"configId"`
+			Value    string `json:"value"`
+		}
+		_ = json.Unmarshal(params, &req)
+		opts := append([]acp.SessionConfigOption(nil), a.script.ConfigOptions...)
+		for i := range opts {
+			if opts[i].ID == req.ConfigID {
+				opts[i].CurrentValue = req.Value
+			}
+		}
+		return map[string]any{"configOptions": opts}, nil
 	case "session/load", "session/resume":
 		if err := a.needAuth(); err != nil {
 			return nil, err
@@ -191,8 +238,23 @@ func (a *Agent) onRequest(ctx context.Context, method string, params json.RawMes
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, &acp.RPCError{Code: acp.CodeInvalidParams, Message: err.Error()}
 		}
-		return map[string]any{"stopReason": a.prompt(req)}, nil
+		if a.script.PromptError != nil {
+			err := a.script.PromptError
+			a.script.PromptError = nil
+			return nil, err
+		}
+		stop := a.prompt(req)
+		if a.script.AfterPrompt != nil {
+			t := &Turn{Ctx: context.Background(), SessionID: req.SessionID, Prompt: req.Prompt, agent: a}
+			go a.script.AfterPrompt(t)
+		}
+		return map[string]any{"stopReason": stop}, nil
 	default:
+		if a.script.OnCall != nil {
+			if out, err := a.script.OnCall(method, params); out != nil || err != nil {
+				return out, err
+			}
+		}
 		return nil, &acp.RPCError{Code: acp.CodeMethodNotFound, Message: "method not found: " + method}
 	}
 }
@@ -293,6 +355,22 @@ func (t *Turn) Tool(call map[string]any) {
 func (t *Turn) ToolUpdate(call map[string]any) {
 	call["sessionUpdate"] = acp.UpdateToolUpdate
 	t.Update(call)
+}
+
+// Elicit 向客户端发一次表单提问，返回客户端的结果。
+func (t *Turn) Elicit(params map[string]any) (acp.ElicitationResponse, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	if _, ok := params["sessionId"]; !ok {
+		params["sessionId"] = t.SessionID
+	}
+	if _, ok := params["mode"]; !ok {
+		params["mode"] = "form"
+	}
+	var resp acp.ElicitationResponse
+	err := t.agent.conn.Call(context.Background(), "elicitation/create", params, &resp)
+	return resp, err
 }
 
 // Permission 向客户端要一次权限，返回客户端的选择。

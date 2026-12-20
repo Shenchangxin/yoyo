@@ -82,6 +82,12 @@ func decodeEventData(typ string, raw json.RawMessage) (any, bool) {
 			return nil, false
 		}
 		return msg, true
+	case agentloop.EventReasoning:
+		var msg agentloop.Reasoning
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil, false
+		}
+		return msg, true
 	case agentloop.EventToolResult:
 		var msg agentloop.ToolResultEvent
 		if json.Unmarshal(raw, &msg) != nil {
@@ -240,7 +246,7 @@ func stuckTurnError(events []agentloop.Event) int {
 	}
 	for _, ev := range events[last+1:] {
 		switch ev.Type {
-		case agentloop.EventAssistant, agentloop.EventUser, agentloop.EventToolResult, agentloop.EventToolCall:
+		case agentloop.EventAssistant, agentloop.EventReasoning, agentloop.EventUser, agentloop.EventToolResult, agentloop.EventToolCall:
 			return -1
 		}
 	}
@@ -384,6 +390,14 @@ func TranscriptLines(events []agentloop.Event) []TranscriptLine {
 				line.Name = strings.TrimPrefix(msg.ID, handoverPrefix)
 			}
 			out = append(out, line)
+		case agentloop.EventReasoning:
+			msg, ok := ev.Data.(agentloop.Reasoning)
+			if !ok {
+				continue
+			}
+			if text := strings.TrimSpace(msg.Text); text != "" {
+				out = append(out, TranscriptLine{ID: lineID(i, "reasoning"), Role: "reasoning", Text: clipRunes(text, 4000)})
+			}
 		case agentloop.EventAssistant:
 			msg, ok := ev.Data.(agentloop.Assistant)
 			if !ok {
@@ -671,18 +685,9 @@ func hasMessage(events []agentloop.Event, id string) bool {
 	return false
 }
 
-// passingError 在失败是暂时的网络、服务端限流或 agent 静默时为真。外部 agent 进程退出也算，重试时工人会重连并续接。准备命令失败不算。
+// passingError 在失败是暂时的网络、服务端限流或 agent 静默时为真。分类见 Classify。
 func passingError(err string) bool {
-	text := strings.ToLower(err)
-	if text == "" {
-		return false
-	}
-	for _, part := range []string{"408", "429", "500", "502", "503", "504", "timeout", "timed out", "connection refused", "connection reset", "connection closed", "broken pipe", "eof", "temporarily", "agent exited", "process exited", "stalled"} {
-		if strings.Contains(text, part) {
-			return true
-		}
-	}
-	return false
+	return Classify(err) == ClassRetry
 }
 
 // lastAssistantText 返回 w 最后一个回合里最后一段助手正文。那一回合没有正文时为空串。

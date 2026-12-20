@@ -122,6 +122,8 @@ export function Composer(props: {
   compact?: boolean;
   /** plain 去掉模式、档案和模型。学习导师只用正文和发送。 */
   plain?: boolean;
+  /** noSteer 为真时正在跑也不露出插话。任务页在外部工人还不能中途改口时用它。 */
+  noSteer?: boolean;
   /** plus 在精简输入条上保留加号：上传附件、选择技能、剪贴板和截图。 */
   plus?: boolean;
   /**
@@ -724,7 +726,7 @@ export function Composer(props: {
     const stamp = footageStamp(atts);
     const body = [composeDraft(pins, peeled.text), stamp].filter(Boolean).join("\n\n");
     if (!body && !atts.length && !props.allowEmptySend) return;
-    const steer = !!props.running && (!!body || atts.length > 0) && submitMode(busyEnter, !!accelerated) === "steer";
+    const steer = !props.noSteer && !!props.running && (!!body || atts.length > 0) && submitMode(busyEnter, !!accelerated) === "steer";
     props.onSend({ steer, attachments: atts, text: body });
     setAtts([]);
     setChips([]);
@@ -808,7 +810,7 @@ export function Composer(props: {
   const col = props.flush ? "w-full min-w-0" : THREAD_COL;
   const primaryStops = orbStops;
   const dockedSend = !!props.plain && !!props.compact;
-  const shownLabel = primaryStops ? copy.composer.stop : props.running && hasPayload ? (busyEnter === "steer" ? copy.composer.sendSteer : copy.composer.sendQueue) : (props.sendLabel || copy.composer.send);
+  const shownLabel = primaryStops ? copy.composer.stop : props.running && hasPayload ? (!props.noSteer && busyEnter === "steer" ? copy.composer.sendSteer : copy.composer.sendQueue) : (props.sendLabel || copy.composer.send);
   const placeholderText = canSteerQueue ? copy.composer.steerQueue : placeholder;
   const pendingTool = toolApproval && toolApproval.action !== "ask_user" ? toolApproval : null;
   const perch = !!props.perch;
@@ -867,7 +869,7 @@ export function Composer(props: {
             <div className="sc-upper">
               <TurnStatusBar status={props.turnStatus} compact={props.compact} />
               <TodoPanel plan={props.taskPlan} copy={copy} />
-              {props.running ? (
+              {props.running && !props.noSteer ? (
                 <button
                   type="button"
                   className="mb-1 self-start rounded-md px-2 py-0.5 text-ui-caption text-muted hover:bg-background hover:text-foreground"
@@ -1170,7 +1172,7 @@ export function Composer(props: {
                           size={dockedSend ? 27 : 22}
                           disabled={!canSend}
                           ariaLabel={shownLabel}
-                          title={props.running && hasPayload ? (busyEnter === "steer" ? copy.composer.steerHint : copy.composer.queueHint) : undefined}
+                          title={props.running && hasPayload ? (!props.noSteer && busyEnter === "steer" ? copy.composer.steerHint : copy.composer.queueHint) : undefined}
                           padColor={canSend ? "var(--foreground)" : "color-mix(in srgb, var(--foreground) 12%, var(--input-bar, var(--background)))"}
                           iconColor={canSend ? "var(--background)" : "color-mix(in srgb, var(--foreground) 42%, transparent)"}
                           wellColor={canSend ? "var(--foreground)" : "color-mix(in srgb, var(--foreground) 12%, var(--input-bar, var(--background)))"}

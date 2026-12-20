@@ -678,9 +678,13 @@ test("composer exposes steer while a turn is running", async ({ page }) => {
   // Empty draft: the orb is the stop control and steer is not offered yet.
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Steer" })).toHaveCount(0);
-  // With a draft: steer appears beside the queue orb, and stop stays reachable.
-  await page.getByRole("textbox", { name: "Message" }).fill("hurry up");
-  await expect(page.getByRole("button", { name: "Steer" })).toBeVisible();
+  // With a draft: Enter can queue or steer, and stop stays reachable.
+  await page.getByTestId("composer-input").fill("hurry up");
+  await expect(page.getByRole("button", { name: "Enter queues" })).toBeVisible();
+  await expect(page.getByTestId("composer-send")).toHaveAttribute("aria-label", "Queue");
+  await page.getByRole("button", { name: "Enter queues" }).click();
+  await expect(page.getByRole("button", { name: "Enter steers" })).toBeVisible();
+  await expect(page.getByTestId("composer-send")).toHaveAttribute("aria-label", "Steer");
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
 });
 
@@ -779,6 +783,25 @@ test("approval is asked in the transcript", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Allow once", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reject" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Ask/ })).toHaveCount(0);
+});
+
+test("yoyo worker AskDeck still sits above the main composer", async ({ page }) => {
+  const command = JSON.stringify({
+    title: "Pick a file",
+    questions: [{ id: "q1", prompt: "Which file should I edit?", options: [{ id: "readme", label: "README.md" }, { id: "main", label: "main.go" }], recommended: "readme" }],
+  });
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    events: [{ type: "user", session_id: "s1", ts: "2026-01-01T00:00:00Z", payload: { text: "edit a file" } }],
+    approvals: [{ id: "ask-1", request: { action: "ask_user", command, session_id: "s1" } }],
+  });
+  await page.goto("/");
+  const deck = page.getByTestId("ask-deck");
+  await expect(deck).toBeVisible();
+  await expect(deck.getByRole("radio", { name: "README.md" })).toBeVisible();
+  await expect(deck.getByRole("radio", { name: "main.go" })).toBeVisible();
+  await expect(deck.getByRole("button", { name: "Continue" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("conversation and composer share a fluid stage column", async ({ page }) => {

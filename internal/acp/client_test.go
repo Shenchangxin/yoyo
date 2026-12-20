@@ -401,6 +401,97 @@ func TestDialHelperRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHandshakeAdvertisesFormElicitation(t *testing.T) {
+	_, agent, err := pipeClient(t, acptest.Script{}, acp.Handler{
+		Elicit: func(context.Context, acp.ElicitationRequest) (acp.ElicitationResponse, error) {
+			return acp.ElicitationResponse{Action: acp.ElicitDecline}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(agent.ClientCapabilities()), `"form"`) {
+		t.Fatalf("caps %s", agent.ClientCapabilities())
+	}
+	_, bare, err := pipeClient(t, acptest.Script{}, acp.Handler{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(bare.ClientCapabilities()), `"elicitation"`) {
+		t.Fatalf("probe caps %s", bare.ClientCapabilities())
+	}
+}
+
+func TestCancelAnswersPendingElicitation(t *testing.T) {
+	asked := make(chan struct{})
+	got := make(chan acp.ElicitationResponse, 1)
+	c, _, err := pipeClient(t, acptest.Script{OnPrompt: func(turn *acptest.Turn) acp.StopReason {
+		out, _ := turn.Elicit(map[string]any{
+			"message": "Which one?",
+			"requestedSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"pick": map[string]any{"type": "string", "enum": []string{"a", "b"}},
+				},
+			},
+		})
+		got <- out
+		turn.WaitCancel(2 * time.Second)
+		return acp.StopCancelled
+	}}, acp.Handler{Elicit: func(ctx context.Context, _ acp.ElicitationRequest) (acp.ElicitationResponse, error) {
+		close(asked)
+		<-ctx.Done()
+		return acp.ElicitationResponse{Action: acp.ElicitAccept, Content: map[string]any{"pick": "a"}}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := c.NewSession(context.Background(), acp.NewSessionRequest{Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan acp.StopReason, 1)
+	go func() {
+		stop, _ := c.Prompt(ctx, sess.SessionID, []acp.ContentBlock{acp.TextBlock("问")})
+		stopped <- stop
+	}()
+	select {
+	case <-asked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("elicitation never asked")
+	}
+	cancel()
+	select {
+	case out := <-got:
+		if out.Action != acp.ElicitCancel {
+			t.Fatalf("action %+v", out)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("elicitation never answered")
+	}
+	select {
+	case stop := <-stopped:
+		if stop != acp.StopCancelled {
+			t.Fatalf("stop %q", stop)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("prompt never returned")
+	}
+}
+
+func TestRPCErrorIncludesDataWithoutMeta(t *testing.T) {
+	err := &acp.RPCError{
+		Code:    acp.CodeInternalError,
+		Message: "Internal error",
+		Data:    []byte(`{"reason":"quota","_meta":{"quota":12}}`),
+	}
+	got := err.Error()
+	if !strings.Contains(got, "quota") || strings.Contains(got, "_meta") {
+		t.Fatalf("Error() = %q", got)
+	}
+}
+
 // TestRingRedactsAndTrims 锁住 stderr 缓冲只留最后的部分，取出时打码。
 func TestRingRedactsAndTrims(t *testing.T) {
 	r := acp.NewRing(64)

@@ -62,6 +62,7 @@ type journal struct {
 	seq      int
 	text     strings.Builder
 	draftSeq int
+	thought  strings.Builder
 	calls    map[string]*toolCall
 	order    []*toolCall
 	held     []*toolCall
@@ -87,6 +88,7 @@ func (j *journal) begin(turn int) {
 	j.seq = 0
 	j.text.Reset()
 	j.draftSeq = 0
+	j.thought.Reset()
 	j.calls = map[string]*toolCall{}
 	j.order = nil
 	j.held = nil
@@ -105,6 +107,7 @@ func (j *journal) finish(normal bool) {
 		return
 	}
 	j.flushHeldLocked()
+	j.flushThoughtLocked()
 	tail := j.text.String()
 	j.text.Reset()
 	// 正文已经落成草稿，而这轮还有没结果的调用。先把草稿让开，结果写完再把这句话接到最后。
@@ -195,9 +198,16 @@ func (j *journal) update(n acp.SessionNotification, replay bool) {
 		return
 	}
 	switch u.Kind {
+	case acp.UpdateThoughtChunk:
+		if u.Chunk != nil && u.Chunk.Text != "" {
+			j.flushHeldLocked()
+			j.flushTextLocked()
+			j.thought.WriteString(u.Chunk.Text)
+		}
 	case acp.UpdateAgentChunk:
 		if u.Chunk != nil && u.Chunk.Type == "text" && u.Chunk.Text != "" {
 			j.flushHeldLocked()
+			j.flushThoughtLocked()
 			j.text.WriteString(u.Chunk.Text)
 			// 权限请求带来的调用还没有结果。这句话先攒着，finish 补完结果再落笔。
 			if !j.permissionOpenLocked() {
@@ -206,6 +216,7 @@ func (j *journal) update(n acp.SessionNotification, replay bool) {
 		}
 	case acp.UpdateToolCall, acp.UpdateToolUpdate:
 		if u.ToolCall != nil {
+			j.flushThoughtLocked()
 			j.toolLocked(*u.ToolCall)
 		}
 	case acp.UpdatePlan:
@@ -363,6 +374,17 @@ func (j *journal) flushHeldLocked() {
 			j.logCallLocked(c)
 		}
 	}
+}
+
+// flushThoughtLocked 把这一段思考写成 reasoning。调用时要已持有锁。
+func (j *journal) flushThoughtLocked() {
+	text := strings.TrimSpace(j.thought.String())
+	j.thought.Reset()
+	if text == "" {
+		return
+	}
+	j.step++
+	j.sess.Append(agentloop.EventReasoning, j.turn, j.step, agentloop.Reasoning{Text: text})
 }
 
 // flushTextLocked 把攒着的正文写成一条 EventAssistant。调用时要已持有锁。

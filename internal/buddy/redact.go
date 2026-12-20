@@ -35,6 +35,7 @@ func redactText(s string, secrets ...string) string {
 			s = strings.ReplaceAll(s, v, "[REDACTED]")
 		}
 	}
+	s = redactBase64Blobs(s)
 	s = diaglog.Redact(s)
 	s = reBearerWord.ReplaceAllString(s, "${1}[REDACTED]")
 	s = reQuerySecret.ReplaceAllString(s, "${1}=[REDACTED]")
@@ -47,4 +48,8 @@ func redactText(s string, secrets ...string) string {
 		return sub[1] + "[REDACTED]" + sub[4]
 	})
 	return s
+}
+
+func redactBase64Blobs(s string) string {
+	return diaglog.Redact(s)
 }

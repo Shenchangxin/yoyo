@@ -599,6 +599,45 @@ func TestOpenCodePromptUsesDirectToolNames(t *testing.T) {
 	}
 }
 
+func TestMaxTokensParksInsteadOfSettling(t *testing.T) {
+	eng := NewEngine(autoPolicy())
+	ex := NewExecutor(eng, NewSlots(1), nil)
+	opened := make(chan *fakeWorker, 1)
+	ex.Opener = openWith(opened, func(w *fakeWorker, _ agentloop.UserMessage) {
+		w.say("写到一半")
+		w.endWith("error", "max_tokens")
+	})
+	id := accept(t, eng, "m1")
+	setAgent(eng, id, "codex")
+	if err := ex.Launch(id); err != nil {
+		t.Fatal(err)
+	}
+	<-opened
+	waitFor(t, "parked", func() bool { return notLive(ex, id) && lastSummary(eng, id) == "输出被截断了。回复继续。" })
+	if ticket, _ := eng.Ticket(id); ticket.Ended != nil {
+		t.Fatalf("max_tokens settled the ticket: %+v", ticket.Ended)
+	}
+}
+
+func TestRefusalDoesNotRetry(t *testing.T) {
+	eng := NewEngine(autoPolicy())
+	ex := NewExecutor(eng, NewSlots(1), nil)
+	opened := make(chan *fakeWorker, 1)
+	ex.Opener = openWith(opened, func(w *fakeWorker, _ agentloop.UserMessage) {
+		w.endWith("error", "refusal")
+	})
+	id := accept(t, eng, "m1")
+	setAgent(eng, id, "codex")
+	if err := ex.Launch(id); err != nil {
+		t.Fatal(err)
+	}
+	w := <-opened
+	waitFor(t, "failed", func() bool { return notLive(ex, id) && lastSummary(eng, id) == "被安全策略拒绝。" })
+	if got := w.messages(); len(got) != 1 {
+		t.Fatalf("refusal retried: %+v", got)
+	}
+}
+
 // TestSnapshotKeepsPointerAndUsage 锁住外部会话编号和用量随快照导出、导入。
 func TestSnapshotKeepsPointerAndUsage(t *testing.T) {
 	eng := NewEngine(autoPolicy())

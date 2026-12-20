@@ -60,6 +60,8 @@ type ItemConfig struct {
 	// ModelOrigin 是 model 的来源。user 是人在 Buddy 页保存过的，启动时不改。
 	// adopted 或空表示跟着 yoyo 当前的聊天模型，包括后来启动的本地模型。
 	ModelOrigin string `yaml:"model_origin,omitempty" json:"model_origin,omitempty"`
+	// Effort 是人给这个 agent 选的思考强度。空表示用 agent 自己的默认。
+	Effort      string `yaml:"effort,omitempty" json:"effort,omitempty"`
 	Approval    string `yaml:"approval,omitempty" json:"approval,omitempty"`
 	MaxParallel int    `yaml:"max_parallel,omitempty" json:"max_parallel,omitempty"`
 	Strengths   string `yaml:"strengths,omitempty" json:"strengths,omitempty"`
@@ -170,6 +172,10 @@ type View struct {
 	Caps          *CapsView          `json:"caps,omitempty"`
 	Config        ConfigView         `json:"config"`
 	SystemInstall *SystemInstallView `json:"systemInstall,omitempty"`
+	// Quota 是厂商套餐剩余。没有快照时为空，界面不画空行。
+	Quota *QuotaView `json:"quota,omitempty"`
+	// CursorMCP 是这个 Cursor Buddy 还缺的 MCP 登录。没有缺的就不出现。
+	CursorMCP *CursorMCPView `json:"cursorMcp,omitempty"`
 }
 
 // InstallView 说明这项怎么装的。Unverified 为真表示下载时对方没给校验和。
@@ -234,6 +240,8 @@ type ConfigView struct {
 	Mode        string            `json:"mode"`
 	Model       string            `json:"model,omitempty"`
 	Models      []ModelView       `json:"models,omitempty"`
+	Effort      string            `json:"effort,omitempty"`
+	Efforts     []ModelView       `json:"efforts,omitempty"`
 	Approval    string            `json:"approval"`
 	MaxParallel int               `json:"maxParallel"`
 	Args        []string          `json:"args,omitempty"`

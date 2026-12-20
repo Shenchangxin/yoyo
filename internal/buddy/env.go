@@ -42,7 +42,22 @@ func BuildEnv(base []string) []string {
 		out = append(out, kv)
 	}
 	out = setEnv(out, "TERM", "dumb")
-	return setEnv(out, "NO_COLOR", "1")
+	out = setEnv(out, "NO_COLOR", "1")
+	return expandTemp(out)
+}
+
+// expandTemp 在 Windows 上把 TEMP、TMP、TMPDIR 收成长路径。已经是长路径则保持不变。
+func expandTemp(env []string) []string {
+	for _, name := range []string{"TEMP", "TMP", "TMPDIR"} {
+		value := getEnv(env, name)
+		if value == "" {
+			continue
+		}
+		if long := longPath(value); long != "" {
+			env = setEnv(env, name, long)
+		}
+	}
+	return env
 }
 
 // envPassed 判断变量名在不在白名单里：精确名单，或 LC_、XDG_ 开头。

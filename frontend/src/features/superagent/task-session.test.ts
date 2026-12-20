@@ -262,4 +262,14 @@ describe("task handover", () => {
     ]);
     assert.equal(items[2].payload?.agent, "claude");
   });
+
+  it("keeps reasoning as reasoning instead of assistant", () => {
+    const rows = ticket([{ id: "in-1", text: "想一想" }]);
+    const items = taskSessionItems(rows, [
+      { id: "u1", role: "user", source: "assignment", text: "想一想" },
+      { id: "r1", role: "reasoning", text: "先看目录" },
+      { id: "a1", role: "assistant", text: "看过了" },
+    ]);
+    assert.deepEqual(items.map((item) => item.type), ["user", "reasoning", "assistant"]);
+  });
 });

@@ -110,6 +110,7 @@ export function errMessage(e: any): string {
   const msg = e.message || e.error || e.Message;
   const cause = e.cause != null ? errMessage(e.cause) : "";
   const primary = msg != null && msg !== e ? String(msg) : String(e);
-  const text = cause && cause !== primary && !primary.includes(cause) ? `${primary}: ${cause}` : primary;
+  const usableCause = cause && cause !== "[object Object]" ? cause : "";
+  const text = usableCause && usableCause !== primary && !primary.includes(usableCause) ? `${primary}: ${usableCause}` : primary;
   return localizeCutError(text);
 }

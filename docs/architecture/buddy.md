@@ -1,8 +1,8 @@
 # Yoyo Buddy：外部 agent 当工人，多 agent 协作
 
-最后审阅：**2026-11-09**。
+最后审阅：**2026-12-20**。
 
-落地状态：**P0–P10 已进树。** 任何支持 ACP v1 的本机 agent（Claude Code、Codex、Gemini CLI、Qwen Code、自定义命令……）都能在 Buddy 里装好、配好、登录，在线后接 yoyo 派的工单。yoyo 自带工人继续是默认工人和兜底。安全规则见 [invariants.md](invariants.md) 第 21–24 条和 [threat-model.md](threat-model.md) 的 Buddy 一节；日志见 [logging.md](logging.md)。
+落地状态：**P0–P10 已进树，并补上对照 Multica 后该同步的 ACP 行为，以及原生工人、中途插话、套餐剩余、本地端口和 Cursor MCP 分存。** 任何支持 ACP v1 的本机 agent（Claude Code、Codex、Gemini CLI、Qwen Code、Trae、自定义命令……）都能在 Buddy 里装好、配好、登录，在线后接 yoyo 派的工单。Claude / Codex 在本机 CLI 够新时走原生协议，否则仍走 ACP 适配器。ZCode 只走原生 `app-server`。yoyo 自带工人继续是默认工人和兜底。安全规则见 [invariants.md](invariants.md) 第 21–24 条和 [threat-model.md](threat-model.md) 的 Buddy 一节；日志见 [logging.md](logging.md)。
 
 设计借鉴了 Multica 的思路（工人可替换、协调者唯一、共享工作区），没有复制它的代码或文案。
 
@@ -25,11 +25,13 @@ yoyo 的会话已经是「路由 + 工人」：人只跟主会话说话，路由
 | 层 | 位置 | 拥有 |
 | --- | --- | --- |
 | 下载 | `internal/fetch` | 只走 HTTPS、校验 sha256、解压、镜像回退（没有 sha256 不走镜像）、去掉下载标记 |
-| 进程组 | `internal/procgroup` | 整棵进程树一起停；父进程退出时子进程跟着退 |
-| ACP 客户端 | `internal/acp` | 按换行分隔的 JSON-RPC 2.0；握手、会话、提示、取消、权限、fs、登录、续接；`acptest` 是同进程的假 agent |
-| Buddy 管理器 | `internal/buddy` | 目录合并、检测、托管或系统安装、配置和密钥、登录、探测与健康检查、状态、磁盘、打码 |
+| 进程组 | `internal/procgroup` | 整棵进程树一起停；父进程退出时子进程跟着退。工人作业允许子孙离开，停下工人时留下本地监听。启动时把 PID、启动时间和工单目录记进 `buddies/.running`，正常停下后删掉；下次打开先扫残留，监听进程留下 |
+| ACP 客户端 | `internal/acp` | 按换行分隔的 JSON-RPC 2.0；一行上限 32 MiB；握手、会话、提示、取消、权限、表单提问、fs、登录、续接；`acptest` 是同进程的假 agent |
+| Buddy 管理器 | `internal/buddy` | 目录合并、检测、托管或系统安装、配置和密钥、登录、探测与健康检查、状态、磁盘、打码、套餐快照、Cursor MCP 分存 |
 | 控制面 | `internal/mcpserve` | 本机回环 MCP 服务器（Streamable HTTP 子集）和 stdio 桥 |
-| 外部工人 | `internal/acpworker` | 把一个 ACP 会话包成 `superagent.Worker`：日志归一化、审批桥、目录限制、续接、崩溃重连、用量、单轮超时 |
+| 外部工人 | `internal/acpworker` | 把一个 ACP 会话包成 `superagent.Worker`：日志归一化、审批桥、目录限制、续接、崩溃重连、用量、单轮超时、能插话时的中途 Steer |
+| 原生工人 | `internal/nativeworker` | Claude stream-json、Codex app-server、ZCode app-server，同样包成 `superagent.Worker`；审批仍走 Broker |
+| 本地端口 | `internal/localenv` | 列出工人拉起的 localhost 监听；Windows 用 `GetExtendedTcpTable` |
 | 引擎 | `internal/superagent` | 工单的 agent、改派与交接、任务组（分工和对比）、依赖放行与挂起、唤醒 |
 | 接线 | `internal/app` | `buddy.go`（管理器和 RPC 包装）、`buddy_worker.go`（Opener、审批、写入检查、控制面）、`route_*.go`（路由工具、@ 提及、唤醒）、`buddy_diag.go`（诊断和 Doctor） |
 | 界面 | `frontend/src/features/buddy`、`superagent`、`transcript` | Buddy 栏目、任务栏目的任务组、主会话的任务组卡片和唤醒回执 |
@@ -48,9 +50,9 @@ yoyo 的会话已经是「路由 + 工人」：人只跟主会话说话，路由
 
 ## 3. Buddy 管理器
 
-**目录。** 内置的精选表（`curated.json`）、ACP 注册表（`registry.json`，可在后台刷新）和人加的自定义 agent 合成一张目录。`yoyo` 自己是内置项，永远在线。
+**目录。** 内置的精选表（`curated.json`）、ACP 注册表（`registry.json`，可在后台刷新）和人加的自定义 agent 合成一张目录。`yoyo` 自己是内置项，永远在线。精选里仍走 ACP 的项包括注册表已有的 Antigravity、MiniMax Code、Factory Droid、Amp，以及注册表没有、自带启动参数的 Trae、Reasonix、Hermes。自定义 agent 仍排在精选之后。
 
-**检测。** 第一次列出时在后台做：看托管安装（`buddies/<id>/install.json` 且入口还在）、PATH 上的 ACP 命令、只有 CLI 没有适配器三种情况。PATH 是扩展过的：进程 PATH，macOS 和 Linux 再加登录 shell 的 PATH（3 秒超时，缓存 30 分钟），最后补常见安装目录（npm、pnpm、bun 的全局目录，`~/.local/bin`，Windows 上还有 scoop 和 winget 放命令的地方）。检测只看文件和 PATH，不跑命令、不读凭证文件；做完就不再「检测中」。系统版本随后用 `--version` 补上（并发 8，单个 10 秒，文件没变就用缓存）。
+**检测。** 第一次列出时在后台做：看托管安装（`buddies/<id>/install.json` 且入口还在）、PATH 上的 ACP 命令、只有 CLI 没有适配器三种情况。PATH 是扩展过的：进程 PATH，macOS 和 Linux 再加登录 shell 的 PATH（3 秒超时，缓存 30 分钟），最后补常见安装目录（npm、pnpm、bun 的全局目录，`~/.local/bin`，Windows 上还有 scoop 和 winget 放命令的地方）。检测只看文件和 PATH，不跑命令、不读凭证文件；做完就不再「检测中」。系统版本随后用版本命令补上（默认 `--version`；Hermes 用它自己的 `acp --version`，避免 `--version` 去查更新。命令在独立临时目录跑，丢掉明显是日志的行。并发 8，单个 10 秒，文件没变就用缓存）。OpenCode 低于 1.1.54 标成需要升级，详情写明旧版会往系统临时目录堆文件。
 
 **这台电脑上已经装着的应用。** 厂商安装器和桌面应用常把命令放在不进 PATH 的地方。精选表给每个 agent 按系统列出这些位置（`host`），PATH 上没有时再去看（`host.go`）。位置里可以写 `%NAME%`、`$NAME` 和开头的 `~`，有变量没设就整条不找；按版本分的目录写 `*`，取版本最高的。找到的东西分三种：
 
@@ -72,9 +74,9 @@ PATH 上找得到的优先，也不标成「在别处找到」。桌面应用本
 - 装到系统（行内菜单）：`npm -g`、`uv tool`，或者官方安装命令；后者先把完整命令给人看，人确认后才跑。
 - 系统里已有的 CLI 一律算已安装。正在服务工单的 agent 不能卸载。
 
-**配置与密钥。** `config.yaml` 的 `buddies` 段记每项的开关、模型、审批方式（`yoyo` 或 `ask`）、同时几张工单（默认 2，1 到 4）、额外参数和非密钥环境变量、擅长什么，以及偏好（npm 源、默认 agent、自动挑选、单轮时长上限，默认 60 分钟）。密钥存进 vault，名字是 `buddy.<id>.<NAME>`；配置里只记名字，视图只给 `hasKey`。「从 yoyo 复用」是每项单独的开关，打开后才把 yoyo 同类提供商的钥匙注入给它。像密钥的变量不能写进普通环境变量，要放进密钥栏。
+**配置与密钥。** `config.yaml` 的 `buddies` 段记每项的开关、模型、思考强度、审批方式（`yoyo` 或 `ask`）、同时几张工单（默认 2，1 到 4）、额外参数和非密钥环境变量、擅长什么，以及偏好（npm 源、默认 agent、自动挑选、单轮时长上限，默认 60 分钟）。思考强度只在探测到 `thought_level` 或 `effort` 时出现。密钥存进 vault，名字是 `buddy.<id>.<NAME>`；配置里只记名字，视图只给 `hasKey`。「从 yoyo 复用」是每项单独的开关，打开后才把 yoyo 同类提供商的钥匙注入给它。像密钥的变量不能写进普通环境变量，要放进密钥栏。
 
-**启动环境。** 白名单变量，加 `TERM=dumb`、`NO_COLOR=1`，加这一项自己的密钥；不继承 `YOYO_*` 和其他像密钥的变量。工作目录是工单目录。
+**启动环境。** 白名单变量，加 `TERM=dumb`、`NO_COLOR=1`，加这一项自己的密钥；不继承 `YOYO_*` 和其他像密钥的变量。工作目录是工单目录。Windows 上把 `TEMP` / `TMP` / `TMPDIR` 收成长路径再交给工人。
 
 **工单变量。** yoyo 按工单给出 `YOYO_SUPERAGENT_DIR`、`YOYO_SUPERAGENT_NAME`、`YOYO_SUPERAGENT_TICKET`，以及来源设置里的 `YOYO_SUPERAGENT_GITHUB_REPOSITORY`、`YOYO_SUPERAGENT_GITHUB_ACCOUNT`、`YOYO_SUPERAGENT_FEISHU_BOT`、`YOYO_SUPERAGENT_FEISHU_CHAT`，值里没有钥匙。准备命令在进程环境里拿到它们；工人（自带的和外部的）在提示里读到非空的那几个。名字定义在 `internal/superagent/env.go`。旧名 `DSH_SUPERAGENT_*` 已废弃：为了不弄坏改名前写好的准备脚本，准备命令的进程环境里仍同时给出同值的旧名，工人提示里不再写；下一个大版本删除。新写的脚本只读 `YOYO_SUPERAGENT_*`。
 
@@ -90,19 +92,35 @@ PATH 上找得到的优先，也不标成「在别处找到」。桌面应用本
 
 ## 4. 外部工人和控制面
 
-**打开。** 执行器要给 agent 派工时调 Opener：agent 不在线先探一次，还不在线就返回「离线」（要登录时注明，执行器等人登录，不擅自换人；没被点名时退回 yoyo）。在线时取启动方式，在控制面登记一个新 token，打开 acpworker。
+**打开。** 执行器要给 agent 派工时调 Opener：agent 不在线先探一次，还不在线就返回「离线」（要登录时注明，执行器等人登录，不擅自换人；没被点名时退回 yoyo）。在线时取启动方式，在控制面登记一个新 token。Claude 本机有 `claude` 且版本 ≥ 2.1.110 时走 stream-json；Codex 本机有 `codex` 且版本 ≥ 0.100.0 时走 `codex app-server --listen stdio://`；ZCode 只走 `zcode app-server`。CLI 缺失或版本低于下限时，Claude / Codex 仍打开原来的 ACP 适配器。原生握手失败且原因是不会说这套协议时，本轮失败并写诊断，不在同一轮里改走 ACP。
 
-**会话。** 对方支持时说明放进 `session/new` 的 system prompt，不支持时放进第一条消息；可写目录和只读目录在对方支持时作为额外目录给出。人选了模型时换一次模型；**yoyo 从不改 agent 的模式**，所以不会把它切到降低监督的模式。
+**会话。** 对方支持时说明放进 `session/new` 的 system prompt，不支持时放进第一条消息；可写目录和只读目录在对方支持时作为额外目录给出。新开、resume 或 load 成功后，人选过的模型和思考强度都会再下发一次，然后读回；读回不一致只记诊断，不让整轮失败。**yoyo 从不改 agent 的模式**，所以不会把它切到降低监督的模式。对方声明能收图片、本轮又带着图片时，才往 prompt 里加 image block；否则附件仍当文件路径写进正文，任务页说明工人看不到图。
 
-**续接。** 外部会话编号记在派工上。下次先 `session/resume`，不行再 `session/load`（各自要对方声明了才试），都不行才新开，并在第一条消息前补一段延续说明。连接断开或要求登录时不再往下试。
+**续接。** 外部会话编号记在派工上。下次先 `session/resume`，不行再 `session/load`（各自要对方声明了才试），都不行才新开，并在第一条消息前补一段延续说明。连接断开或要求登录时不再往下试。上下文溢出或坏历史时丢掉续接编号，下一轮新开会话。
 
-**审批。** `session/request_permission` 和 client fs 读写都走 `capability.Broker`，会话名 `ticket-<id>`，目录限制和 yoyo 自带工人相同：工单目录、命名目录和任务组共享目录可写，前置任务的目录只读。允许时先选 `allow_once`；危险命令照样被确定性名单挡下；审批方式为 `ask` 时每次都问人。一轮被取消时挂着的请求答 cancelled。
+**回合结束。** `session/prompt` 返回后先等一小段静默（期间有新更新就重新计时），再收尾，避免最后一块正文落在 `stopReason` 之后被丢掉。`end_turn` 算做完，`cancelled` 中止；`max_tokens`、`max_turn_requests`、`refusal` 和未知原因记失败。输出被截断或达到轮次上限时工单停在等人继续，人可以回复接着做。`refusal` 不重试。
 
-**日志。** 外部 agent 的更新归一化成一份 `agentloop.Session` 日志，任务页、`worker_log` 和转录行原样复用。
+**审批。** `session/request_permission` 和 client fs 读写都走 `capability.Broker`，会话名 `ticket-<id>`，目录限制和 yoyo 自带工人相同：工单目录、命名目录和任务组共享目录可写，前置任务的目录只读。普通工具允许时先选 `allow_once`；危险命令照样被确定性名单挡下；审批方式为 `ask` 时每次都问人。标题是 `AskUserQuestion`，或 `allow_once` 多于一个时，这是选择题：不自动放行，也不拿第一个选项。任务页用 AskDeck 列出选项，必须等人选，10 秒空闲不会代选。跳过或拒绝时回 `reject_once`；只有整轮被取消才回 `cancelled`。`allow_always` 永不作为自动选择。一轮被取消时挂着的请求答 cancelled。
 
-**韧性。** 进程崩溃带着 stderr 尾部（打过码）重连；单轮超过时长上限就取消；用量（上下文和花费）按 agent 报的记到工单上。
+原生工人同样走这套 Broker。Claude 的 `can_use_tool` / `control_request`、Codex 的命令和改文件审批、ZCode 的 `interaction/requestPermission` 都问人，不带 `bypassPermissions`，不自动 accept，也不开 `mode: yolo`。AskUserQuestion 和 MCP elicitation 仍走 AskDeck hold。
+
+工人握手声明 `elicitation.form`。agent 用 `elicitation/create` 问选择题时，同样走任务页 AskDeck，hold，不自动选。人选中后按 schema 交回 `accept` 和 content；跳过回 `decline`；整轮取消回 `cancel`。URL 模式不声明。像密钥的字段整张表都不问。探测握手不声明 elicitation，避免探测过程向人提问。
+
+**日志。** 外部 agent 的更新归一化成一份 `agentloop.Session` 日志，任务页、`worker_log` 和转录行原样复用。回合内的思考块记成 reasoning，跟主会话同一开关「显示思考」；回放和回合外的思考丢掉。过程栏默认折叠，复制正文不带思考。
+
+**失败分类。** 工人失败按原因分成可重试、该新开会话、要登录、终态。限流和断线最多续接 3 次；要登录时工单停在等人登录；拒绝、内容过滤和空转不重试。任务页摘要写人能做的下一步，原始 ACP 码留在诊断日志。JSON-RPC 错误带上 `data`，对象里的 `_meta` 不写进摘要。
+
+**韧性。** 进程崩溃带着 stderr 尾部（打过码）重连；单轮超过时长上限就取消；用量（上下文和花费）按 agent 报的记到工单上。复用工单目录或删 worktree 前，若旧进程树还在就短重试，超时则本轮失败并说明目录仍被占用。打开应用时先清掉主人已退出、启动时间仍匹配的残留工人。
 
 **控制面。** `mcpserve` 只监听 `127.0.0.1`，第一次登记时才开始监听。每张工单的工人一个 Bearer token，工人关掉时撤销；只暴露这张工单的 `orchestrator_*` 工具（`orchestrator_report`、`orchestrator_reply`、`orchestrator_handback`、`orchestrator_follow`、`orchestrator_unrelated`）；外来的 `Origin` 和 `Host` 拒绝。agent 支持 HTTP MCP 时直连，token 在 `Authorization` 头里；不支持时 agent 启动 yoyo 自己当 stdio 桥（`YOYO_MCP_BRIDGE=1`），token 在桥的环境变量里。两种都不进命令行参数。
+
+**插话。** 工人声明能插话、且当前这一轮已经在跑时，任务页可以把人补充的一句注入同一轮。原生 Claude ≥ 2.1.110 在下一工具或 Stop 边界读到补充；原生 Codex ≥ 0.100.0 走 `turn/steer`。Grok、Kiro、MiniMax、Hermes 以及能安全写入受管 hook 的 Cursor / Antigravity 走各自的 ACP 扩展。版本不明或低于下限时不能插。OpenCode、ZCode、Gemini、Trae、Reasonix 和普通 ACP 仍等本轮结束后送达。技能芯片不走插话。Stop 仍是停下这一轮。插话失败码是 `turn_not_started`、`timeout`、`turn_ended`、`provider_rejected`；`turn_ended` 时这句改成 Followup，不丢。
+
+**套餐剩余。** Claude、Codex、Antigravity、Grok 能报套餐窗口剩余百分比、重置时间和 Codex credits。这不是 yoyo 账单，也不是任务页的上下文用量。没有快照就当未知，不显示 0%。Cursor、OpenCode、Gemini、Copilot 不报，详情里不出现空行。Claude 只收任务中的 `rate_limit_event`。Codex 任务中收更新，空闲时短拉起 app-server 读一次；API key 账户没有套餐窗口。Antigravity 用 `agy usage --output-format json`，不用 `agy -p /usage`。Grok 用 `grok usage --json`。快照在 `<YOYO_HOME>/buddies/quota.json`。Buddy 详情点开是窗口列表，不新开对话框。剩余 ≤20% 用现有注意色。
+
+**本地端口。** 任务页列出工人拉起的 localhost 监听。活工人从账本 PID 走子孙；工人退出后，工作目录落在工单目录里的监听也算。Windows 用 `GetExtendedTcpTable`，不靠 `lsof`。连续两次扫描都在才显示。`--remote-debugging-port` 和 CDP `/json/version` 不当成可打开的页面。工人停下不杀这些服务；人可以打开或停止某一个端口。停止只结束监听进程。工单目录回收前若还有监听，先停再回收。
+
+**Cursor MCP。** 每个 Cursor Buddy 一份 MCP 登录，放在 `<YOYO_HOME>/buddies/cursor-mcp/<agent-id>/`，权威副本进 vault，落盘 `0600`。不写用户自己的 `~/.cursor`。工人用独立 `CURSOR_DATA_DIR`，从该 agent 的库播种；跑的过程中把写回的 `mcp-auth.json` 合并回去。没 token 的条目不能覆盖已有登录。缺登录时，Buddy 详情和任务页就地给出 `cursor-agent mcp login <server>`，工作目录用该 agent 的常驻登录目录。本阶段不把用户设置里的全部 MCP 配给所有工人。
 
 ---
 
@@ -130,12 +148,12 @@ PATH 上找得到的优先，也不标成「在别处找到」。桌面应用本
 
 - **Buddy 页**：会话左侧今天栏的第四个页签，和今天、任务、记忆并排；页签上的数字只数要人处理的 agent。底部坞回到七个图标，Buddy 不再是一个表面，打开它时中间的对话不动。
   - 名单：需要处理、在这台电脑上发现、在线、可安装四组，其余收在「再看几个」里；一个外部 agent 都没有时先给一张欢迎卡和三个推荐。
-  - 点一项翻到它的详情，一栏宽、从上到下一张张卡片：概况和主按钮、要填的配置（需要配置时在最上面，保存后马上测试）、登录、手上的工单、派任务的设置、来源和卸载。
+  - 点一项翻到它的详情，一栏宽、从上到下一张张卡片：概况和主按钮、要填的配置（需要配置时在最上面，保存后马上测试）、登录、手上的工单、派任务的设置、来源和卸载。有思考强度选项时，它出现在模型下面。
   - 偏好、添加自定义 agent、日志也在这一栏里翻页。装到系统、卸载、打不开终端时的登录命令是就地的一张确认卡，不弹对话框；装到系统的卡上是完整命令，人点了「运行」才执行。
   - 样子用今天栏那一套（`features/superagent/day-ui.tsx` 和 `day-pane.css`）：胶囊页签、软卡片、圆钮、胶囊按钮。第一次检测做完之前显示占位，对话照常能用。
   - 别处要打开 Buddy（@ 了一个还不能派的 agent、任务上的「去登录」、命令面板）调 `useUI.openBuddy(id)`：回到对话，今天栏翻到 Buddy 页并落在那一项；今天栏收着时把它滑出来。
 - **输入框**：`@` 菜单的 Agent 分区和芯片。
-- **任务栏目**：任务组是一行，展开是成员车道；分工页按时间合并成员的动态，对比页按列并排；工单行带 `BuddyMark` 和名字。
+- **任务栏目**：任务组是一行，展开是成员车道；分工页按时间合并成员的动态，对比页按列并排；工单行带 `BuddyMark` 和名字。外部工人的选择题出现在任务页输入区，按钮是选项本身，外加「跳过」。工具审批仍是「允许一次 / 这张任务都允许 / 拒绝」。
 - **主会话**：任务组卡片（成员状态折叠成一行）、交接身份、唤醒回执，以及路由的汇总和推荐。
 
 ---
@@ -187,6 +205,17 @@ Windows 和 macOS 各跑一遍。准备：能上网；有 Claude 账号或钥匙
 | 5 | 输入 `@Claude @Gemini 分别实现快速排序` | 出现对比卡；全部结束后路由给出推荐并问要不要采用；同意后记下采用的那份，其余停下 |
 | 6 | 有工单在跑时，去 Buddy 卸载正在用的 agent | 被拒绝，提示它正在服务工单 |
 | 7 | 断网 | 状态依次变成刚断开、离线（5 分钟内）；恢复网络后重新在线 |
+| 8 | 打开一个探测到思考强度的 Buddy 详情，改一项并保存，再打开 | 模型下面有思考强度；没有选项的 agent 不出现空下拉；保存后刷新仍在 |
+| 9 | 派一张外部工单，等工人发出选择题 | 任务页出现选项卡片，可点、可跳过；等 10 秒不会自己选。普通 shell 审批外观不变。今天栏「等人」能跳到这张任务 |
+| 10 | 让外部工人因上下文满、拒绝或断网失败 | 任务页失败条是人能做的下一步（上下文满了下一句会新开会话、被安全策略拒绝、网络中断已重试），主按钮仍是回复继续或去登录，不出现原始 JSON |
+| 11 | 本机 OpenCode 低于 1.1.54 | 详情要求升级，不显示成可派工的在线 |
+| 12 | Windows 用户名超过 8 个字符时看工人环境 | `TEMP` 不含 `~` |
+| 13 | 工人跑着时杀掉 yoyo，再打开 | 旧工人进程已不在；同一工单不会双开。Windows 靠 Job Object，仍写账本 |
+| 14 | 本机若有 Claude 或 Codex CLI，派一张只读工单 | 任务页能看到过程；普通审批仍是允许一次 / 这张任务都允许 / 拒绝。没有 CLI 则记为未跑 |
+| 15 | 能插话的工人跑着时在任务页补一句 | 能插话的露出插话；OpenCode 仍是「当前步骤结束后送达」 |
+| 16 | 打开报过套餐的 Buddy 详情 | 有快照才出现「套餐剩余」；Cursor 详情没有这一行 |
+| 17 | 工人拉起 `python -m http.server` | 任务页能打开 localhost；工人停下不杀监听；删工单或回收目录才停 |
+| 18 | Cursor 工人缺 MCP 登录 | 详情和任务页就地给出登录命令，没有新对话框 |
 
 跑完检查：
 
@@ -198,8 +227,10 @@ Windows 和 macOS 各跑一遍。准备：能上网；有 Claude 账号或钥匙
 
 ## 11. 不做的事
 
-- Codex app-server、Claude stream-json 这类原生协议。以后可以作为 `Worker` 的另一种实现补上。
 - A2A、远程或云端 agent、跨机器调度。
 - agent 之间直接对话（用共享目录加路由协调代替）。
 - 手机端新界面（只同步方法表和权限）。
 - ACP v2（草案）。只实现 v1，版本不符时明确报错。
+- 把注册表里的 Gemini 下架。
+- 把用户设置里的全部 MCP 配给所有工人。
+- Multica 的团队看板、云端 daemon、厂商以外的计费。

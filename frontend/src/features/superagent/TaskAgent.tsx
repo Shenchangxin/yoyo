@@ -8,7 +8,7 @@ import { ChevronDown } from "lucide-react";
 import { toast } from "../../lib/toast";
 import { Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
-import { approvals, orchestratorAct, resolveApproval, type BuddyView } from "../../lib/client";
+import { approvalOf, approvals, orchestratorAct, resolveApproval, type BuddyView } from "../../lib/client";
 import { useLiveData } from "../../lib/live-data";
 import { useCopy } from "../../lib/i18n";
 import { errMessage } from "../../lib/normalize";
@@ -20,6 +20,7 @@ import { agentStateText, fill, hasExternal } from "../buddy/buddy-model";
 import { useBuddy } from "../buddy/buddy-store";
 import { approvalKind, external, reassignTargets, ticketAgent, usageText } from "./agent-model";
 import type { Ticket } from "./desk-model";
+import { refreshQueue, useNeeds } from "./needs";
 
 /** TaskAgentRow 是标题下的一行：谁在做、用量和换人。一个外部 agent 都没装、工单也是 yoyo 做的时候不画。 */
 export function TaskAgentRow(props: { ticket: Ticket; onSent?: () => void }) {
@@ -31,6 +32,7 @@ export function TaskAgentRow(props: { ticket: Ticket; onSent?: () => void }) {
   const name = v?.name || id;
   const state = v ? agentStateText(v, copy.buddy) : "";
   const usage = usageText(props.ticket.usage, copy.tasks.usageContext);
+  const quota = v?.quota?.windows?.length ? fill(copy.tasks.quotaLeft, { n: String(v.quota.tightest) }) : "";
   return (
     <div className="mt-0.5 flex min-w-0 items-center gap-2 text-ui-caption text-muted" data-testid="task-agent">
       <button
@@ -45,6 +47,7 @@ export function TaskAgentRow(props: { ticket: Ticket; onSent?: () => void }) {
         {state ? <span className="shrink-0 text-muted">· {state}</span> : null}
       </button>
       {usage ? <span className="truncate tabular-nums" data-testid="task-usage">{usage}</span> : null}
+      {quota ? <span className={cn("truncate tabular-nums", (v?.quota?.tightest ?? 100) <= 20 ? "text-warning" : "")} data-testid="task-quota">{quota}</span> : null}
       {props.ticket.stage !== "ended" ? <TaskReassign ticket={props.ticket} current={id} list={list} onSent={props.onSent} /> : null}
     </div>
   );
@@ -119,15 +122,21 @@ export function TaskApprovals(props: { ticket: Ticket; className?: string }) {
   const [busy, setBusy] = useState("");
   const open = props.ticket.stage !== "ended";
   const session = `ticket-${props.ticket.id}`;
+  const queue = useNeeds((s) => s.queue);
+  const queued = queue.offers.map((row) => approvalOf(row)).filter((a) => a.id && a.sessionId === session && a.action !== "ask_user");
+  const shown = rows.length ? rows : queued;
   // 换任务或任务结束时先清空；任务进行中每 2 秒看一次待审批，窗口不可见时暂停。
   useEffect(() => { setRows([]); }, [session, open]);
   useLiveData(
-    () => approvals()
-      .then((all) => setRows(all.filter((a) => a.sessionId === session && a.action !== "ask_user")))
-      .catch(() => {}),
+    () => {
+      void refreshQueue();
+      return approvals()
+        .then((all) => setRows(all.filter((a) => a.sessionId === session && a.action !== "ask_user")))
+        .catch(() => {});
+    },
     { every: 2000, enabled: open, key: session },
   );
-  if (!rows.length) return null;
+  if (!shown.length) return null;
   const id = ticketAgent(props.ticket);
   const name = list.find((v) => v.id === id)?.name || id;
   async function decide(approval: string, decision: "once" | "session" | "deny") {
@@ -135,6 +144,7 @@ export function TaskApprovals(props: { ticket: Ticket; className?: string }) {
     try {
       await resolveApproval(approval, decision);
       setRows((prev) => prev.filter((a) => a.id !== approval));
+      void refreshQueue();
     } catch (err) {
       toast.error(errMessage(err));
     } finally {
@@ -143,7 +153,7 @@ export function TaskApprovals(props: { ticket: Ticket; className?: string }) {
   }
   return (
     <div className={cn("mt-2 shrink-0 space-y-2", props.className)} data-testid="task-approvals">
-      {rows.map((a) => (
+      {shown.map((a) => (
         <div key={a.id} className="rounded-lg border-l-2 border-warning bg-card px-3 py-2.5" data-testid="task-approval">
           <p className="text-ui-footnote font-medium text-foreground/85">{fill(copy.tasks.approvalTitle, { name, action: approvalKind(a.action, copy.tasks.approvalKind) })}</p>
           {a.command || a.path ? <p className="mt-1 break-all font-mono text-ui-caption text-foreground/85">{a.command || a.path}</p> : null}

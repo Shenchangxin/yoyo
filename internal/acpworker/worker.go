@@ -2,7 +2,7 @@
 //
 // worker.go 拥有一个外部工人：实现 superagent.Worker，第一次有活时才连接（先 resume，再 load，都不行就新建），
 // 一个后台循环一轮一轮地发提示，处理取消、单轮超时、长时间没有新动静、空闲回收、崩溃和要求登录。
-// 日志归一化在 journal.go，权限在 perm.go，文件读写在 fs.go，会话参数在 prompt.go，进程上限在 pool.go。
+// 日志归一化在 journal.go，权限在 perm.go，表单提问在 elicit.go，文件读写在 fs.go，会话参数在 prompt.go，进程上限在 pool.go，中途插话在 steer.go。
 // 不拥有 agent 的安装、检测和启动方式（buddy），也不拥有控制面（mcpserve）和工单状态（superagent）。
 package acpworker
 
@@ -15,9 +15,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"path/filepath"
+
 	"github.com/Shenchangxin/yoyo/internal/acp"
 	"github.com/Shenchangxin/yoyo/internal/agentloop"
 	"github.com/Shenchangxin/yoyo/internal/diaglog"
+	"github.com/Shenchangxin/yoyo/internal/localenv"
+	"github.com/Shenchangxin/yoyo/internal/procgroup"
 	"github.com/Shenchangxin/yoyo/internal/superagent"
 )
 
@@ -39,6 +43,10 @@ var (
 	quietTool = 12 * time.Minute
 	// quietTick 是检查静默的间隔。
 	quietTick = 2 * time.Second
+	// promptQuiet 是 Prompt 返回后还等更新的静默时间。期间有新更新就重新计时。
+	promptQuiet = 400 * time.Millisecond
+	// promptQuietCap 是这段等待的上限。
+	promptQuietCap = 2 * time.Second
 )
 
 // Config 是打开一个外部工人需要的全部输入。Spec 来自执行器，其余由 app 填。
@@ -58,8 +66,16 @@ type Config struct {
 	Exe string
 	// Model 是人为这个 agent 选的模型。为空时用 agent 自己的默认。
 	Model string
-	// Approve 决定一次权限请求。为 nil 时一律拒绝。
+	// Effort 是人为这个 agent 选的思考强度。为空时不改。
+	Effort string
+	// Options 是探测到的会话设置。resume/load 不带回这些时，换模型和强度靠它。
+	Options []acp.SessionConfigOption
+	// HasModels 为真时换模型走 session/set_model，否则改 category 为 model 的设置。
+	HasModels bool
+	// Approve 决定一次权限请求。为 nil 时一律拒绝。选择题不走这里。
 	Approve func(ctx context.Context, req Approval) (bool, error)
+	// Ask 把选择题交给人。载荷是 AskDeck 表单 JSON。为 nil 时选择题按跳过处理，不自动选第一项。
+	Ask func(ctx context.Context, question string) (string, error)
 	// CheckWrite 在 fs 写入前检查路径，返回错误时不写。为 nil 时只按目录限制。
 	CheckWrite func(ctx context.Context, path string) error
 	// TurnTimeout 是一轮最长多久，0 表示不限。IdleTimeout 是空闲多久后关掉进程，0 时用 10 分钟。
@@ -74,6 +90,8 @@ type Config struct {
 	OnClose func()
 	// Log 记连接诊断，可以为 nil。
 	Log func(string)
+	// AgentVersion 是这项 agent 的版本，用来决定能不能插话。空串或低于下限时不能插。
+	AgentVersion string
 }
 
 // Worker 是一张工单上的一个外部 agent。进程可以被回收再重连，对象和日志一直留到工单结束。
@@ -90,18 +108,21 @@ type Worker struct {
 	heard    atomic.Int64
 	holding  atomic.Int32
 
-	mu      sync.Mutex
-	idle    *sync.Cond
-	queue   []agentloop.UserMessage
-	running bool
-	closed  bool
-	halted  bool
-	turn    int
-	client  *acp.Client
-	sid     string
-	pointer string
-	cancel  context.CancelCauseFunc
-	timer   *time.Timer
+	mu          sync.Mutex
+	idle        *sync.Cond
+	queue       []agentloop.UserMessage
+	running     bool
+	closed      bool
+	halted      bool
+	turn        int
+	client      *acp.Client
+	sid         string
+	pointer     string
+	cancel      context.CancelCauseFunc
+	timer       *time.Timer
+	steerOK     bool
+	hermesSteer bool
+	hooks       *hookRelay
 }
 
 // Open 建一个外部工人。不启动进程，第一次 Followup 时才连接。
@@ -138,8 +159,29 @@ func (w *Worker) Followup(msg agentloop.UserMessage) {
 	}
 }
 
-// Steer 返回假。ACP 没有标准的插话，执行器改用 Followup。
-func (w *Worker) Steer(agentloop.UserMessage) bool { return false }
+// Steer 在这项声明了插话、当前轮已经 live 时注入同一轮。否则返回假，执行器改用 Followup。
+func (w *Worker) Steer(msg agentloop.UserMessage) bool {
+	if strings.TrimSpace(msg.Source) == "skill" {
+		return false
+	}
+	w.mu.Lock()
+	live := w.running && w.client != nil && w.sid != ""
+	c, sid := w.client, w.sid
+	w.mu.Unlock()
+	if !live || !w.steerCapable() || c == nil {
+		return false
+	}
+	text := strings.TrimSpace(msg.Text)
+	if text == "" {
+		return false
+	}
+	text = "这是人补充的一句，做完原来的目标。\n" + text
+	if !w.inject(c, sid, text) {
+		return false
+	}
+	w.sess.Append(agentloop.EventUser, w.turn, 0, agentloop.UserMessage{Text: msg.Text, Source: "steer"})
+	return true
+}
 
 // Cancel 停下这一轮：取消提示，客户端会发 session/cancel。keepInbox 为假时清掉还没发的输入。
 func (w *Worker) Cancel(cause agentloop.CancelCause, keepInbox bool) {
@@ -186,9 +228,9 @@ func (w *Worker) Restore(events []agentloop.Event, turn int) {
 	w.mu.Unlock()
 }
 
-// Caps 是外部工人的规则：只催一次，不查计划文件，不能插话，单轮上限按配置。
+// Caps 是外部工人的规则：只催一次，不查计划文件。能插话的厂商在版本够新、且这一侧准备好时 Steer 为真。
 func (w *Worker) Caps() superagent.WorkerCaps {
-	return superagent.WorkerCaps{Nudges: 1, External: true, TurnMinutes: int(w.cfg.TurnTimeout / time.Minute)}
+	return superagent.WorkerCaps{Nudges: 1, External: true, Steer: w.steerCapable(), TurnMinutes: int(w.cfg.TurnTimeout / time.Minute)}
 }
 
 // Close 在工单结束时调用：取消这一轮、关掉会话和进程，再调 OnClose。重复调用只做一次。
@@ -214,6 +256,7 @@ func (w *Worker) Close() error {
 	if c != nil {
 		_ = c.Close()
 	}
+	w.disarmSteer()
 	w.pool.forget(w)
 	if w.cfg.OnClose != nil {
 		w.cfg.OnClose()
@@ -284,7 +327,8 @@ func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMess
 	if err != nil {
 		return w.endFor(ctx, err)
 	}
-	stop, err := c.Prompt(ctx, sid, promptBlocks(preface, msgs))
+	stop, err := c.Prompt(ctx, sid, promptBlocks(preface, msgs, bool(c.Caps().PromptCapabilities.Image)))
+	w.settlePrompt()
 	if w.jr.spun() {
 		return agentloop.TurnEnd{Kind: "error", Reason: superagent.ReasonAgentSpin}
 	}
@@ -292,6 +336,23 @@ func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMess
 		return w.endFor(ctx, err)
 	}
 	return stopEnd(stop)
+}
+
+// settlePrompt 在 Prompt 返回后再等一小段静默，让落在 stopReason 之后的正文进日志。
+func (w *Worker) settlePrompt() {
+	deadline := time.Now().Add(promptQuietCap)
+	last := w.activity.Load()
+	for time.Now().Before(deadline) {
+		time.Sleep(promptQuiet / 4)
+		cur := w.activity.Load()
+		if cur != last {
+			last = cur
+			continue
+		}
+		if time.Since(time.Unix(0, last)) >= promptQuiet {
+			return
+		}
+	}
 }
 
 // watchQuiet 在这一轮不再有更新时取消 ctx。done 关上或 ctx 已取消就退出。
@@ -379,20 +440,27 @@ func (w *Worker) endFor(ctx context.Context, err error) agentloop.TurnEnd {
 			reason = "agent exited: " + reason
 		}
 	}
+	if superagent.Classify(reason) == superagent.ClassNewSession {
+		w.forgetSession()
+	}
 	return agentloop.TurnEnd{Kind: "error", Reason: clipRunes(w.redact(reason), 300)}
 }
 
-// stopEnd 把 stopReason 换成回合结束。
+// stopEnd 把 stopReason 换成回合结束。end_turn 和空值算做完；cancelled 中止；其余记 error，原因用稳定短码。
 func stopEnd(stop acp.StopReason) agentloop.TurnEnd {
 	switch stop {
-	case acp.StopMaxTokens:
-		return agentloop.TurnEnd{Kind: "max-tokens"}
+	case "", acp.StopEndTurn:
+		return agentloop.TurnEnd{Kind: "completed"}
 	case acp.StopCancelled:
 		return agentloop.TurnEnd{Kind: "aborted", Reason: "cancelled"}
+	case acp.StopMaxTokens:
+		return agentloop.TurnEnd{Kind: "error", Reason: "max_tokens"}
+	case acp.StopMaxTurnRequests:
+		return agentloop.TurnEnd{Kind: "error", Reason: "max_turn_requests"}
 	case acp.StopRefusal:
 		return agentloop.TurnEnd{Kind: "error", Reason: "refusal"}
 	default:
-		return agentloop.TurnEnd{Kind: "completed"}
+		return agentloop.TurnEnd{Kind: "error", Reason: "stop_" + string(stop)}
 	}
 }
 
@@ -422,13 +490,19 @@ func (w *Worker) connect(ctx context.Context, turn int) (*acp.Client, string, st
 	opts.Version = w.cfg.Version
 	opts.Name = w.spec.Agent
 	opts.Log = w.cfg.Log
-	opts.Handler = acp.Handler{Update: w.onUpdate, Permission: w.onPermission, ReadFile: w.readFile, WriteFile: w.writeFile}
+	opts.KeepChildren = true
+	opts.Spare = w.spareListeners
+	opts.Handler = acp.Handler{Update: w.onUpdate, Permission: w.onPermission, Elicit: w.onElicit, ReadFile: w.readFile, WriteFile: w.writeFile}
+	if extra := w.prepareSteer(); len(extra) > 0 {
+		opts.Env = append(append([]string{}, opts.Env...), extra...)
+	}
 	dial := w.cfg.Dial
 	if dial == nil {
 		dial = acp.Dial
 	}
 	c, err := dial(ctx, opts)
 	if err != nil {
+		w.disarmSteer()
 		w.noteRun(err)
 		return nil, "", "", err
 	}
@@ -437,14 +511,15 @@ func (w *Worker) connect(ctx context.Context, turn int) (*acp.Client, string, st
 	sid, how, resp, err := w.open(ctx, c, caps, servers, extraDirs(caps, w.spec))
 	if err != nil {
 		_ = c.Close()
+		w.disarmSteer()
 		if !errors.Is(err, acp.ErrAuthRequired) {
 			w.noteRun(err)
 		}
 		return nil, "", "", err
 	}
 	preface := ""
+	w.applySession(ctx, c, sid, how, resp)
 	if how == "new" {
-		w.applyModel(ctx, c, sid, resp)
 		preface = w.preface(caps, turn)
 	}
 	w.mu.Lock()
@@ -480,6 +555,7 @@ func (w *Worker) onUpdate(n acp.SessionNotification, replay bool) {
 	} else {
 		w.touchHeard()
 	}
+	w.noteCommands(n)
 	w.jr.update(n, replay)
 	if replay || !w.jr.consumeSpin() {
 		return
@@ -498,12 +574,14 @@ func (w *Worker) onUpdate(n acp.SessionNotification, replay bool) {
 	}()
 }
 
-// forgetSession 丢掉外部会话编号。下一轮新建，而不是再续接一个已经不回话的会话。
+// forgetSession 丢掉外部会话编号并断开当前连接。下一轮新建，而不是再续接一个已经不回话的会话。
 func (w *Worker) forgetSession() {
 	w.mu.Lock()
 	had := w.pointer != ""
 	w.pointer = ""
+	w.sid = ""
 	w.mu.Unlock()
+	w.drop()
 	if had && w.spec.OnPointer != nil {
 		w.spec.OnPointer("")
 	}
@@ -549,20 +627,35 @@ func stopTrying(err error) bool {
 	return errors.Is(err, acp.ErrClosed) || errors.Is(err, acp.ErrAuthRequired) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// applyModel 在人选了模型、且新会话当前不是它时换一次：有 models 用 session/set_model，否则改 category 为 model 的设置。失败不影响这一轮。
-func (w *Worker) applyModel(ctx context.Context, c *acp.Client, sid string, resp acp.NewSessionResponse) {
+// applySession 在新会话以及 resume/load 成功后，按人的选择换模型和思考强度。失败不影响这一轮。
+func (w *Worker) applySession(ctx context.Context, c *acp.Client, sid, how string, resp acp.NewSessionResponse) {
+	opts := resp.ConfigOptions
+	if len(opts) == 0 {
+		opts = w.cfg.Options
+	}
+	hasModels := resp.Models != nil || (how != "new" && w.cfg.HasModels)
+	w.applyModel(ctx, c, sid, resp, opts, hasModels)
+	w.applyEffort(ctx, c, sid, opts)
+}
+
+// applyModel 在人选了模型、且当前不是它时换一次。失败不影响这一轮。
+func (w *Worker) applyModel(ctx context.Context, c *acp.Client, sid string, resp acp.NewSessionResponse, opts []acp.SessionConfigOption, hasModels bool) {
 	model := strings.TrimSpace(w.cfg.Model)
 	if model == "" {
 		return
 	}
 	var err error
 	switch {
-	case resp.Models != nil:
-		if resp.Models.CurrentModelID != model {
+	case hasModels:
+		current := ""
+		if resp.Models != nil {
+			current = resp.Models.CurrentModelID
+		}
+		if current != model {
 			err = c.SetModel(ctx, sid, model)
 		}
 	default:
-		for _, opt := range resp.ConfigOptions {
+		for _, opt := range opts {
 			if opt.Category == "model" {
 				if opt.CurrentValue != model {
 					err = c.SetConfigOption(ctx, sid, opt.ID, model)
@@ -573,6 +666,39 @@ func (w *Worker) applyModel(ctx context.Context, c *acp.Client, sid string, resp
 	}
 	if err != nil {
 		diaglog.Warn("acp worker could not switch model", "component", "acp", "agent", w.spec.Agent, "err", w.redact(err.Error()))
+	}
+}
+
+// applyEffort 在人选了思考强度时下发，再读回。读回不一致只记诊断。
+func (w *Worker) applyEffort(ctx context.Context, c *acp.Client, sid string, opts []acp.SessionConfigOption) {
+	effort := strings.TrimSpace(w.cfg.Effort)
+	if effort == "" {
+		return
+	}
+	var target *acp.SessionConfigOption
+	for i := range opts {
+		cat := strings.ToLower(strings.TrimSpace(opts[i].Category))
+		id := strings.ToLower(strings.TrimSpace(opts[i].ID))
+		if cat == "thought_level" || cat == "effort" || id == "effort" || id == "thought_level" {
+			target = &opts[i]
+			break
+		}
+	}
+	if target == nil {
+		return
+	}
+	if target.CurrentValue == effort {
+		return
+	}
+	got, err := c.SetConfigOptionRead(ctx, sid, target.ID, effort)
+	if err != nil {
+		diaglog.Warn("acp worker could not switch effort", "component", "acp", "agent", w.spec.Agent, "err", w.redact(err.Error()))
+		return
+	}
+	for _, opt := range got {
+		if opt.ID == target.ID && opt.CurrentValue != "" && opt.CurrentValue != effort {
+			diaglog.Warn("acp worker effort did not stick", "component", "acp", "agent", w.spec.Agent, "want", effort, "got", opt.CurrentValue)
+		}
 	}
 }
 
@@ -604,6 +730,7 @@ func (w *Worker) drop() {
 		_ = c.Suspend()
 		w.pool.remove(w)
 	}
+	w.disarmSteer()
 }
 
 // suspend 在空闲时停掉进程，留着会话编号下次续接。正在跑时什么都不做。
@@ -622,6 +749,7 @@ func (w *Worker) suspend() {
 	w.mu.Unlock()
 	_ = c.Suspend()
 	w.pool.remove(w)
+	w.disarmSteer()
 	diaglog.Info("acp worker suspended", "component", "acp", "ticket", w.spec.TicketID, "agent", w.spec.Agent)
 }
 
@@ -693,6 +821,30 @@ func (w *Worker) redact(text string) string {
 		return text
 	}
 	return w.cfg.Redact(text)
+}
+
+// spareListeners 是停下工人时要留下的监听 PID。
+func (w *Worker) spareListeners() []int {
+	if w == nil {
+		return nil
+	}
+	ports := localenv.NewDetector().PortsNow(context.Background(), localenv.Scope{TicketID: w.spec.TicketID, Dir: w.spec.Dir, WorkerPIDs: ticketWorkerPIDs(w.spec.Dir)})
+	out := make([]int, 0, len(ports))
+	for _, p := range ports {
+		out = append(out, p.PID)
+	}
+	return out
+}
+
+func ticketWorkerPIDs(dir string) []int {
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	var out []int
+	for _, rec := range procgroup.Records() {
+		if filepath.Clean(rec.Dir) == dir && rec.PID > 0 {
+			out = append(out, rec.PID)
+		}
+	}
+	return out
 }
 
 // exe 是 stdio 桥要启动的程序。

@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 )
 
-// maxLine 是一行 JSON-RPC 消息的上限。超过的行整行丢掉。
-const maxLine = 16 << 20
+// maxLine 是一行 JSON-RPC 消息的上限。超过的响应行会让连接失败，通知行可以丢掉。
+var maxLine = 32 << 20
 
 // JSON-RPC 错误码。
 const (
@@ -39,9 +39,33 @@ type RPCError struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-// Error 返回错误码和消息。
+// Error 返回错误码、消息和 data。对象里的 _meta 不写进去，分类和任务摘要用这份字符串。
 func (e *RPCError) Error() string {
-	return fmt.Sprintf("acp: %s (%d)", e.Message, e.Code)
+	msg := fmt.Sprintf("acp: %s (%d)", e.Message, e.Code)
+	if extra := rpcDataText(e.Data); extra != "" {
+		return msg + ": " + extra
+	}
+	return msg
+}
+
+// rpcDataText 把错误 data 收成一段文字。对象先去掉 _meta；空值和 null 不写。
+func rpcDataText(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil {
+		delete(obj, "_meta")
+		if len(obj) == 0 {
+			return ""
+		}
+		b, err := json.Marshal(obj)
+		if err == nil {
+			return string(b)
+		}
+	}
+	return string(raw)
 }
 
 // Is 让 errors.Is(err, ErrAuthRequired) 对 -32000 或消息里带 auth 的错误成立。
@@ -151,7 +175,9 @@ func (c *Conn) readLoop() {
 	for {
 		line, err := readLine(c.r)
 		if err == errLineTooLong {
-			c.logf("acp: dropped a line over %d bytes", maxLine)
+			if c.dropTooLong(line) {
+				return
+			}
 			continue
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
@@ -174,19 +200,51 @@ func (c *Conn) readLoop() {
 // errLineTooLong 表示这一行超过 maxLine，已经读到行尾丢掉。
 var errLineTooLong = errors.New("acp: line too long")
 
+// dropTooLong 处理超长行。像响应、或还有调用在等时关掉连接，免得 Prompt 空等。通知行只记日志。
+func (c *Conn) dropTooLong(prefix []byte) bool {
+	c.logf("acp: dropped a line over %d bytes", maxLine)
+	if looksLikeResponse(prefix) || c.hasPending() {
+		c.Shutdown(errLineTooLong)
+		return true
+	}
+	return false
+}
+
+func (c *Conn) hasPending() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.pending) > 0
+}
+
+// looksLikeResponse 看超长行开头：有 id、没有 method 的，当作对某次调用的答复。
+func looksLikeResponse(prefix []byte) bool {
+	s := string(prefix)
+	return strings.Contains(s, `"id"`) && !strings.Contains(s, `"method"`)
+}
+
 // readLine 读一整行，不含换行。超过 maxLine 时读到行尾并返回 errLineTooLong。
 func readLine(r *bufio.Reader) ([]byte, error) {
 	var buf []byte
 	for {
 		chunk, err := r.ReadSlice('\n')
 		if len(buf)+len(chunk) > maxLine {
+			keep := buf
+			if len(keep) > 512 {
+				keep = keep[:512]
+			} else if len(keep) == 0 && len(chunk) > 0 {
+				n := 512
+				if n > len(chunk) {
+					n = len(chunk)
+				}
+				keep = append([]byte(nil), chunk[:n]...)
+			}
 			for err == bufio.ErrBufferFull {
 				_, err = r.ReadSlice('\n')
 			}
 			if err != nil && err != io.EOF {
 				return nil, err
 			}
-			return nil, errLineTooLong
+			return keep, errLineTooLong
 		}
 		buf = append(buf, chunk...)
 		if err == bufio.ErrBufferFull {
