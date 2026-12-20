@@ -20,6 +20,11 @@ export function external(t: Pick<Ticket, "agent">): boolean {
   return ticketAgent(t) !== YOYO;
 }
 
+/** taskNoSteer 在这张工单的工人不能中途插话时为真。任务页据此排队，不露出插话。 */
+export function taskNoSteer(t: Pick<Ticket, "steer">): boolean {
+  return !t.steer;
+}
+
 /** ticketNeed 是最近一次派工最后一条报告要人先做的事，和 Go 的 TicketNeed 一致。login 表示先去 Buddy 登录。 */
 export function ticketNeed(t: Pick<Ticket, "assignments">): string {
   const steps = t.assignments ?? [];
@@ -39,6 +44,17 @@ export function money(cost: number, currency = ""): string {
   const cur = (currency || "USD").toUpperCase();
   const amount = cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2);
   return cur === "USD" ? `$${amount}` : `${amount} ${cur}`;
+}
+
+/** localPorts 是任务页该画的本机端口。没有就不画卡片。 */
+export function localPorts(rows: { url?: string }[] | undefined): { url?: string }[] {
+  return (rows ?? []).filter((row) => !!row.url);
+}
+
+/** quotaText 是套餐剩余细字。没有窗口时为空，不写 0%。 */
+export function quotaText(tightest: number | undefined, windows: number, template: string): string {
+  if (!windows || tightest === undefined) return "";
+  return fill(template, { n: String(tightest) });
 }
 
 /** usageText 是任务页的用量细字，例如「上下文 53k/200k · $0.05」。context 是带 {used} 和 {size} 的模板。没报过用量时为空。 */

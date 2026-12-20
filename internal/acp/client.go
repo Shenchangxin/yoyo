@@ -1,5 +1,5 @@
 // client.go 拥有 ACP 客户端：启动 agent 进程、initialize 握手、会话的新建/加载/续接/关闭、一轮提示、取消、登录登出和关闭。
-// agent 发来的更新、权限请求和文件读写交给 Handler；这里只负责协议规则，比如取消时把挂起的权限请求答成 cancelled。
+// agent 发来的更新、权限请求、表单提问和文件读写交给 Handler；这里只负责协议规则，比如取消时把挂起的权限和提问答成 cancelled。
 // buddy 的探测、登录和 acpworker 调用它。
 
 package acp
@@ -63,6 +63,8 @@ type Handler struct {
 	Update func(n SessionNotification, replay bool)
 	// Permission 决定一次权限请求。ctx 在这一轮被取消时结束，此时客户端已经替它答了 cancelled。
 	Permission func(ctx context.Context, req PermissionRequest) (PermissionOutcome, error)
+	// Elicit 处理一次表单提问。为 nil 时握手不声明 elicitation.form，请求回 -32601。
+	Elicit func(ctx context.Context, req ElicitationRequest) (ElicitationResponse, error)
 	// ReadFile 返回文件内容。
 	ReadFile func(ctx context.Context, req ReadTextFileRequest) (string, error)
 	// WriteFile 写文件。
@@ -92,21 +94,28 @@ type Options struct {
 	Name string
 	// InitTimeout 小于等于 0 时用 20 秒。
 	InitTimeout time.Duration
+	// KeepChildren 为真时停下工人不带走它拉起的本地监听。
+	KeepChildren bool
+	// Spare 返回停下时要留下的监听 PID。KeepChildren 为真时才用。
+	Spare func() []int
 }
 
 // Client 是一条已经握手的 ACP 连接。
 type Client struct {
-	conn    *Conn
-	proc    *procgroup.Proc
-	stdin   io.Closer
-	reader  io.Closer
-	stderr  *Ring
-	init    InitializeResponse
-	handler Handler
+	conn         *Conn
+	proc         *procgroup.Proc
+	stdin        io.Closer
+	reader       io.Closer
+	stderr       *Ring
+	init         InitializeResponse
+	handler      Handler
+	keepChildren bool
+	spare        func() []int
 
 	mu       sync.Mutex
 	replay   map[string]bool
 	perms    map[string]map[int]context.CancelFunc
+	elicits  map[string]map[int]context.CancelFunc
 	permSeq  int
 	sessions map[string]bool
 	closed   bool
@@ -138,7 +147,7 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 	cmd.Stdin = inR
 	cmd.Stdout = outW
 	cmd.Stderr = ring
-	proc, err := procgroup.Start(cmd, procgroup.Options{Hide: true})
+	proc, err := procgroup.Start(cmd, procgroup.Options{Hide: true, KeepChildren: opts.KeepChildren})
 	_ = inR.Close()
 	_ = outW.Close()
 	if err != nil {
@@ -147,6 +156,8 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 		return nil, err
 	}
 	c := newClient(outR, inW, opts)
+	c.keepChildren = opts.KeepChildren
+	c.spare = opts.Spare
 	c.proc = proc
 	c.stdin = inW
 	c.stderr = ring
@@ -187,6 +198,7 @@ func newClient(r io.Reader, w io.Writer, opts Options) *Client {
 		handler:  opts.Handler,
 		replay:   map[string]bool{},
 		perms:    map[string]map[int]context.CancelFunc{},
+		elicits:  map[string]map[int]context.CancelFunc{},
 		sessions: map[string]bool{},
 	}
 	c.conn = NewConn(r, w, ConnOptions{OnRequest: c.onRequest, OnNotify: c.onNotify, Log: opts.Log, Frame: opts.Frame})
@@ -209,6 +221,9 @@ func (c *Client) handshake(ctx context.Context, opts Options) error {
 			Auth:     &ClientAuthCapability{Terminal: true},
 		},
 		ClientInfo: &Implementation{Name: "yoyo", Title: "Yoyo", Version: opts.Version},
+	}
+	if c.handler.Elicit != nil {
+		req.ClientCapabilities.Elicitation = &ElicitationCapability{Form: &ElicitationMode{}}
 	}
 	var resp InitializeResponse
 	if err := c.call(ctx, "initialize", req, &resp); err != nil {
@@ -259,6 +274,11 @@ func (c *Client) Init() InitializeResponse { return c.init }
 
 // Caps 返回对方声明的能力。
 func (c *Client) Caps() AgentCapabilities { return c.init.AgentCapabilities }
+
+// Call 发一条扩展方法。厂商插话走这里，标准会话方法仍用上面那些。
+func (c *Client) Call(ctx context.Context, method string, params, result any) error {
+	return c.call(ctx, method, params, result)
+}
 
 // Done 在连接断开后关闭。
 func (c *Client) Done() <-chan struct{} { return c.conn.Done() }
@@ -420,13 +440,18 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, prompt []ContentB
 	}
 }
 
-// Cancel 取消 sessionID 这一轮：挂起的权限请求立刻答成 cancelled，再发 session/cancel。
+// Cancel 取消 sessionID 这一轮：挂起的权限请求和表单提问立刻答成 cancelled，再发 session/cancel。
 func (c *Client) Cancel(sessionID string) error {
 	c.mu.Lock()
 	pending := c.perms[sessionID]
 	delete(c.perms, sessionID)
+	asked := c.elicits[sessionID]
+	delete(c.elicits, sessionID)
 	c.mu.Unlock()
 	for _, cancel := range pending {
+		cancel()
+	}
+	for _, cancel := range asked {
 		cancel()
 	}
 	return c.conn.Notify("session/cancel", SessionIDParams{SessionID: sessionID})
@@ -460,11 +485,21 @@ func (c *Client) SetModel(ctx context.Context, sessionID, modelID string) error 
 
 // SetConfigOption 用 session/set_config_option 改一项会话设置，例如 category 为 model 的那一项。
 func (c *Client) SetConfigOption(ctx context.Context, sessionID, configID, value string) error {
-	return c.call(ctx, "session/set_config_option", struct {
+	_, err := c.SetConfigOptionRead(ctx, sessionID, configID, value)
+	return err
+}
+
+// SetConfigOptionRead 改一项设置，并返回对方读回的 configOptions。对方没给时返回空。
+func (c *Client) SetConfigOptionRead(ctx context.Context, sessionID, configID, value string) ([]SessionConfigOption, error) {
+	var out struct {
+		ConfigOptions []SessionConfigOption `json:"configOptions"`
+	}
+	err := c.call(ctx, "session/set_config_option", struct {
 		SessionID string `json:"sessionId"`
 		ConfigID  string `json:"configId"`
 		Value     string `json:"value"`
-	}{sessionID, configID, value}, nil)
+	}{sessionID, configID, value}, &out)
+	return out.ConfigOptions, err
 }
 
 // Close 能关会话就先发 session/close，再关 stdin，两秒后杀整棵进程树。重复调用只做一次。
@@ -501,7 +536,15 @@ func (c *Client) shutdown(closeSessions bool) error {
 		case <-c.proc.Done():
 		case <-time.After(closeGrace):
 		}
-		_ = c.proc.Kill()
+		if c.keepChildren {
+			var spare []int
+			if c.spare != nil {
+				spare = c.spare()
+			}
+			_ = c.proc.KillKeep(spare)
+		} else {
+			_ = c.proc.Kill()
+		}
 	}
 	c.conn.Shutdown(ErrClosed)
 	if c.reader != nil {
@@ -530,9 +573,21 @@ func methodNotFound(method string) error {
 	return &RPCError{Code: CodeMethodNotFound, Message: "method not found: " + method}
 }
 
-// onRequest 处理 agent 的请求：权限、读文件、写文件。其余回 -32601。
+// onRequest 处理 agent 的请求：权限、表单提问、读文件、写文件。其余回 -32601。
 func (c *Client) onRequest(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
+	case "elicitation/create":
+		if c.handler.Elicit == nil {
+			return nil, methodNotFound(method)
+		}
+		var req ElicitationRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, &RPCError{Code: CodeInvalidParams, Message: err.Error()}
+		}
+		if req.Mode != "form" {
+			return nil, &RPCError{Code: CodeInvalidParams, Message: "elicitation mode not supported: " + req.Mode}
+		}
+		return c.elicit(ctx, req), nil
 	case "session/request_permission":
 		if c.handler.Permission == nil {
 			return nil, methodNotFound(method)
@@ -569,6 +624,50 @@ func (c *Client) onRequest(ctx context.Context, method string, params json.RawMe
 		return struct{}{}, nil
 	default:
 		return nil, methodNotFound(method)
+	}
+}
+
+// elicit 交给 Handler 决定。这一轮被取消时答 cancel；Handler 出错或没给动作时答 decline。
+func (c *Client) elicit(ctx context.Context, req ElicitationRequest) ElicitationResponse {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	key := req.SessionID
+	c.mu.Lock()
+	c.permSeq++
+	seq := c.permSeq
+	if c.elicits[key] == nil {
+		c.elicits[key] = map[int]context.CancelFunc{}
+	}
+	c.elicits[key][seq] = cancel
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.elicits[key], seq)
+		c.mu.Unlock()
+	}()
+	type result struct {
+		out ElicitationResponse
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		out, err := c.handler.Elicit(ctx, req)
+		ch <- result{out, err}
+	}()
+	select {
+	case r := <-ch:
+		if ctx.Err() != nil {
+			return ElicitationResponse{Action: ElicitCancel}
+		}
+		if r.err != nil || r.out.Action == "" {
+			return ElicitationResponse{Action: ElicitDecline}
+		}
+		if r.out.Action != ElicitAccept {
+			r.out.Content = nil
+		}
+		return r.out
+	case <-ctx.Done():
+		return ElicitationResponse{Action: ElicitCancel}
 	}
 }
 

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { BuddyView } from "../../lib/client.ts";
-import { approvalKind, compactTokens, external, money, reassignTargets, ticketAgent, ticketNeed, usageText } from "./agent-model.ts";
+import { approvalKind, compactTokens, external, localPorts, money, quotaText, reassignTargets, taskNoSteer, ticketAgent, ticketNeed, usageText } from "./agent-model.ts";
 import type { Ticket } from "./desk-model.ts";
 
 /** buddy 造一项装好、启用的 agent，默认在线。 */
@@ -64,5 +64,25 @@ describe("ticket agent", () => {
     ];
     assert.deepEqual(reassignTargets(list, "codex").map((v) => v.id), ["yoyo"]);
     assert.deepEqual(reassignTargets(list, "yoyo").map((v) => v.id), ["codex"]);
+  });
+
+  /** 能插话的工人任务页露出插话；OpenCode 这类不能插的继续排队。 */
+  it("queues a task composer unless the worker can steer", () => {
+    assert.equal(taskNoSteer({ steer: true }), false);
+    assert.equal(taskNoSteer({}), true);
+    assert.equal(taskNoSteer({ steer: false }), true);
+  });
+
+  /** 有套餐窗口才写剩余百分比；没有快照不写 0%。 */
+  it("writes remaining plan quota only when a snapshot exists", () => {
+    assert.equal(quotaText(18, 2, "剩余 {n}%"), "剩余 18%");
+    assert.equal(quotaText(undefined, 0, "剩余 {n}%"), "");
+    assert.equal(quotaText(0, 0, "剩余 {n}%"), "");
+  });
+
+  it("lists local ports only when a url is present", () => {
+    assert.deepEqual(localPorts(undefined), []);
+    assert.deepEqual(localPorts([]), []);
+    assert.equal(localPorts([{ url: "http://localhost:4173" }]).length, 1);
   });
 });

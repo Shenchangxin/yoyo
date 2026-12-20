@@ -199,7 +199,7 @@ func TestHostCLIFromDesktopApp(t *testing.T) {
 	}
 	f.put("claude", d)
 	v, _ := f.m.Get("claude")
-	if !v.CLIOnly || v.Install.Kind != "none" || v.Host == nil || v.Host.Path != want {
+	if v.CLIOnly || v.Install.Kind != "system" || v.Install.Path != want || v.Host == nil || v.Host.Path != want {
 		t.Fatalf("view cliOnly %v install %+v host %+v", v.CLIOnly, v.Install, v.Host)
 	}
 	if v.Config.HostCLI == nil || v.Config.HostCLI.Path != want || !v.Config.HostCLI.On {

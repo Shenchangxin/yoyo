@@ -142,7 +142,7 @@ function ticketsFace(tickets: Ticket[]): string {
 
 function groupFace(group: Group | null): string {
   if (!group) return "";
-  return [group.id, group.state, group.title, group.mode, String(group.done), String(group.total)].join("\t");
+  return [group.id, group.state, group.title, group.mode, String(group.done), String(group.total), group.winner || "", group.recommended || ""].join("\t");
 }
 
 /** useNeedItems 订阅快照，返回排好的条目。 */

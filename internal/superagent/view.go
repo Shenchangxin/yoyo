@@ -167,6 +167,18 @@ type TicketRow struct {
 	// Live 为真表示这一轮派工还在跑。工人留着等下一句，或这一轮已经说完时为假：
 	// 列表不要再画呼吸点，任务页也不要按正在输出的频率去读日志。
 	Live bool `json:"live,omitempty"`
+	// Steer 为真表示这张工单的工人能在当前这一轮中间插话。任务页据此露出插话，否则继续排队。
+	Steer bool `json:"steer,omitempty"`
+	// Local 是这张工单的工人拉起、连续两次都看到的本机端口。没有时为空。
+	Local []LocalPort `json:"local,omitempty"`
+}
+
+// LocalPort 是任务页上可打开的一个 localhost 端口。
+type LocalPort struct {
+	PID  int    `json:"pid"`
+	Port int    `json:"port"`
+	URL  string `json:"url"`
+	Name string `json:"name,omitempty"`
 }
 
 // InputRow 是工单上的一条输入。Delivered 为假表示执行器还没领走。

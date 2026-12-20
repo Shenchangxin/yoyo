@@ -17,6 +17,7 @@ import (
 var curatedJSON []byte
 
 // registry.json 是官方 ACP 注册表的内嵌快照。没有缓存时用它；后台刷新成功后改用新表。
+//
 //go:embed registry.json
 var registryJSON []byte
 
@@ -116,6 +117,8 @@ type Curated struct {
 	Order       int          `json:"order"`
 	Aliases     []string     `json:"aliases,omitempty"`
 	ACPBins     []string     `json:"acpBins,omitempty"`
+	ACPArgs     []string     `json:"acpArgs,omitempty"`
+	VersionArgs []string     `json:"versionArgs,omitempty"`
 	CLIBins     []string     `json:"cliBins,omitempty"`
 	CLIEnv      string       `json:"cliEnv,omitempty"`
 	Host        HostSpec     `json:"host"`
@@ -186,6 +189,8 @@ type Entry struct {
 	Custom      bool
 	Aliases     []string
 	ACPBins     []string
+	ACPArgs     []string
+	VersionArgs []string
 	CLIBins     []string
 	CLIEnv      string
 	Host        HostSpec
@@ -259,7 +264,7 @@ func buildCatalog(curated []Curated, reg Registry, custom []CustomAgent) []Entry
 		taken[c.ID] = true
 		e := Entry{
 			ID: c.ID, RegistryID: c.Registry, Name: c.Name, Vendor: c.Vendor, Order: c.Order, Featured: true,
-			Aliases: c.Aliases, ACPBins: c.ACPBins, CLIBins: c.CLIBins, CLIEnv: c.CLIEnv, Host: c.Host,
+			Aliases: c.Aliases, ACPBins: c.ACPBins, ACPArgs: c.ACPArgs, VersionArgs: c.VersionArgs, CLIBins: c.CLIBins, CLIEnv: c.CLIEnv, Host: c.Host,
 			Strengths: c.Strengths, Secrets: c.Secrets,
 			Login: c.Login, System: c.System, Unsupported: c.Unsupported, Docs: c.Docs,
 		}

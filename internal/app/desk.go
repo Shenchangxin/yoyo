@@ -165,7 +165,9 @@ func (appHost *deskHost) OrchestratorView() superagent.View {
 		}
 		return superagent.View{Health: "unavailable"}
 	}
-	return rt.View()
+	view := rt.View()
+	appHost.app.attachLocalPorts(&view)
+	return view
 }
 
 // OrchestratorDecide 评估 triggerID。kind 与 reason 写进决定。

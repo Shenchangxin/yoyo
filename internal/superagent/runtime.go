@@ -959,6 +959,7 @@ func (rt *Runtime) View() View {
 			if exec.Executing(view.Tickets[i].ID) {
 				view.Tickets[i].Live = true
 			}
+			view.Tickets[i].Steer = exec.CanSteer(view.Tickets[i].ID, view.Tickets[i].Agent)
 		}
 	}
 	// 派工还标着进行、这个进程里却没有工人时，不当作正在做。

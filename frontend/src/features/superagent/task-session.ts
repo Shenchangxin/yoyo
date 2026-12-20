@@ -251,7 +251,7 @@ function toolPath(name: string, text: string): string {
 }
 
 function lineItem(sessionId: string, line: TaskLine): Item {
-  const role = line.role === "user" || line.role === "tool_call" || line.role === "tool_result" ? line.role : "assistant";
+  const role = line.role === "user" || line.role === "tool_call" || line.role === "tool_result" || line.role === "reasoning" ? line.role : "assistant";
   const path = toolPath(line.name || "", line.text || "");
   return {
     key: line.role === "tool_result" ? `${line.id}:result` : line.id,

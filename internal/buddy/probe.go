@@ -78,7 +78,13 @@ func (m *Manager) probe(ctx context.Context, id string, full bool) error {
 		}
 		m.mu.Unlock()
 	}()
-	if !ok || e.Builtin || (d.Managed == nil && d.SystemPath == "") {
+	if !ok || e.Builtin || (d.Managed == nil && d.SystemPath == "" && !nativeInstalled(e, d) && !(nativeAgent(id) && d.CLIPath != "")) {
+		return nil
+	}
+	if handled, err := m.probeNative(ctx, id, e, d, full); handled {
+		return err
+	}
+	if d.Managed == nil && d.SystemPath == "" {
 		return nil
 	}
 	m.refreshSecrets(e, item)

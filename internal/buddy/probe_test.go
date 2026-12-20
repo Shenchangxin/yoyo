@@ -291,6 +291,20 @@ func TestModelsFromConfigOptions(t *testing.T) {
 	}
 }
 
+func TestEffortViewsSkipModelOptions(t *testing.T) {
+	opts := []acp.SessionConfigOption{
+		{ID: "model", Category: "model", Options: []byte(`[{"value":"a","name":"A"}]`)},
+		{ID: "effort", Category: "thought_level", CurrentValue: "high", Options: []byte(`[{"value":"low","name":"Low"},{"value":"high","name":"High"}]`)},
+	}
+	got := effortViews(opts)
+	if len(got) != 2 || got[1].ID != "high" || effortCurrent(opts) != "high" {
+		t.Fatalf("efforts %+v current %q", got, effortCurrent(opts))
+	}
+	if effortViews([]acp.SessionConfigOption{{ID: "model", Category: "model"}}) != nil {
+		t.Fatal("model options leaked into effort")
+	}
+}
+
 // TestSanitizeSVG 锁住图标清洗：脚本、外部引用、事件属性和 style 被去掉，非 svg 根元素和过大的图标被拒。
 func TestSanitizeSVG(t *testing.T) {
 	raw := `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 16 16" onload="alert(1)" style="x">` +

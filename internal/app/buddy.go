@@ -8,11 +8,14 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Shenchangxin/yoyo/internal/buddy"
 	"github.com/Shenchangxin/yoyo/internal/connection"
+	"github.com/Shenchangxin/yoyo/internal/procgroup"
 	"github.com/Shenchangxin/yoyo/internal/trace"
 	"github.com/Shenchangxin/yoyo/internal/version"
 )
@@ -57,6 +60,19 @@ func (a *App) configureBuddies() {
 		Dial:         a.dialBuddy,
 	})
 	a.configureBuddyWorkers()
+	if a.Home != nil {
+		procgroup.SetLedger(filepath.Join(a.Home.Buddies(), ".running"))
+		recs := procgroup.Records()
+		procgroup.Sweep()
+		for _, rec := range recs {
+			if rec.Dir == "" {
+				continue
+			}
+			if _, err := os.Stat(rec.Dir); os.IsNotExist(err) {
+				a.reclaimTicketDir(rec.Dir)
+			}
+		}
+	}
 }
 
 // Buddies 返回 Buddy 管理器，没有主目录时为 nil。工人和路由从这里查名单和启动方式。

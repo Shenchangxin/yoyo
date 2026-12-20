@@ -11,18 +11,20 @@ import { Composer } from "../Composer";
 import { Transcript } from "../Transcript";
 import { Button } from "../../components/ui/button";
 import { Tooltip } from "../../components/ui/tooltip";
-import { openFilePreview, openURL, orchestratorAct, orchestratorTranscript, revealPath } from "../../lib/client";
+import { approvalOf, approvals, openFilePreview, openURL, orchestratorAct, orchestratorTranscript, resolveApproval, revealPath, stopLocalPort } from "../../lib/client";
+import { pendingAsk } from "../../lib/ask-form";
+import { useBuddy } from "../buddy/buddy-store";
 import { useLiveData } from "../../lib/live-data";
 import { fileBase, isAbsPath, joinedPath } from "../../lib/file-paths";
 import { useCopy } from "../../lib/i18n";
 import { errMessage } from "../../lib/normalize";
 import { latestTaskPlan } from "../../lib/plan";
-import type { Attachment, FileHit, SkillInfo } from "../../lib/protocol";
+import type { Approval, Attachment, FileHit, SkillInfo } from "../../lib/protocol";
 import { useUI } from "../../lib/store";
 import { cn } from "../../lib/utils";
-import { external, ticketAgent, ticketNeed } from "./agent-model";
+import { external, taskNoSteer, ticketAgent, ticketNeed } from "./agent-model";
 import type { Ticket } from "./desk-model";
-import { useNeeds } from "./needs";
+import { refreshQueue, useNeeds } from "./needs";
 import { TaskAgentRow, TaskApprovals } from "./TaskAgent";
 import { taskFiles, taskSessionItems, type TaskLine } from "./task-session";
 import { stageKey, ticketLine } from "./work-model";
@@ -42,9 +44,11 @@ export function TaskRead(props: {
   onPickFiles?: () => Promise<Attachment[]>;
   onClipboard?: () => Promise<string>;
   onScreenshot?: () => Promise<string>;
+  showThinking?: boolean;
 }) {
   const copy = useCopy();
   const ticket = props.ticket;
+  const buddies = useBuddy((s) => s.list);
   const group = useNeeds((s) => (ticket?.group ? s.view?.groups?.find((row) => row.id === ticket.group) ?? null : null));
   const [lines, setLines] = useState<TaskLine[]>([]);
   // 有一行模型还在写时读得更勤，正文才接得上一个字一个字长出来的节奏。
@@ -53,6 +57,14 @@ export function TaskRead(props: {
   const [moved, setMoved] = useState(0);
   const seen = useRef("");
   const [stopArmed, setStopArmed] = useState(false);
+  const [ticketAsk, setTicketAsk] = useState<Approval | undefined>();
+  const [resolvedAsks, setResolvedAsks] = useState<Set<string>>(() => new Set());
+  const ticketSession = ticket?.id ? `ticket-${ticket.id}` : "";
+  const queue = useNeeds((s) => s.queue);
+  const queueAsk = ticketSession
+    ? pendingAsk(queue.offers.map((row) => approvalOf(row)).filter((row) => row.id), ticketSession)
+    : undefined;
+  const shownAsk = [ticketAsk, queueAsk].find((row) => row && !resolvedAsks.has(row.id));
   // 只有工人真的在这个进程里才按输出的节奏读。派工还标着进行、人却已经关掉应用时，当它停在那儿。
   const running = !!ticket && !!ticket.live;
   const wasRunning = useRef(running);
@@ -60,6 +72,8 @@ export function TaskRead(props: {
     seen.current = "";
     setMoved(0);
     setStopArmed(false);
+    setTicketAsk(undefined);
+    setResolvedAsks(new Set());
   }, [ticket?.id]);
   useEffect(() => {
     if (running && !wasRunning.current) setMoved(Date.now());
@@ -84,6 +98,15 @@ export function TaskRead(props: {
       /* 读不到时留着上一次的 */
     }
   }, { every: writing ? 250 : running ? 500 : 0, enabled: !!ticket?.id, key: ticket?.id || "" });
+  useLiveData(
+    () => {
+      void refreshQueue();
+      return approvals()
+        .then((all) => setTicketAsk(pendingAsk(all, ticketSession)))
+        .catch(() => {});
+    },
+    { every: 1000, enabled: !!ticketSession && ticket?.stage !== "ended", key: ticketSession },
+  );
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
@@ -200,6 +223,19 @@ export function TaskRead(props: {
           {ticket.action === "review" ? <TaskReview ticket={ticket} files={taskFiles(lines)} onDone={() => props.onSent?.()} /> : null}
         </div>
       ) : null}
+      {(() => {
+        const mcp = buddies.find((row) => row.id === ticketAgent(ticket!))?.cursorMcp;
+        if (!ticket || !mcp?.command) return null;
+        return (
+          <div className={cn("mx-2 mb-2 rounded-xl border border-border bg-card px-3 py-2", props.stage ? "mx-3" : "")} data-testid="task-cursor-mcp">
+            <p className="text-ui-footnote text-muted">{copy.buddy.detail.mcpLoginHint}</p>
+            <p className="mt-1 break-all font-mono text-ui-caption">{mcp.command}</p>
+          </div>
+        );
+      })()}
+      {ticket && external(ticket) && !buddies.find((row) => row.id === ticketAgent(ticket))?.caps?.image && (ticket.inputs ?? []).some((row) => /\.(png|jpe?g|gif|webp)\b/i.test(row.text || "")) ? (
+        <p className={cn("shrink-0 px-3 pb-1 text-ui-caption text-muted", props.stage ? "mx-0" : "")} data-testid="task-no-image">{copy.tasks.workerNoImage}</p>
+      ) : null}
       {items.length === 0 ? (
         <p className="min-h-0 flex-1 whitespace-pre-line px-4 py-8 text-center text-ui-body leading-5 text-muted">{note || copy.work.taskEmptyHint}</p>
       ) : (
@@ -208,6 +244,7 @@ export function TaskRead(props: {
           flush
           linkFiles
           items={items}
+          showThinking={!!props.showThinking}
           approvals={[]}
           running={running}
           workspace={ticket.directory || props.workspace}
@@ -215,6 +252,7 @@ export function TaskRead(props: {
           onResolve={() => {}}
         />
       )}
+      {ticket?.local?.length ? <TaskLocalPorts ticket={ticket} stage={!!props.stage} /> : null}
       <div className={cn("shrink-0", props.stage ? "px-3 pb-3" : "px-2 pb-3")}>
         {props.stage ? (
           <p className="mb-1 truncate px-1 text-ui-caption text-muted" data-testid="task-target">{copy.desk.taskTarget.replace("{title}", ticket.title || copy.work.taskEmpty)}</p>
@@ -222,13 +260,34 @@ export function TaskRead(props: {
         <Composer
           plain
           plus
+          noSteer={taskNoSteer(ticket)}
           compact={!props.stage}
           flush
-          placeholder={open && ticket.action === "answer" ? copy.work.taskAnswerPh : running && external(ticket) ? copy.tasks.afterStep : copy.work.taskSayPh}
+          placeholder={open && ticket.action === "answer" ? copy.work.taskAnswerPh : running && external(ticket) && taskNoSteer(ticket) ? copy.tasks.afterStep : copy.work.taskSayPh}
           draftKey={draftKey}
           taskPlan={latestTaskPlan(items)}
           running={running}
           disabled={false}
+          ask={shownAsk}
+          onResolveAsk={(id, decision, answer) => {
+            setResolvedAsks((prev) => new Set(prev).add(id));
+            setTicketAsk((cur) => (cur?.id === id ? undefined : cur));
+            void resolveApproval(id, decision, answer).then(() => {
+              void refreshQueue();
+            }).catch((err) => {
+              const text = errMessage(err);
+              if (text.includes("unknown approval")) {
+                void refreshQueue();
+                return;
+              }
+              setResolvedAsks((prev) => {
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+              });
+              toast.error(text);
+            });
+          }}
           skills={props.skills}
           files={props.files}
           workspace={props.workspace}
@@ -249,7 +308,7 @@ export function TaskRead(props: {
               });
           }}
           onStop={() => { void act("pause"); }}
-          sessionId={ticket.id}
+          sessionId={ticketSession}
         />
       </div>
     </div>
@@ -269,6 +328,7 @@ export function TaskPage(props: {
   onPickFiles?: () => Promise<Attachment[]>;
   onClipboard?: () => Promise<string>;
   onScreenshot?: () => Promise<string>;
+  showThinking?: boolean;
 }) {
   return <TaskRead {...props} stage />;
 }
@@ -392,4 +452,44 @@ export function taskStatus(ticket: Ticket, work: { taskWorking: string; taskDone
   if (key === "running") return work.taskWorking;
   if (key === "queued") return work.queued;
   return work[key];
+}
+
+/** TaskLocalPorts 是过程区下面的软卡片。没有端口时调用方不渲染。停止要再点一次，不弹对话框。 */
+function TaskLocalPorts({ ticket, stage }: { ticket: Ticket; stage: boolean }) {
+  const copy = useCopy();
+  const [armed, setArmed] = useState<number | null>(null);
+  const ports = ticket.local ?? [];
+  if (!ports.length) return null;
+  return (
+    <div className={cn("mx-2 mb-2 rounded-xl border border-border bg-card px-3 py-2 shadow-[var(--shadow-card)]", stage ? "mx-3" : "")} data-testid="task-local">
+      <p className="text-ui-caption text-muted">{copy.tasks.localTitle}</p>
+      <ul className="mt-1 space-y-1">
+        {ports.map((row) => (
+          <li key={`${row.pid}-${row.port}`} className="flex min-w-0 items-center gap-2 text-ui-footnote">
+            <button type="button" className="min-w-0 truncate text-left text-foreground/85 hover:underline" onClick={() => { void openURL(row.url); }}>
+              {row.url}
+            </button>
+            <button type="button" className="shrink-0 text-ui-caption text-muted hover:text-foreground" onClick={() => { void openURL(row.url); }}>
+              {copy.tasks.localOpen}
+            </button>
+            <button
+              type="button"
+              className="ml-auto shrink-0 text-ui-caption text-muted hover:text-danger"
+              data-testid={`task-local-stop-${row.port}`}
+              onClick={() => {
+                if (armed !== row.port) {
+                  setArmed(row.port);
+                  return;
+                }
+                setArmed(null);
+                void stopLocalPort(ticket.id, row.pid, row.port).catch((err) => toast.error(errMessage(err)));
+              }}
+            >
+              {armed === row.port ? copy.tasks.localStopConfirm : copy.tasks.localStop}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }

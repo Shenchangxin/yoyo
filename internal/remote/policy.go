@@ -32,7 +32,8 @@ func NeedsConfirm(method string) bool {
 		"packs.uninstall", "skills.uninstall",
 		"video.providers.upsert", "video.providers.delete",
 		"connections.upsert", "connections.delete",
-		"buddy.configure", "buddy.prefs", "buddy.add":
+		"buddy.configure", "buddy.prefs", "buddy.add",
+		"orchestrator.local.stop":
 		return true
 	default:
 		return false

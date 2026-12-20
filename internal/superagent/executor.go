@@ -674,7 +674,7 @@ func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 		texts, ids := e.Engine.PendingInputs(ticketID)
 		w.Followup(agentloop.UserMessage{Text: "继续。", Source: "retry"})
 		for _, text := range texts {
-			w.Followup(agentloop.UserMessage{Text: text, Source: "human"})
+			w.Followup(withImages(agentloop.UserMessage{Text: text, Source: "human"}))
 		}
 		e.Engine.AckInputs(ticketID, ids)
 	} else {
@@ -684,7 +684,7 @@ func (e *Executor) runAssignment(ticketID, asgID string, ticket Ticket) {
 			text = e.continuationText(ticketID, ticket, dir)
 		}
 		e.ackSnapshot(ticketID, ticket)
-		w.Followup(agentloop.UserMessage{Text: text, Source: "assignment"})
+		w.Followup(withImages(agentloop.UserMessage{Text: text, Source: "assignment"}))
 	}
 	stopSave := make(chan struct{})
 	defer close(stopSave)
@@ -898,6 +898,14 @@ func (e *Executor) afterTurn(w Worker, ticketID string, tries *int) (stop, again
 		e.stopWith(ticketID, Report{State: "waiting", Summary: summary})
 		return true, false
 	}
+	if kind == "max-tokens" || reason == "max_tokens" {
+		e.stopWith(ticketID, Report{State: "waiting", Summary: "输出被截断了。回复继续。"})
+		return true, false
+	}
+	if reason == "max_turn_requests" {
+		e.stopWith(ticketID, Report{State: "waiting", Summary: "这一轮次数用完了。回复继续。"})
+		return true, false
+	}
 	if kind != "error" {
 		return false, false
 	}
@@ -905,12 +913,25 @@ func (e *Executor) afterTurn(w Worker, ticketID string, tries *int) (stop, again
 		e.stopWith(ticketID, Report{State: "waiting", Summary: agentSpinSummary})
 		return true, false
 	}
-	if strings.HasPrefix(reason, ReasonAuthRequired) {
+	if strings.HasPrefix(reason, ReasonAuthRequired) || Classify(reason) == ClassLogin {
 		name := e.agentName(e.agentOf(ticketID))
 		e.stopWith(ticketID, Report{State: "blocked", Summary: name + " 需要登录", Question: name + " 需要登录。去 Buddy 登录后回复继续。", Need: "login"})
 		return true, false
 	}
-	if tries != nil && *tries < 3 && passingError(reason) {
+	class := Classify(reason)
+	if class == ClassNewSession {
+		if tries != nil && *tries < 3 {
+			*tries++
+			w.Followup(agentloop.UserMessage{
+				Text:   "上一回合的会话接不上了。新开一轮继续，不要重复已经做成的外部动作。",
+				Source: "retry",
+			})
+			return false, true
+		}
+		e.stopWith(ticketID, Report{State: "waiting", Summary: FailSummary(reason)})
+		return true, false
+	}
+	if tries != nil && *tries < 3 && class == ClassRetry {
 		*tries++
 		w.Followup(agentloop.UserMessage{
 			Text:   "上一回合因为暂时的原因中断了：" + clip(reason, 200) + "。从停下的地方继续，不要重复已经做成的外部动作。",
@@ -919,11 +940,7 @@ func (e *Executor) afterTurn(w Worker, ticketID string, tries *int) (stop, again
 		return false, true
 	}
 	if e.Engine != nil {
-		summary := strings.TrimSpace(reason)
-		if summary == "" {
-			summary = "这一回合失败了"
-		}
-		summary = clip(summary, 200)
+		summary := FailSummary(reason)
 		_ = e.Engine.Report(ticketID, Report{State: "failed", Summary: summary})
 		if e.OnReport != nil {
 			e.OnReport(ticketID, "failed", summary, "")
@@ -1001,6 +1018,20 @@ func (e *Executor) Executing(ticketID string) bool {
 	return e.live[ticketID]
 }
 
+// CanSteer 报告这张工单现在的工人能不能中途插话。工人还不在时，yoyo 自带工人为真，外部工人为假。
+func (e *Executor) CanSteer(ticketID, agent string) bool {
+	if e == nil {
+		return agentKey(agent) == YoyoAgent
+	}
+	e.mu.Lock()
+	w := e.workerLocked(ticketID)
+	e.mu.Unlock()
+	if w != nil {
+		return w.Caps().Steer
+	}
+	return agentKey(agent) == YoyoAgent
+}
+
 // currentWorker 返回 ticketID 现在的工人。没有时为 nil。
 func (e *Executor) currentWorker(ticketID string) Worker {
 	if e == nil {
@@ -1062,7 +1093,7 @@ func (e *Executor) Deliver(ticketID, text string) bool {
 	if w == nil || text == "" {
 		return false
 	}
-	msg := agentloop.UserMessage{Text: text, Source: "human"}
+	msg := withImages(agentloop.UserMessage{Text: text, Source: "human"})
 	if running {
 		steerOrFollow(w, msg)
 		return true
@@ -1161,7 +1192,7 @@ func (e *Executor) runContinuation(ticketID, asgID string) {
 	if restored {
 		texts, ids := e.Engine.PendingInputs(ticketID)
 		for _, text := range texts {
-			w.Followup(agentloop.UserMessage{Text: text, Source: "human"})
+			w.Followup(withImages(agentloop.UserMessage{Text: text, Source: "human"}))
 		}
 		e.Engine.AckInputs(ticketID, ids)
 	} else {
@@ -1169,7 +1200,7 @@ func (e *Executor) runContinuation(ticketID, asgID string) {
 		if !ok {
 			return
 		}
-		w.Followup(agentloop.UserMessage{Text: assignmentText(cur, dir, e.mandateLine(cur), e.groupLine(cur)), Source: "assignment"})
+		w.Followup(withImages(agentloop.UserMessage{Text: assignmentText(cur, dir, e.mandateLine(cur), e.groupLine(cur)), Source: "assignment"}))
 		e.ackSnapshot(ticketID, cur)
 	}
 	e.drive(ticketID, asgID, w, true)
@@ -1190,7 +1221,7 @@ func (e *Executor) wake(ticketID string, w Worker, text string) {
 		e.endLive(ticketID, liveToken)
 		e.closeIfEnded(ticketID)
 	}()
-	steerOrFollow(w, agentloop.UserMessage{Text: text, Source: "human"})
+	steerOrFollow(w, withImages(agentloop.UserMessage{Text: text, Source: "human"}))
 	e.drive(ticketID, asgID, w, true)
 }
 

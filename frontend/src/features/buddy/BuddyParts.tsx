@@ -1,6 +1,6 @@
 /**
  * 拥有：Buddy 页里几处都要用的小件：头像位、按状态给出的主按钮、更多菜单、要人看清的命令块、
- * 就地的确认卡（装到系统、卸载、打不开终端时的登录命令），以及密钥、模型、审批三个输入。样子用今天栏那一套（day-ui）。
+ * 就地的确认卡（装到系统、卸载、打不开终端时的登录命令），以及密钥、模型、思考强度、审批几个输入。样子用今天栏那一套（day-ui）。
  * 不拥有：按钮背后的动作（buddy-actions.ts），也不判断该出现哪些按钮（buddy-model.ts）。
  * 密钥输入只进不出：已保存的只显示「已保存」，保存后由表单清空。装到系统必须先把完整命令给人看，人点了才运行。
  */
@@ -293,6 +293,26 @@ export function ModelField(props: { v: BuddyView; value: string; onChange: (mode
         </datalist>
       ) : null}
     </>
+  );
+}
+
+/** EffortField 是思考强度。没有探测到档位时调用方不渲染。 */
+export function EffortField(props: { efforts: { id: string; name: string }[]; value: string; onChange: (effort: string) => void; c: BuddyCopy; id: string }) {
+  const known = !props.value || props.efforts.some((item) => item.id === props.value);
+  const value = known ? props.value || props.efforts[0]?.id || "" : props.value;
+  return (
+    <Select value={value} onValueChange={props.onChange}>
+      <SelectTrigger id={props.id} className={DAY_INPUT} aria-label={props.c.detail.effort}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {props.efforts.map((item) => (
+          <SelectItem key={item.id} value={item.id}>
+            {item.name || item.id}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

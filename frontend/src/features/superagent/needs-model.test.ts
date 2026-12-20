@@ -68,6 +68,24 @@ describe("needItems", () => {
     assert.deepEqual(needItems(null, normalizeQueue(null), now), []);
   });
 
+  it("lists a ticket choice as a question that opens that task", () => {
+    const items = needItems(null, normalizeQueue({
+      offers: [{
+        id: "q1",
+        at: "2026-11-06T18:10:00+08:00",
+        request: {
+          action: "ask_user",
+          session_id: "ticket-tkt-9",
+          command: JSON.stringify({ title: "AskUserQuestion", hold: true, questions: [{ id: "choice", prompt: "选一项", options: [{ id: "a", label: "A" }] }] }),
+        },
+      }],
+    }), now);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].kind, "question");
+    assert.equal(items[0].ticketId, "tkt-9");
+    assert.equal(items[0].title, "AskUserQuestion");
+  });
+
   it("brings personal send reviews and waiting personal work into the same queue", () => {
     const items = needItems(null, normalizeQueue({
       proposals: [

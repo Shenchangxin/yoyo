@@ -17,6 +17,7 @@ import (
 
 	"github.com/Shenchangxin/yoyo/internal/api"
 	"github.com/Shenchangxin/yoyo/internal/app"
+	"github.com/Shenchangxin/yoyo/internal/capability"
 	"github.com/Shenchangxin/yoyo/internal/evolve"
 	"github.com/Shenchangxin/yoyo/internal/runtime"
 	"github.com/Shenchangxin/yoyo/internal/trace"
@@ -876,11 +877,18 @@ func (s *Service) ContextPin(id, kind, key string, pinned bool) (app.SessionMeta
 	return m, err
 }
 
-// PendingApprovals 在 RPC 非空时调用 approvals.list，忽略错误。否则返回 Gate.Pending。
-func (s *Service) PendingApprovals() any {
+// PendingApprovals 返回当前待决审批。RPC 非空时调用 approvals.list；App 或 Gate 为空时返回空切片。
+func (s *Service) PendingApprovals() []capability.Offer {
 	if s.RPC != nil {
-		v, _ := s.call("approvals.list", nil)
-		return v
+		v, err := s.call("approvals.list", nil)
+		out, _ := decode[[]capability.Offer](v, err)
+		if out == nil {
+			return []capability.Offer{}
+		}
+		return out
+	}
+	if s.App == nil || s.App.Gate == nil {
+		return []capability.Offer{}
 	}
 	return s.App.Gate.Pending()
 }

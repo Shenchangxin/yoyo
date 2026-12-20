@@ -22,6 +22,8 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/capability"
 	"github.com/Shenchangxin/yoyo/internal/diaglog"
 	"github.com/Shenchangxin/yoyo/internal/mcpserve"
+	"github.com/Shenchangxin/yoyo/internal/nativeworker"
+	"github.com/Shenchangxin/yoyo/internal/procgroup"
 	"github.com/Shenchangxin/yoyo/internal/runtime"
 	"github.com/Shenchangxin/yoyo/internal/superagent"
 	"github.com/Shenchangxin/yoyo/internal/version"
@@ -51,6 +53,7 @@ func (a *App) dialBuddy(ctx context.Context, opts acp.Options) (*acp.Client, err
 // closeBuddyWorkers 在应用退出时停掉所有外部 agent 进程（会话留着，下次启动续接），再关掉控制面。
 func (a *App) closeBuddyWorkers() {
 	acpworker.CloseAll()
+	nativeworker.CloseAll()
 	if a.control != nil {
 		_ = a.control.Close()
 	}
@@ -77,13 +80,51 @@ func (a *App) openBuddyWorker(ctx context.Context, spec superagent.WorkerSpec) (
 		}
 		return nil, fmt.Errorf("%s: %w", name, superagent.ErrAgentOffline)
 	}
+	if launch, secrets, ver, ok := m.NativeLaunch(id); ok {
+		if spec.Dir != "" && !procgroup.WaitFree(spec.Dir, 2*time.Second) {
+			return nil, fmt.Errorf("%s: 工单目录仍被占用", name)
+		}
+		a.applySessionAuth("ticket-"+spec.TicketID, capability.AuthFull)
+		token := mcpserve.NewToken()
+		if err := a.control.Register(token, spec.TicketID, controlTools(spec.Tools), superagent.WorkerToolSchemas()); err != nil {
+			return nil, err
+		}
+		exe, _ := os.Executable()
+		ctl := a.control
+		diaglog.Info("native worker open", "component", "native", "agent", id, "ticket", spec.TicketID, "resume", spec.Pointer != "", "version", ver)
+		return nativeworker.Open(nativeworker.Config{
+			Spec: spec, Kind: id, Launch: launch, CLIVersion: ver,
+			MCPURL: ctl.URL(), MCPToken: token, Exe: exe,
+			Model: m.Model(id), Effort: m.Effort(id),
+			Approve:     a.buddyApprover(spec, m.Approval(id)),
+			Ask:         a.askUserOn("ticket-" + spec.TicketID),
+			TurnTimeout: time.Duration(a.buddySettings().TurnMinutesOf()) * time.Minute,
+			OnAuth:      func(detail string) { m.NoteAuthFailure(id, detail) },
+			OnRun: func(err error) {
+				if err != nil {
+					diaglog.Warn("native connect failed", "component", "native", "agent", id, "ticket", spec.TicketID, "err", buddy.Redact(err.Error(), secrets...))
+				}
+				m.NoteRun(id, err)
+			},
+			Redact:  func(s string) string { return buddy.Redact(s, secrets...) },
+			OnClose: func() { ctl.Unregister(token) },
+			OnQuota: func(raw []byte) { m.NoteQuota(id, raw) },
+		}), nil
+	}
 	launch, secrets, err := m.LaunchRedacted(id)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
+	if spec.Dir != "" && !procgroup.WaitFree(spec.Dir, 2*time.Second) {
+		return nil, fmt.Errorf("%s: 工单目录仍被占用", name)
+	}
+	stopMCP := a.prepareCursorWorker(m, id, spec.Dir, &launch)
 	a.applySessionAuth("ticket-"+spec.TicketID, capability.AuthFull)
 	token := mcpserve.NewToken()
 	if err := a.control.Register(token, spec.TicketID, controlTools(spec.Tools), superagent.WorkerToolSchemas()); err != nil {
+		if stopMCP != nil {
+			stopMCP()
+		}
 		return nil, err
 	}
 	exe, _ := os.Executable()
@@ -114,29 +155,72 @@ func (a *App) openBuddyWorker(ctx context.Context, spec superagent.WorkerSpec) (
 		}
 	}
 	diaglog.Info("acp worker open", "component", "acp", "agent", id, "ticket", spec.TicketID, "resume", spec.Pointer != "")
+	agentVer := ""
+	if v, err := m.Get(id); err == nil {
+		agentVer = v.Version
+	}
 	return acpworker.Open(acpworker.Config{
-		Spec:        spec,
-		Launch:      launch,
-		Dial:        a.dialBuddy,
-		Version:     version.Version,
-		MCPURL:      ctl.URL(),
-		MCPToken:    token,
-		MCPDirect:   direct,
-		Exe:         exe,
-		Model:       model,
-		Approve:     a.buddyApprover(spec, m.Approval(id)),
-		CheckWrite:  a.buddyWriteCheck(spec),
-		TurnTimeout: time.Duration(a.buddySettings().TurnMinutesOf()) * time.Minute,
-		OnAuth:      func(detail string) { m.NoteAuthFailure(id, detail) },
+		Spec:         spec,
+		Launch:       launch,
+		Dial:         a.dialBuddy,
+		Version:      version.Version,
+		AgentVersion: agentVer,
+		MCPURL:       ctl.URL(),
+		MCPToken:     token,
+		MCPDirect:    direct,
+		Exe:          exe,
+		Model:        model,
+		Effort:       m.Effort(id),
+		Options:      m.SessionOptions(id),
+		HasModels:    m.HasSessionModels(id),
+		Approve:      a.buddyApprover(spec, m.Approval(id)),
+		Ask:          a.askUserOn("ticket-" + spec.TicketID),
+		CheckWrite:   a.buddyWriteCheck(spec),
+		TurnTimeout:  time.Duration(a.buddySettings().TurnMinutesOf()) * time.Minute,
+		OnAuth:       func(detail string) { m.NoteAuthFailure(id, detail) },
 		OnRun: func(err error) {
 			if err != nil {
 				diaglog.Warn("acp connect failed", "component", "acp", "agent", id, "ticket", spec.TicketID, "err", buddy.Redact(err.Error(), secrets...))
 			}
 			m.NoteRun(id, err)
 		},
-		Redact:  func(s string) string { return buddy.Redact(s, secrets...) },
-		OnClose: func() { ctl.Unregister(token) },
+		Redact: func(s string) string { return buddy.Redact(s, secrets...) },
+		OnClose: func() {
+			if stopMCP != nil {
+				stopMCP()
+			}
+			ctl.Unregister(token)
+		},
 	}), nil
+}
+
+func (a *App) prepareCursorWorker(m *buddy.Manager, id, dir string, launch *acp.Launch) func() {
+	if m == nil || launch == nil || dir == "" {
+		return nil
+	}
+	if !strings.EqualFold(id, "cursor") && !strings.Contains(strings.ToLower(launch.Command), "cursor-agent") {
+		return nil
+	}
+	dataDir, err := m.PrepareCursorMCP(id, dir)
+	if err != nil || dataDir == "" {
+		return nil
+	}
+	launch.Env = append(append([]string{}, launch.Env...), "CURSOR_DATA_DIR="+dataDir)
+	stop := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				m.SyncCursorMCP(id, dir)
+				return
+			case <-tick.C:
+				m.SyncCursorMCP(id, dir)
+			}
+		}
+	}()
+	return func() { close(stop) }
 }
 
 // launchEnv 按名字取启动环境里的值，名字不分大小写。没有时返回空串。

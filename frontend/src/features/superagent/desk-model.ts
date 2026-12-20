@@ -26,6 +26,10 @@ export type Ticket = {
   progress?: string;
   /** live 为真表示工人此刻就在这个进程里。进行中但工人不在时不要呼吸动画，也不要按输出的频率读日志。 */
   live?: boolean;
+  /** steer 为真表示这个工人能在当前这一轮中间插话。 */
+  steer?: boolean;
+  /** local 是工人拉起、连续两次都看到的本机端口。没有时不画卡片。 */
+  local?: { pid: number; port: number; url: string; name?: string }[];
 };
 /** AgentLoad 是一个 agent 正在跑和排队的工单数。 */
 export type AgentLoad = { agent: string; running: number; queued: number };

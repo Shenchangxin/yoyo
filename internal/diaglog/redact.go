@@ -4,6 +4,7 @@
 package diaglog
 
 import (
+	"encoding/base64"
 	"regexp"
 	"strings"
 )
@@ -19,6 +20,8 @@ var (
 	reJSONSecret = regexp.MustCompile(`(?i)("(api[_-]?key|secret|password|token|search_key|authorization)"\s*:\s*")([^"]*)(")`)
 	// reAssign 匹配 YOYO_API_KEY、OPENAI_API_KEY、ANTHROPIC_API_KEY、DEEPSEEK_API_KEY、API_KEY、SEARCH_KEY 的赋值。
 	reAssign = regexp.MustCompile(`(?i)\b(YOYO_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|API_KEY|SEARCH_KEY)=([^\s]+)`)
+	// reBase64 匹配一段够长的 base64。解码后若像密钥，整段换掉。
+	reBase64 = regexp.MustCompile(`(?:[A-Za-z0-9+/]{24,}={0,2})`)
 )
 
 // redacted 是替换后的占位文本 [REDACTED]。
@@ -35,7 +38,29 @@ func Redact(s string) string {
 	s = reSK.ReplaceAllString(s, redacted+" KEY")
 	s = reJSONSecret.ReplaceAllString(s, "${1}"+redacted+"${4}")
 	s = reAssign.ReplaceAllString(s, "${1}="+redacted)
+	s = reBase64.ReplaceAllStringFunc(s, redactBase64)
 	return s
+}
+
+// redactBase64 解开一段 base64。明文命中密钥规则时整段换成占位符；已经是占位符的不再动。
+func redactBase64(blob string) string {
+	if strings.Contains(blob, redacted) {
+		return blob
+	}
+	raw, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(blob)
+	}
+	if err != nil || len(raw) == 0 {
+		return blob
+	}
+	plain := string(raw)
+	marked := reSK.ReplaceAllString(plain, redacted+" KEY")
+	marked = reAssign.ReplaceAllString(marked, "${1}="+redacted)
+	if marked != plain || strings.Contains(plain, "sk-") || strings.Contains(strings.ToUpper(plain), "API_KEY=") {
+		return redacted
+	}
+	return blob
 }
 
 // RedactBytes 把字节当字符串脱敏后再转回字节。

@@ -283,14 +283,22 @@ func TestJournalIgnoresReplayAndOutsideTurn(t *testing.T) {
 	sess := agentloop.NewSession()
 	j := newJournal(sess, t.TempDir(), func(u acp.UsageUpdate) { usage = append(usage, u) })
 	j.update(wire(t, chunk("between turns")), false)
+	j.update(wire(t, map[string]any{"sessionUpdate": acp.UpdateThoughtChunk, "content": map[string]any{"type": "text", "text": "outside"}}), false)
 	j.begin(1)
 	j.update(wire(t, chunk("old history")), true)
+	j.update(wire(t, map[string]any{"sessionUpdate": acp.UpdateThoughtChunk, "content": map[string]any{"type": "text", "text": "replay"}}), true)
 	j.update(wire(t, map[string]any{"sessionUpdate": acp.UpdateThoughtChunk, "content": map[string]any{"type": "text", "text": "thinking"}}), false)
 	j.finish(true)
 	j.update(wire(t, map[string]any{"sessionUpdate": acp.UpdateUsage, "used": 10, "size": 100}), false)
+	j.update(wire(t, map[string]any{"sessionUpdate": acp.UpdateThoughtChunk, "content": map[string]any{"type": "text", "text": "after"}}), false)
 
-	if events := sess.Events(); len(events) != 0 {
-		t.Fatalf("events = %+v, want none", events)
+	events := sess.Events()
+	if len(events) != 1 || events[0].Type != agentloop.EventReasoning {
+		t.Fatalf("events = %+v, want one reasoning", events)
+	}
+	got, _ := events[0].Data.(agentloop.Reasoning)
+	if got.Text != "thinking" {
+		t.Fatalf("reasoning = %+v", got)
 	}
 	if len(usage) != 1 || usage[0].Used != 10 || usage[0].Size != 100 {
 		t.Fatalf("usage = %+v", usage)

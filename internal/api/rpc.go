@@ -1501,6 +1501,7 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 			Enabled     *bool              `json:"enabled"`
 			Mode        *string            `json:"mode"`
 			Model       *string            `json:"model"`
+			Effort      *string            `json:"effort"`
 			Approval    *string            `json:"approval"`
 			MaxParallel *int               `json:"maxParallel"`
 			Args        *[]string          `json:"args"`
@@ -1517,7 +1518,7 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 			return nil, fmt.Errorf("app is not running")
 		}
 		return a.BuddyConfigure(p.ID, buddy.ConfigPatch{
-			Enabled: p.Enabled, Mode: p.Mode, Model: p.Model, Approval: p.Approval, MaxParallel: p.MaxParallel,
+			Enabled: p.Enabled, Mode: p.Mode, Model: p.Model, Effort: p.Effort, Approval: p.Approval, MaxParallel: p.MaxParallel,
 			Args: p.Args, Env: p.Env, Secrets: p.Secrets, Reuse: p.Reuse, Strengths: p.Strengths, HostCLI: p.HostCLI,
 		})
 	case "buddy.login":
@@ -2018,6 +2019,19 @@ func callMethod(ctx context.Context, a *app.App, method string, params json.RawM
 			return nil, fmt.Errorf("app is not running")
 		}
 		return map[string]any{"ok": true}, a.OrchestratorAct(act.Kind, act.TicketID, act.TriggerID, act.Text, act.Reason)
+	case "orchestrator.local.stop":
+		var p struct {
+			TicketID string `json:"ticketId"`
+			PID      int    `json:"pid"`
+			Port     int    `json:"port"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return nil, fmt.Errorf("app is not running")
+		}
+		return map[string]any{"ok": true}, a.StopLocalPort(p.TicketID, p.PID, p.Port)
 	case "orchestrator.transcript":
 		var transcript struct {
 			TicketID string `json:"ticketId"`

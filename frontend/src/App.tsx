@@ -602,6 +602,7 @@ function WorkstationApp() {
       onPickFiles={bindComposer.onPickFiles}
       onClipboard={bindComposer.onClipboard}
       onScreenshot={bindComposer.onScreenshot}
+      showThinking={!!ws.savedCfg.showThinking}
     />
   );
 
@@ -1214,6 +1215,7 @@ function WorkstationApp() {
         onPickFiles={bindComposer.onPickFiles}
         onClipboard={bindComposer.onClipboard}
         onScreenshot={bindComposer.onScreenshot}
+        showThinking={!!ws.savedCfg.showThinking}
       />
     </section>
   ) : agent && focusGroup ? (

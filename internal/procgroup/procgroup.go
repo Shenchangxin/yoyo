@@ -14,6 +14,8 @@ type Options struct {
 	Hide bool
 	// NewConsole 在 Windows 上给它开一个新控制台，登录窗口用。优先于 Hide。
 	NewConsole bool
+	// KeepChildren 为真时，作业或进程组在主进程停下后不带走子孙。工人拉起的本地服务靠它留下。
+	KeepChildren bool
 }
 
 // Proc 是一个已经启动、归在同一组里的进程。
@@ -28,14 +30,16 @@ type Proc struct {
 // Start 按 opts 启动 cmd，并把它放进一个能整体结束的组。cmd 不能已经启动过。
 func Start(cmd *exec.Cmd, opts Options) (*Proc, error) {
 	prepare(cmd, opts)
-	g, err := startGroup(cmd)
+	g, err := startGroup(cmd, opts)
 	if err != nil {
 		return nil, err
 	}
 	p := &Proc{cmd: cmd, group: g, done: make(chan struct{})}
+	p.noteStart()
 	go func() {
 		p.waitErr = cmd.Wait()
 		p.group.exited()
+		p.noteStop()
 		close(p.done)
 	}()
 	return p, nil
@@ -79,6 +83,26 @@ func (p *Proc) Kill() error {
 	var err error
 	p.once.Do(func() {
 		err = p.group.kill(p.done)
+		p.noteStop()
+	})
+	return err
+}
+
+// KillKeep 结束主进程和 spare 之外的子孙，留下名单里的监听进程。
+func (p *Proc) KillKeep(spare []int) error {
+	if p == nil {
+		return nil
+	}
+	keep := map[int]bool{}
+	for _, pid := range spare {
+		if pid > 0 {
+			keep[pid] = true
+		}
+	}
+	var err error
+	p.once.Do(func() {
+		err = p.group.killKeep(p.Pid(), keep, p.done)
+		p.noteStop()
 	})
 	return err
 }

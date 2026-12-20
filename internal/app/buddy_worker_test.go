@@ -342,7 +342,16 @@ func TestBuddyWorkerRunsTicketEndToEnd(t *testing.T) {
 	waitFor(t, "ready report", func() bool {
 		var ok bool
 		row, ok = ticketFor(rt, trigger)
-		return ok && reportCount(row, "ready") > 0 && len(seen.all()) > len(want)
+		if !ok || reportCount(row, "ready") == 0 || len(seen.all()) <= len(want) {
+			return false
+		}
+		// 报告在 Prompt 返回前就写进工单。write_file 要等静默窗口结束、journal.finish 才补上。
+		for _, line := range rt.WorkerTranscript(row.ID) {
+			if line.Name == "write_file" && strings.Contains(line.Text, "wrote ") && strings.Contains(line.Text, "hello.txt") {
+				return true
+			}
+		}
+		return false
 	})
 	got := seen.all()
 	if len(got) < len(want)+1 || !slices.Equal(got[:len(want)], want) || !strings.HasPrefix(got[len(want)], "report: error=false <nil>") {

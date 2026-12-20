@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Shenchangxin/yoyo/internal/osutil"
 )
@@ -101,7 +102,17 @@ func Remove(src, dest string) {
 	if src != "" {
 		_ = gitCmd("-C", src, "worktree", "remove", "--force", dest).Run()
 	}
-	_ = os.RemoveAll(dest)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err := os.RemoveAll(dest)
+		if err == nil || os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // gitWorktree 先确认 src 在 git 工作树里，再执行 git worktree add --detach。

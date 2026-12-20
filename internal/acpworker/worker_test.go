@@ -4,7 +4,9 @@ package acpworker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,6 +20,11 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/agentloop"
 	"github.com/Shenchangxin/yoyo/internal/superagent"
 )
+
+func init() {
+	promptQuiet = 40 * time.Millisecond
+	promptQuietCap = 250 * time.Millisecond
+}
 
 // dialer 每次连接都起一个新的同进程假 agent。script 按第几次连接给脚本。
 type dialer struct {
@@ -192,6 +199,7 @@ func TestWorkerToolsTurnLandsInJournal(t *testing.T) {
 	wantLines(t, superagent.TranscriptLines(w.Session().Events()),
 		[3]string{"user", "", "把 a 改成 b"},
 		[3]string{"assistant", "", "先看一下。"},
+		[3]string{"reasoning", "", "想想怎么改"},
 		[3]string{"tool_call", "edit_file", "*"},
 		[3]string{"tool_result", "edit_file", "wrote " + path + "\ndiff " + path + ": 1 -> 1 lines"},
 		[3]string{"tool_call", "update_plan", "*"},
@@ -699,6 +707,237 @@ func TestPermissionWaitShowsOnTicket(t *testing.T) {
 	}
 }
 
+func TestChoicePermissionWaitsForThePerson(t *testing.T) {
+	options := []acp.PermissionOption{
+		{OptionID: "first", Name: "First", Kind: acp.PermAllowOnce},
+		{OptionID: "second", Name: "Second", Kind: acp.PermAllowOnce},
+		{OptionID: "reject", Name: "Reject", Kind: acp.PermRejectOnce},
+	}
+	askTurn := func(title string) func(*acptest.Turn) acp.StopReason {
+		return func(turn *acptest.Turn) acp.StopReason {
+			out, err := turn.Permission(map[string]any{"toolCallId": "q1", "title": title, "kind": "other"}, options)
+			if err != nil {
+				turn.Say("permission error: " + err.Error())
+				return acp.StopEndTurn
+			}
+			turn.Say("outcome " + out.Outcome + " " + out.OptionID)
+			return acp.StopEndTurn
+		}
+	}
+	for _, title := range []string{"AskUserQuestion", "Pick a path"} {
+		t.Run(title, func(t *testing.T) {
+			asked := make(chan string, 1)
+			release := make(chan string)
+			d := scripted(acptest.Script{OnPrompt: askTurn(title)})
+			w := newWorker(t, d, func(c *Config) {
+				c.Approve = func(context.Context, Approval) (bool, error) {
+					t.Error("choice went to Approve")
+					return true, nil
+				}
+				c.Ask = func(ctx context.Context, question string) (string, error) {
+					asked <- question
+					select {
+					case ans := <-release:
+						return ans, nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				}
+			})
+			w.Followup(agentloop.UserMessage{Text: "选"})
+			var form string
+			select {
+			case form = <-asked:
+			case <-time.After(3 * time.Second):
+				t.Fatal("choice never asked")
+			}
+			if !strings.Contains(form, `"hold":true`) || !strings.Contains(form, `"id":"second"`) {
+				t.Fatalf("form = %s", form)
+			}
+			select {
+			case <-time.After(80 * time.Millisecond):
+			}
+			if end := lastEnd(w); end.Kind != "" {
+				t.Fatalf("turn ended before the person answered: %+v", end)
+			}
+			release <- "choice: second — Second\nnote: operator answered"
+			w.WhenIdle()
+			lines := superagent.TranscriptLines(w.Session().Events())
+			if last := lines[len(lines)-1]; last.Text != "outcome selected second" {
+				t.Fatalf("agent saw %q", last.Text)
+			}
+		})
+	}
+}
+
+func TestChoicePermissionRejectsAndCancels(t *testing.T) {
+	options := []acp.PermissionOption{
+		{OptionID: "first", Name: "First", Kind: acp.PermAllowOnce},
+		{OptionID: "second", Name: "Second", Kind: acp.PermAllowOnce},
+		{OptionID: "reject", Name: "Reject", Kind: acp.PermRejectOnce},
+	}
+	turn := func(t *acptest.Turn) acp.StopReason {
+		out, err := t.Permission(map[string]any{"toolCallId": "q1", "title": "AskUserQuestion", "kind": "other"}, options)
+		if err != nil {
+			t.Say("permission error: " + err.Error())
+			return acp.StopEndTurn
+		}
+		t.Say("outcome " + out.Outcome + " " + out.OptionID)
+		return acp.StopEndTurn
+	}
+
+	t.Run("skip", func(t *testing.T) {
+		d := scripted(acptest.Script{OnPrompt: turn})
+		w := newWorker(t, d, func(c *Config) {
+			c.Ask = func(context.Context, string) (string, error) { return "operator decision: deny", nil }
+		})
+		run(w, "选")
+		lines := superagent.TranscriptLines(w.Session().Events())
+		if last := lines[len(lines)-1]; last.Text != "outcome selected reject" {
+			t.Fatalf("agent saw %q", last.Text)
+		}
+	})
+
+	t.Run("cancel", func(t *testing.T) {
+		asked := make(chan struct{}, 1)
+		d := scripted(acptest.Script{OnPrompt: turn})
+		w := newWorker(t, d, func(c *Config) {
+			c.Ask = func(ctx context.Context, _ string) (string, error) {
+				asked <- struct{}{}
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+		})
+		w.Followup(agentloop.UserMessage{Text: "选"})
+		<-asked
+		w.Cancel(agentloop.CancelCause{Kind: "user"}, false)
+		w.WhenIdle()
+		lines := superagent.TranscriptLines(w.Session().Events())
+		if last := lines[len(lines)-1]; last.Text != "outcome cancelled" {
+			t.Fatalf("agent saw %q", last.Text)
+		}
+	})
+}
+
+func TestFormElicitationWaitsForThePerson(t *testing.T) {
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"dir": map[string]any{
+				"type": "string",
+				"oneOf": []map[string]any{
+					{"const": "keep", "title": "继续写下去"},
+					{"const": "stop", "title": "到此停止"},
+				},
+			},
+		},
+		"required": []string{"dir"},
+	}
+	asked := make(chan string, 1)
+	release := make(chan string)
+	d := scripted(acptest.Script{OnPrompt: func(turn *acptest.Turn) acp.StopReason {
+		out, err := turn.Elicit(map[string]any{"message": "先选一个方向", "requestedSchema": schema})
+		if err != nil {
+			turn.Say("elicit error: " + err.Error())
+			return acp.StopEndTurn
+		}
+		turn.Say("elicit " + out.Action + " " + stringifyContent(out.Content))
+		return acp.StopEndTurn
+	}})
+	w := newWorker(t, d, func(c *Config) {
+		c.Approve = func(context.Context, Approval) (bool, error) {
+			t.Error("elicitation went to Approve")
+			return true, nil
+		}
+		c.Ask = func(ctx context.Context, question string) (string, error) {
+			asked <- question
+			select {
+			case ans := <-release:
+				return ans, nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+	})
+	w.Followup(agentloop.UserMessage{Text: "问"})
+	var form string
+	select {
+	case form = <-asked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("elicitation never asked")
+	}
+	if !strings.Contains(form, `"hold":true`) || !strings.Contains(form, `"id":"stop"`) || strings.Contains(form, `"recommended"`) {
+		t.Fatalf("form = %s", form)
+	}
+	select {
+	case <-time.After(80 * time.Millisecond):
+	}
+	if end := lastEnd(w); end.Kind != "" {
+		t.Fatalf("turn ended before the person answered: %+v", end)
+	}
+	release <- "dir: stop — 到此停止\nnote: operator answered"
+	w.WhenIdle()
+	lines := superagent.TranscriptLines(w.Session().Events())
+	if last := lines[len(lines)-1]; last.Text != `elicit accept {"dir":"stop"}` {
+		t.Fatalf("agent saw %q", last.Text)
+	}
+}
+
+func TestFormElicitationDeclinesAndCancels(t *testing.T) {
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"dir": map[string]any{"type": "string", "enum": []string{"keep", "stop"}},
+		},
+	}
+	turn := func(t *acptest.Turn) acp.StopReason {
+		out, err := t.Elicit(map[string]any{"message": "先选一个方向", "requestedSchema": schema})
+		if err != nil {
+			t.Say("elicit error: " + err.Error())
+			return acp.StopEndTurn
+		}
+		t.Say("elicit " + out.Action)
+		return acp.StopEndTurn
+	}
+
+	t.Run("skip", func(t *testing.T) {
+		d := scripted(acptest.Script{OnPrompt: turn})
+		w := newWorker(t, d, func(c *Config) {
+			c.Ask = func(context.Context, string) (string, error) { return "operator decision: deny", nil }
+		})
+		run(w, "问")
+		lines := superagent.TranscriptLines(w.Session().Events())
+		if last := lines[len(lines)-1]; last.Text != "elicit decline" {
+			t.Fatalf("agent saw %q", last.Text)
+		}
+	})
+
+	t.Run("cancel", func(t *testing.T) {
+		asked := make(chan struct{}, 1)
+		d := scripted(acptest.Script{OnPrompt: turn})
+		w := newWorker(t, d, func(c *Config) {
+			c.Ask = func(ctx context.Context, _ string) (string, error) {
+				asked <- struct{}{}
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+		})
+		w.Followup(agentloop.UserMessage{Text: "问"})
+		<-asked
+		w.Cancel(agentloop.CancelCause{Kind: "user"}, false)
+		w.WhenIdle()
+		lines := superagent.TranscriptLines(w.Session().Events())
+		if last := lines[len(lines)-1]; last.Text != "elicit cancel" {
+			t.Fatalf("agent saw %q", last.Text)
+		}
+	})
+}
+
+func stringifyContent(content map[string]any) string {
+	b, _ := json.Marshal(content)
+	return string(b)
+}
+
 func TestPermissionCancelledWithTurn(t *testing.T) {
 	asked := make(chan struct{}, 1)
 	d := scripted(acptest.Script{OnPrompt: permTurn(acptest.DefaultPermOptions())})
@@ -879,6 +1118,141 @@ func TestWorkerSkipsACPWhenMCPDirect(t *testing.T) {
 	run(w, "hi")
 	if servers := d.agent(0).Sessions()[0].McpServers; len(servers) != 0 {
 		t.Fatalf("direct config was also registered over ACP: %+v", servers)
+	}
+}
+
+func TestOverflowForgetsSessionPointer(t *testing.T) {
+	var pointers record[string]
+	n := 0
+	d := &dialer{script: func(i int) acptest.Script {
+		n = i
+		if i == 1 {
+			return acptest.Script{PromptError: &acp.RPCError{Code: acp.CodeInternalError, Message: "input tokens overflow"}}
+		}
+		return acptest.Script{OnPrompt: func(turn *acptest.Turn) acp.StopReason {
+			turn.Say("新会话接着做")
+			return acp.StopEndTurn
+		}}
+	}}
+	w := newWorker(t, d, func(c *Config) {
+		c.Spec.Pointer = "sess-old"
+		c.Spec.OnPointer = pointers.add
+	})
+	if end := run(w, "继续"); end.Kind != "error" || !strings.Contains(end.Reason, "input tokens") {
+		t.Fatalf("turn end = %+v", end)
+	}
+	if got := pointers.list(); len(got) == 0 || got[len(got)-1] != "" {
+		t.Fatalf("pointers = %v, want the last one empty", got)
+	}
+	if end := run(w, "再继续"); end.Kind != "completed" {
+		t.Fatalf("second turn = %+v", end)
+	}
+	_ = n
+	var calls []string
+	for i := 0; i < d.count(); i++ {
+		calls = append(calls, d.agent(i).Calls()...)
+	}
+	if !slices.Contains(calls, "session/new") {
+		t.Fatalf("calls %v lack session/new", calls)
+	}
+}
+
+func TestLateChunkAfterPromptLandsInJournal(t *testing.T) {
+	d := scripted(acptest.Script{
+		OnPrompt: func(turn *acptest.Turn) acp.StopReason {
+			turn.Say("先说一句")
+			return acp.StopEndTurn
+		},
+		AfterPrompt: func(turn *acptest.Turn) {
+			time.Sleep(10 * time.Millisecond)
+			turn.Say("补上的一句")
+		},
+	})
+	w := newWorker(t, d, nil)
+	if end := run(w, "说"); end.Kind != "completed" {
+		t.Fatalf("turn end = %+v", end)
+	}
+	var text string
+	for _, line := range superagent.TranscriptLines(w.Session().Events()) {
+		if line.Role == "assistant" {
+			text += line.Text
+		}
+	}
+	if !strings.Contains(text, "补上的一句") {
+		t.Fatalf("journal missed the late chunk: %q", text)
+	}
+}
+
+func TestWorkerSwitchesModelAfterLoad(t *testing.T) {
+	models := []acp.ModelInfo{{ModelID: "m1", Name: "One"}, {ModelID: "m2", Name: "Two"}}
+	d := scripted(acptest.Script{Caps: closeCaps, Models: models})
+	w := newWorker(t, d, func(c *Config) {
+		c.IdleTimeout = 30 * time.Millisecond
+		c.Model = "m2"
+		c.HasModels = true
+	})
+	if end := run(w, "一"); end.Kind != "completed" {
+		t.Fatalf("first turn = %+v", end)
+	}
+	eventually(t, "the idle process to stop", func() bool { return !connected(w) && w.pool.size() == 0 })
+	waitDone(t, d.agent(0))
+	if end := run(w, "二"); end.Kind != "completed" {
+		t.Fatalf("second turn = %+v", end)
+	}
+	calls := d.agent(1).Calls()
+	if !slices.Contains(calls, "session/load") || !slices.Contains(calls, "session/set_model") {
+		t.Fatalf("resume calls = %v, want load and set_model", calls)
+	}
+}
+
+func TestWorkerSendsEffortAfterNew(t *testing.T) {
+	opts := []acp.SessionConfigOption{{
+		ID: "effort", Category: "thought_level", CurrentValue: "low",
+		Options: []byte(`[{"value":"low","name":"Low"},{"value":"high","name":"High"}]`),
+	}}
+	d := scripted(acptest.Script{ConfigOptions: opts})
+	w := newWorker(t, d, func(c *Config) {
+		c.Effort = "high"
+		c.Options = opts
+	})
+	if end := run(w, "想"); end.Kind != "completed" {
+		t.Fatalf("turn = %+v", end)
+	}
+	if !slices.Contains(d.agent(0).Calls(), "session/set_config_option") {
+		t.Fatalf("calls = %v, want set_config_option", d.agent(0).Calls())
+	}
+}
+
+func TestWorkerSendsImageOnlyWhenCapable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shot.png")
+	if err := os.WriteFile(path, []byte("png-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check := func(image bool) []acp.ContentBlock {
+		var got []acp.ContentBlock
+		caps := map[string]any{"loadSession": true}
+		if image {
+			caps["promptCapabilities"] = map[string]any{"image": true}
+		}
+		d := scripted(acptest.Script{Caps: caps, OnPrompt: func(turn *acptest.Turn) acp.StopReason {
+			got = append([]acp.ContentBlock(nil), turn.Prompt...)
+			return acp.StopEndTurn
+		}})
+		w := newWorker(t, d, nil)
+		w.Followup(agentloop.UserMessage{Text: "看这张图", Parts: []agentloop.Part{{Type: "image", URL: path, MIME: "image/png"}}})
+		w.WhenIdle()
+		return got
+	}
+	with := check(true)
+	if len(with) < 2 || with[1].Type != "image" || with[1].Data == "" {
+		t.Fatalf("capable prompt = %+v", with)
+	}
+	without := check(false)
+	for _, block := range without {
+		if block.Type == "image" {
+			t.Fatalf("image sent without capability: %+v", without)
+		}
 	}
 }
 

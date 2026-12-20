@@ -21,6 +21,8 @@ const (
 	EventUser = "user/message"
 	// EventAssistant 是已落盘的助手消息。
 	EventAssistant = "assistant/message"
+	// EventReasoning 是模型的思考过程。不进发给模型的表面消息。
+	EventReasoning = "assistant/reasoning"
 	// EventAssistantAttempt 是没有可见正文的流结束。
 	EventAssistantAttempt = "assistant/attempt"
 	// EventSystem 是系统提示节点。
@@ -49,6 +51,11 @@ type ToolCall struct {
 	ID        string
 	Name      string
 	Arguments string
+}
+
+// Reasoning 是一段思考正文。
+type Reasoning struct {
+	Text string
 }
 
 // Message 是发给模型的一条表面消息。Role 取 system、user、assistant、tool。

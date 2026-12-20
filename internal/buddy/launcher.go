@@ -54,6 +54,7 @@ func (m *Manager) launchFor(e Entry, item ItemConfig, d detection) (acp.Launch, 
 		}
 	case useSystem:
 		args, env := registryArgs(e, m.plat)
+		args = launchArgsFor(e, d.SystemPath, args)
 		l = commandFor(d.SystemPath, args, m.nodePath)
 		for k, v := range env {
 			extraEnv[k] = v
@@ -117,7 +118,25 @@ func (m *Manager) launchFor(e Entry, item ItemConfig, d detection) (acp.Launch, 
 	return l, values, nil
 }
 
-// registryArgs 返回注册表给的启动参数和环境：本平台有二进制就用它的，其次 npx，最后 uvx。
+// launchArgsFor 在找到的是独立 ACP 入口时去掉给主命令准备的子命令。
+func launchArgsFor(e Entry, path string, args []string) []string {
+	base := strings.ToLower(filepath.Base(path))
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	if e.ID == "hermes" && strings.Contains(base, "hermes-acp") {
+		return nil
+	}
+	if e.ID == "minimax" && (base == "mcode" || base == "minimax-code") {
+		return []string{"acp"}
+	}
+	if e.ID == "minimax" && base == "code-acp" {
+		return nil
+	}
+	return args
+}
+
+// registryArgs 返回注册表给的启动参数和环境：本平台有二进制就用它的，其次 npx，最后 uvx。没有注册表参数时用精选表的 acpArgs。
 func registryArgs(e Entry, p Platform) ([]string, map[string]string) {
 	if t, _, ok := pickTarget(e.Dist.Binary, p); ok {
 		return append([]string(nil), t.Args...), t.Env
@@ -128,7 +147,7 @@ func registryArgs(e Entry, p Platform) ([]string, map[string]string) {
 	if e.Dist.UVX != nil {
 		return append([]string(nil), e.Dist.UVX.Args...), e.Dist.UVX.Env
 	}
-	return nil, nil
+	return append([]string(nil), e.ACPArgs...), nil
 }
 
 // baseEnv 是清洗后的环境，PATH 换成扩展过的目录表，prefix 里的目录放在最前面。

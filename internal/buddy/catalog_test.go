@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestEmbeddedSnapshotsParse 锁住内嵌的精选表和注册表快照能解析，精选项都能在快照里找到。
+// TestEmbeddedSnapshotsParse 锁住内嵌的精选表和注册表快照能解析。写了 registry 的精选项要能在快照里找到；没写的仍进精选。
 func TestEmbeddedSnapshotsParse(t *testing.T) {
 	curated, err := parseCurated(curatedJSON)
 	if err != nil || len(curated) < 14 {
@@ -21,9 +21,48 @@ func TestEmbeddedSnapshotsParse(t *testing.T) {
 		ids[a.ID] = true
 	}
 	for _, c := range curated {
-		if !ids[c.Registry] {
+		if c.Registry != "" && !ids[c.Registry] {
 			t.Errorf("curated %s points at missing registry id %s", c.ID, c.Registry)
 		}
+	}
+	need := map[string]bool{"antigravity": false, "minimax": false, "droid": false, "amp": false, "trae": false, "reasonix": false, "hermes": false}
+	covered := map[string]string{"antigravity-acp": "antigravity", "minimax-code": "minimax", "factory-droid": "droid", "amp-acp": "amp"}
+	for _, e := range buildCatalog(curated, reg, []CustomAgent{{ID: "mine", Name: "Mine", Command: "mine"}}) {
+		if _, ok := need[e.ID]; ok {
+			if !e.Featured {
+				t.Errorf("%s is not featured", e.ID)
+			}
+			need[e.ID] = true
+		}
+		if want, ok := covered[e.RegistryID]; ok && e.ID != want {
+			t.Errorf("registry %s was not covered by curated %s: %+v", e.RegistryID, want, e)
+		}
+		if e.RegistryID != "" {
+			if id, ok := covered[e.RegistryID]; ok && e.ID == e.RegistryID {
+				t.Errorf("registry id %s appeared beside curated %s", e.RegistryID, id)
+			}
+		}
+	}
+	for id, ok := range need {
+		if !ok {
+			t.Errorf("catalog missing featured %s", id)
+		}
+	}
+	got := buildCatalog(curated, reg, []CustomAgent{{ID: "mine", Name: "Mine", Command: "mine"}})
+	customAt, lastFeatured := -1, -1
+	for i, e := range got {
+		if e.Custom {
+			customAt = i
+		}
+		if e.Featured && !e.Builtin {
+			lastFeatured = i
+		}
+	}
+	if customAt < 0 || customAt < lastFeatured {
+		t.Fatalf("custom should follow featured: custom %d last featured %d", customAt, lastFeatured)
+	}
+	if customAt+1 < len(got) && got[customAt+1].Featured {
+		t.Fatalf("featured after custom: %+v", got[customAt+1])
 	}
 	// ACP 注册表已于 2026-12-14 撤下 agoragentic-acp；内嵌快照不能再把它放进「更多」。
 	if ids["agoragentic-acp"] {
@@ -48,12 +87,12 @@ func TestCatalogOrder(t *testing.T) {
 		{ID: "alpha", Name: "alpha", Distribution: Distribution{Binary: map[string]BinaryTarget{"linux-x86_64": {Archive: "https://x/a.tar.gz", Cmd: "./bin/alpha-acp"}}}},
 		{ID: "reg-b", Name: "Registry B"},
 	}}
-	got := buildCatalog(curated, reg, []CustomAgent{{ID: "mine", Name: "Mine", Command: "mine"}})
+	got := buildCatalog(append(curated, Curated{ID: "trae", Name: "Trae", Order: 3, ACPBins: []string{"traecli"}}), reg, []CustomAgent{{ID: "mine", Name: "Mine", Command: "mine"}})
 	var order []string
 	for _, e := range got {
 		order = append(order, e.ID)
 	}
-	want := []string{YoyoID, "a", "b", "mine", "alpha", "zeta"}
+	want := []string{YoyoID, "a", "b", "trae", "mine", "alpha", "zeta"}
 	if len(order) != len(want) {
 		t.Fatalf("order %v", order)
 	}
@@ -66,8 +105,11 @@ func TestCatalogOrder(t *testing.T) {
 	if a.Name != "Ay" || a.Vendor != "Acme" || a.Version != "1.2.3" || a.Docs != "https://a.example" || a.Dist.NPX == nil || !a.Featured {
 		t.Fatalf("curated entry %+v", a)
 	}
-	if alpha := got[4]; len(alpha.ACPBins) != 1 || alpha.ACPBins[0] != "alpha-acp" || alpha.Featured {
+	if alpha := got[5]; len(alpha.ACPBins) != 1 || alpha.ACPBins[0] != "alpha-acp" || alpha.Featured {
 		t.Fatalf("registry entry %+v", alpha)
+	}
+	if trae := got[3]; !trae.Featured || trae.RegistryID != "" || len(trae.ACPBins) != 1 {
+		t.Fatalf("curated without registry %+v", trae)
 	}
 }
 

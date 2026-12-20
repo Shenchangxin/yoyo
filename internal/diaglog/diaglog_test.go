@@ -90,6 +90,17 @@ func TestRedactPatterns(t *testing.T) {
 	}
 }
 
+func TestRedactBase64AndKeepsName(t *testing.T) {
+	blob := "T1BFTkFJX0FQSV9LRVk9c2stc2VjcmV0LXZhbHVlLTEyMw==" // OPENAI_API_KEY=sk-secret-value-123
+	out := Redact("x " + blob + " OPENAI_API_KEY=abc")
+	if strings.Contains(out, blob) || strings.Contains(out, "sk-secret-value-123") || strings.Contains(out, "OPENAI_API_KEY=abc") {
+		t.Fatalf("%s", out)
+	}
+	if !strings.Contains(out, "OPENAI_API_KEY=") {
+		t.Fatalf("name missing: %s", out)
+	}
+}
+
 // TestRotator 用 64 字节的 MaxSize 和 3 个备份写 20 行，要求目录里出现 .gz。
 func TestRotator(t *testing.T) {
 	dir := t.TempDir()

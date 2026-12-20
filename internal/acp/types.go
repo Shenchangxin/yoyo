@@ -41,11 +41,45 @@ type ClientAuthCapability struct {
 	Terminal bool `json:"terminal"`
 }
 
+// ElicitationMode 是 elicitation 的一种模式。空对象表示支持。
+type ElicitationMode struct{}
+
+// ElicitationCapability 声明客户端能替 agent 向人收集结构化回答。只写支持的模式。
+type ElicitationCapability struct {
+	Form *ElicitationMode `json:"form,omitempty"`
+}
+
 // ClientCapabilities 是客户端在 initialize 里声明的能力。
 type ClientCapabilities struct {
-	FS       FileSystemCapability  `json:"fs"`
-	Terminal bool                  `json:"terminal"`
-	Auth     *ClientAuthCapability `json:"auth,omitempty"`
+	FS          FileSystemCapability   `json:"fs"`
+	Terminal    bool                   `json:"terminal"`
+	Auth        *ClientAuthCapability  `json:"auth,omitempty"`
+	Elicitation *ElicitationCapability `json:"elicitation,omitempty"`
+}
+
+// 表单提问的三种结果。
+const (
+	ElicitAccept  = "accept"
+	ElicitDecline = "decline"
+	ElicitCancel  = "cancel"
+)
+
+// ElicitationRequest 是 elicitation/create 的参数。
+type ElicitationRequest struct {
+	Mode            string          `json:"mode"`
+	Message         string          `json:"message"`
+	SessionID       string          `json:"sessionId,omitempty"`
+	ToolCallID      string          `json:"toolCallId,omitempty"`
+	RequestID       json.RawMessage `json:"requestId,omitempty"`
+	RequestedSchema json.RawMessage `json:"requestedSchema,omitempty"`
+	URL             string          `json:"url,omitempty"`
+	ElicitationID   string          `json:"elicitationId,omitempty"`
+}
+
+// ElicitationResponse 是 elicitation/create 的结果。content 只在 accept 时有意义。
+type ElicitationResponse struct {
+	Action  string         `json:"action"`
+	Content map[string]any `json:"content,omitempty"`
 }
 
 // InitializeRequest 是 initialize 的参数。
@@ -343,6 +377,11 @@ type ContentBlock struct {
 // TextBlock 返回一段文字内容。
 func TextBlock(text string) ContentBlock { return ContentBlock{Type: "text", Text: text} }
 
+// ImageBlock 返回一张内嵌图片。data 是不含 data URL 前缀的 base64。
+func ImageBlock(mime, data string) ContentBlock {
+	return ContentBlock{Type: "image", MimeType: mime, Data: data}
+}
+
 // PromptRequest 是 session/prompt 的参数。
 type PromptRequest struct {
 	SessionID string         `json:"sessionId"`
@@ -354,10 +393,11 @@ type StopReason string
 
 // 一轮结束的原因。
 const (
-	StopEndTurn   StopReason = "end_turn"
-	StopMaxTokens StopReason = "max_tokens"
-	StopRefusal   StopReason = "refusal"
-	StopCancelled StopReason = "cancelled"
+	StopEndTurn         StopReason = "end_turn"
+	StopMaxTokens       StopReason = "max_tokens"
+	StopMaxTurnRequests StopReason = "max_turn_requests"
+	StopRefusal         StopReason = "refusal"
+	StopCancelled       StopReason = "cancelled"
 )
 
 // PromptResponse 是 session/prompt 的结果。

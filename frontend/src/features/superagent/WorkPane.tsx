@@ -68,6 +68,7 @@ export function WorkPane(props: {
   onPickFiles?: () => Promise<Attachment[]>;
   onClipboard?: () => Promise<string>;
   onScreenshot?: () => Promise<string>;
+  showThinking?: boolean;
 }) {
   const copy = useCopy();
   const remembered = readPaneRoute();
@@ -267,6 +268,7 @@ export function WorkPane(props: {
               onPickFiles={props.onPickFiles}
               onClipboard={props.onClipboard}
               onScreenshot={props.onScreenshot}
+              showThinking={!!props.showThinking}
             />
           ) : null}
           {view && tab === "tasks" && !props.openTaskId && groupId ? (

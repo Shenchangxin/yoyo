@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Shenchangxin/yoyo/internal/acpworker"
 	"github.com/Shenchangxin/yoyo/internal/api"
 	"github.com/Shenchangxin/yoyo/internal/app"
 	"github.com/Shenchangxin/yoyo/internal/artifact"
@@ -35,6 +36,10 @@ func main() {
 	}
 	if os.Getenv(diaglog.EnvProcess) == "" && os.Getenv(diaglog.EnvWorker) != "1" {
 		_ = os.Setenv(diaglog.EnvProcess, string(diaglog.ProcessCLI))
+	}
+	if acpworker.SteerHookRequested() {
+		acpworker.RunSteerHook()
+		return
 	}
 	if err := root().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

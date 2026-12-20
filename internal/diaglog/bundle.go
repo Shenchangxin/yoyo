@@ -85,7 +85,7 @@ func WriteBundle(opt BundleOpts) (string, error) {
 
 	manifest := map[string]any{
 		"created":      time.Now().UTC().Format(time.RFC3339),
-		"omits":        []string{"vault", "cas", "spill", "memory", "connectors", "held_out"},
+		"omits":        []string{"vault", "cas", "spill", "memory", "connectors", "held_out", "cursor-mcp"},
 		"held_out_ids": opt.HeldOutIDs,
 	}
 	b, _ := json.MarshalIndent(manifest, "", "  ")
@@ -114,7 +114,7 @@ func addLogTree(zw *zip.Writer, dir string, capBytes int64) error {
 			return nil
 		}
 		name := strings.ToLower(rel)
-		if strings.Contains(name, "vault") {
+		if strings.Contains(name, "vault") || strings.Contains(name, "cursor-mcp") || strings.Contains(name, "mcp-auth") {
 			return nil
 		}
 		return addFileCapped(zw, path, "logs/"+rel, capBytes)

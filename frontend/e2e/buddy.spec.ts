@@ -1,7 +1,7 @@
 /**
  * 拥有：Buddy 的端到端用例。Buddy 是会话今天栏里的一页，和今天、任务、记忆并排：分组和页签上的数字、安装进度、
  * 就地配置不回显密钥、登录、空状态推荐、装到系统前先看完整命令、自定义 agent、在这台电脑上发现的应用，
- * 以及第一次检测期间先出占位、对话照常能用。
+ * 以及第一次检测期间先出占位、对话照常能用。任务页上的工人选择题和失败短句也在这里。
  * 不拥有：Buddy 的后端。假后端在 buddy-mock.ts。每条 test 的标题就是它断言什么。
  */
 
@@ -88,8 +88,8 @@ test("installing an agent shows each phase, then asks to sign in", async ({ page
   await expect(status).toContainText("Preparing Node runtime");
   await expect(status).toContainText("Installing dependencies");
   await expect(status).toContainText("Needs sign-in", { timeout: 10_000 });
-  await expect(page.getByText("Claude Code is installed. Sign in to finish.")).toBeVisible();
   await expect(page.getByTestId("buddy-overview").getByRole("region", { name: "Needs attention" })).toContainText("Claude Code");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("setup happens in place, sends the key once and never shows it again", async ({ page }) => {
@@ -105,7 +105,6 @@ test("setup happens in place, sends the key once and never shows it again", asyn
   const first = await rpc(page, "buddy.configure", () => setup.getByRole("button", { name: "Save and check" }).click());
   expect(first.secrets).toEqual({ GEMINI_API_KEY: "sk-e2e-first-123" });
   await expect(page.getByTestId("buddy-detail-status")).toContainText("Online", { timeout: 10_000 });
-  await expect(page.getByText("Gemini CLI is ready")).toBeVisible();
   await expect(setup).toHaveCount(0);
 
   const key = detail.getByTestId("buddy-key-GEMINI_API_KEY");
@@ -128,7 +127,7 @@ test("sign in sends buddy.login and the agent comes online", async ({ page }) =>
   const params = await rpc(page, "buddy.login", () => page.getByTestId("buddy-row-claude").getByRole("button", { name: "Sign in", exact: true }).click());
   expect(params.id).toBe("claude");
   await expect(page.getByTestId("buddy-status-claude")).toContainText("Online", { timeout: 10_000 });
-  await expect(page.getByText("Claude Code is ready")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("no external agent shows the welcome card with three picks", async ({ page }) => {
@@ -169,6 +168,31 @@ test("installing to the system asks first and shows the full command", async ({ 
   const params = await rpc(page, "buddy.install", () => confirm.getByRole("button", { name: "Run it" }).click());
   expect(params).toEqual({ id: "claude", mode: "system" });
   await expect(confirm).toHaveCount(0);
+});
+
+test("Buddy detail shows plan remaining only when the agent reported a snapshot", async ({ page }) => {
+  const claude = buddyFixture("claude", {
+    name: "Claude Code", vendor: "Anthropic", order: 1, state: "online",
+    install: { kind: "system", path: "C:/claude" },
+    quota: { windows: [{ kind: "session", remaining: 18, resetsAt: "2026-12-21T00:00:00Z" }], tightest: 18 },
+  });
+  const cursor = buddyFixture("cursor", {
+    name: "Cursor", vendor: "Cursor", order: 5, state: "online",
+    install: { kind: "system", path: "C:/cursor" },
+  });
+  await mockApi(page, "C:/tmp/ws", { buddies: [YOYO_BUDDY, claude, cursor] });
+  await openBuddy(page);
+  await page.getByTestId("buddy-row-claude").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-quota")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("buddy-quota")).toContainText("18%");
+  await page.getByTestId("buddy-quota").getByRole("button").click();
+  await expect(page.getByTestId("buddy-quota")).toContainText("Resets");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByTestId("buddy-back").click();
+  await page.getByTestId("buddy-row-cursor").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-detail")).toBeVisible();
+  await expect(page.getByTestId("buddy-quota")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a custom agent is added on its own page and opens its detail", async ({ page }) => {
@@ -241,6 +265,273 @@ test("an adapter can be told not to use the CLI already installed here", async (
   await toggle.click();
   const params = await rpc(page, "buddy.configure", () => config.getByRole("button", { name: "Save", exact: true }).click());
   expect(params).toEqual({ id: "claude", hostCli: false });
+});
+
+test("effort appears only when the agent reports levels and stays after save", async ({ page }) => {
+  const plain = buddyFixture("plain", {
+    name: "Plain", order: 5, install: { kind: "system", path: "C:/plain.cmd" }, state: "online",
+  });
+  const thinker = buddyFixture("thinker", {
+    name: "Thinker", order: 6, install: { kind: "system", path: "C:/thinker.cmd" }, state: "online",
+    config: { models: [{ id: "m1", name: "One" }], efforts: [{ id: "low", name: "Low" }, { id: "high", name: "High" }], effort: "low" },
+  });
+  await mockApi(page, "C:/tmp/ws", { buddies: [YOYO_BUDDY, plain, thinker] });
+  await openBuddy(page);
+  await page.getByTestId("buddy-row-plain").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-config").locator("#buddy-effort")).toHaveCount(0);
+  await page.getByTestId("buddy-back").click();
+  await page.getByTestId("buddy-row-thinker").getByRole("button").first().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const effort = page.getByTestId("buddy-config").locator("#buddy-effort");
+  await expect(effort).toBeVisible();
+  await effort.click();
+  await page.getByRole("option", { name: "High" }).click();
+  const params = await rpc(page, "buddy.configure", () => page.getByTestId("buddy-config").getByRole("button", { name: "Save", exact: true }).click());
+  expect(params).toMatchObject({ id: "thinker", effort: "high" });
+  await page.getByTestId("buddy-back").click();
+  await page.getByTestId("buddy-row-thinker").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-config").locator("#buddy-effort")).toContainText("High");
+});
+
+test("a new featured ACP agent appears in Available and opens the existing detail card", async ({ page }) => {
+  const trae = buddyFixture("trae", { name: "Trae", vendor: "ByteDance", order: 19 });
+  await mockApi(page, "C:/tmp/ws", { buddies: [YOYO_BUDDY, CODEX, trae] });
+  await openBuddy(page);
+  const overview = page.getByTestId("buddy-overview");
+  await expect(overview.getByRole("region", { name: "Available" })).toContainText("Trae");
+  await overview.getByTestId("buddy-row-trae").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-detail").getByRole("heading", { name: "Trae" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+/** mockDesk 给任务页假的编排台快照和转录。要挂在 mockApi 之后。 */
+async function mockDesk(page: Page, tickets: Record<string, unknown>[], lines: Record<string, unknown>[] = []) {
+  await page.route((url) => url.pathname.startsWith("/api/orchestrator"), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/orchestrator") {
+      return route.fulfill({
+        json: {
+          mode: "auto", paused: false, admission: { listedUnaddressed: "explicit", unlistedAddressed: "explicit", unlistedUnaddressed: "ignore" },
+          sources: [], tickets, threads: [], queued: [], evals: [], decisions: [], problems: [], rules: [], health: "ok",
+          at: new Date().toISOString(), groups: [],
+        },
+      });
+    }
+    if (url.pathname === "/api/orchestrator/transcript") return route.fulfill({ json: lines });
+    if (url.pathname === "/api/orchestrator/act") return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ json: {} });
+  });
+}
+
+test("a worker choice card stays on the task page until a person picks or skips", async ({ page }) => {
+  test.setTimeout(45_000);
+  const now = new Date().toISOString();
+  const ticket = {
+    id: "tkt-9", title: "Pick a path", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-9",
+  };
+  const command = JSON.stringify({
+    title: "AskUserQuestion",
+    hold: true,
+    questions: [{ id: "choice", prompt: "Which file should I edit?", options: [{ id: "opt-a", label: "README.md" }, { id: "opt-b", label: "main.go" }] }],
+  });
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+    approvals: [{ id: "ask-9", action: "ask_user", command, path: "", level: "", sessionId: "ticket-tkt-9" }],
+  });
+  await mockDesk(page, [ticket]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Pick a path" }).click();
+  const deck = page.getByTestId("ask-deck");
+  await expect(deck).toBeVisible({ timeout: 10_000 });
+  await expect(deck.getByRole("radio", { name: "README.md" })).toBeVisible();
+  await expect(deck.getByRole("radio", { name: "main.go" })).toBeVisible();
+  await expect(deck.getByTestId("ask-skip")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForTimeout(11_000);
+  await expect(deck).toBeVisible();
+  await expect(deck.getByRole("radio", { name: "README.md" })).toBeVisible();
+});
+
+test("ordinary shell approval on a task still offers allow once, this task, and deny", async ({ page }) => {
+  const now = new Date().toISOString();
+  const ticket = {
+    id: "tkt-7", title: "Patch readme", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-7",
+  };
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+    approvals: [{ id: "sh-7", action: "shell", command: "npm test", path: "", level: "exec", sessionId: "ticket-tkt-7" }],
+  });
+  await mockDesk(page, [ticket]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Patch readme" }).click();
+  const card = page.getByTestId("task-approval");
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Allow for this task" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Deny" })).toBeVisible();
+  await expect(page.getByTestId("ask-deck")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("task transcript hides worker thinking until Show thinking is on", async ({ page }) => {
+  const now = new Date().toISOString();
+  const ticket = {
+    id: "tkt-6", title: "Read first", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: false, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-6",
+  };
+  const lines = [
+    { id: "u1", role: "user", text: "Read the readme" },
+    { id: "r1", role: "reasoning", text: "I should open README.md before editing." },
+    { id: "a1", role: "assistant", text: "Opened the readme." },
+  ];
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+    config: { showThinking: false },
+  });
+  await mockDesk(page, [ticket], lines);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Read first" }).click();
+  await expect(page.getByText("Opened the readme.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("process-group")).toHaveCount(0);
+  await expect(page.getByText("I should open README.md before editing.")).toHaveCount(0);
+
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+    config: { showThinking: true },
+  });
+  await mockDesk(page, [ticket], lines);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Read first" }).click();
+  const process = page.getByTestId("process-group");
+  await expect(process).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("I should open README.md before editing.")).toHaveCount(0);
+  await process.getByRole("button").first().click();
+  await expect(page.getByText("I should open README.md before editing.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a steer-capable task page offers mid-turn steer and an OpenCode task stays queued", async ({ page }) => {
+  const now = new Date().toISOString();
+  const steerTicket = {
+    id: "tkt-steer", title: "Steer this", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: true, steer: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-steer",
+  };
+  const queueTicket = {
+    id: "tkt-queue", title: "Queue this", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "opencode", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-queue",
+  };
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+  });
+  await mockDesk(page, [steerTicket, queueTicket]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Steer this" }).click();
+  const enterMode = page.getByRole("button", { name: /Enter (queues|steers)/ });
+  await expect(enterMode).toBeVisible({ timeout: 10_000 });
+  await enterMode.click();
+  await expect(page.getByRole("button", { name: "Enter steers" })).toBeVisible();
+  await expect(page.getByPlaceholder("Delivered after its current step")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("task-row").filter({ hasText: "Queue this" }).click();
+  await expect(page.getByRole("heading", { name: "Queue this" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: /Enter (queues|steers)/ })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Cursor missing MCP login shows the command in place", async ({ page }) => {
+  const cursor = buddyFixture("cursor", {
+    name: "Cursor", vendor: "Cursor", order: 5, state: "online",
+    install: { kind: "system", path: "C:/cursor-agent" },
+    cursorMcp: { servers: ["files"], command: "powershell -NoProfile -Command \"cursor-agent mcp login files\"", dir: "C:/yoyo/buddies/cursor-mcp/cursor/login" },
+  });
+  await mockApi(page, "C:/tmp/ws", { buddies: [YOYO_BUDDY, cursor] });
+  await openBuddy(page);
+  await page.getByTestId("buddy-row-cursor").getByRole("button").first().click();
+  await expect(page.getByTestId("buddy-cursor-mcp")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("buddy-cursor-mcp")).toContainText("cursor-agent mcp login files");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const now = new Date().toISOString();
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, cursor],
+  });
+  await mockDesk(page, [{
+    id: "tkt-cursor", title: "Cursor login", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "cursor", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-cursor",
+  }]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Cursor login" }).click();
+  await expect(page.getByTestId("task-cursor-mcp")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("task-cursor-mcp")).toContainText("cursor-agent mcp login files");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("task page shows local ports only when the worker started one", async ({ page }) => {
+  const now = new Date().toISOString();
+  const withPort = {
+    id: "tkt-local", title: "Serve docs", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-local",
+    local: [{ pid: 4242, port: 4173, url: "http://localhost:4173" }],
+  };
+  const bare = {
+    id: "tkt-bare", title: "No server", stage: "working", action: "running", person: false, origin: "desk",
+    agent: "codex", live: true, openedAt: now, updatedAt: now, directory: "C:/tmp/ws/.yoyo/tickets/tkt-bare",
+  };
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+  });
+  await mockDesk(page, [withPort, bare]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Serve docs" }).click();
+  await expect(page.getByTestId("task-local")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("task-local")).toContainText("http://localhost:4173");
+  await expect(page.getByRole("button", { name: "Stop this port" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("task-row").filter({ hasText: "No server" }).click();
+  await expect(page.getByRole("heading", { name: "No server" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("task-local")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a failed external ticket shows the short next step instead of the raw ACP error", async ({ page }) => {
+  const now = new Date().toISOString();
+  const ticket = {
+    id: "tkt-8", title: "Keep going", stage: "person", action: "failed", person: true, origin: "desk",
+    agent: "codex", openedAt: now, updatedAt: now,
+    assignments: [{ id: "asg-8", state: "failed", agent: "codex", lines: [{ state: "failed", summary: "上下文满了。下一句会新开会话。" }] }],
+  };
+  await mockApi(page, "C:/tmp/ws", {
+    sessions: [{ id: "s1", title: "Demo thread", workspace: "C:/tmp/ws" }],
+    buddies: [YOYO_BUDDY, CODEX],
+  });
+  await mockDesk(page, [ticket]);
+  await page.goto("/");
+  await page.getByTestId("work-tab-tasks").click();
+  await page.getByTestId("task-row").filter({ hasText: "Keep going" }).click();
+  const ask = page.getByTestId("task-ask");
+  await expect(ask).toBeVisible({ timeout: 10_000 });
+  await expect(ask).toContainText("上下文满了。下一句会新开会话。");
+  await expect(ask).not.toContainText("Internal error");
+  await expect(ask).not.toContainText("-32603");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("opening Buddy during the first scan shows placeholders and the conversation stays usable", async ({ page }) => {
