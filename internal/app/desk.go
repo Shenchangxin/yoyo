@@ -154,6 +154,7 @@ func (appHost *deskHost) stopOrchestrator() {
 	if rt != nil {
 		rt.Stop()
 	}
+	appHost.app.stopLocalPortLoop()
 }
 
 // OrchestratorView 返回编排台快照。还没有运行时时会先打开。

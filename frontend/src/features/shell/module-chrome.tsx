@@ -1,6 +1,6 @@
 // 本文件拥有非会话模块共用的页面骨架：页头、下划线标签、分段、检查器抽屉，以及阅读型、列表详情型、工作台型三种布局。不拥有各模块里的内容和数据。各模块只从这里取外壳，不再各写各的标题字号、留白和标签样式。
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 
@@ -299,6 +299,14 @@ export function ModuleInspector(props: {
  */
 export function ModuleSkeleton(props: { rows?: number; className?: string }) {
   const rows = props.rows ?? 4;
+  useEffect(() => {
+    const root = document.documentElement;
+    const settled = root.dataset.chrome === "settled";
+    if (settled) delete root.dataset.chrome;
+    return () => {
+      if (settled) root.dataset.chrome = "settled";
+    };
+  }, []);
   return (
     <div
       className={cn("module-skeleton-in flex h-full min-h-0 flex-col", props.className)}

@@ -62,6 +62,11 @@ export function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** sameJSON 比较两份可序列化的值。轮询拿到同一份名单时不写仓库，主窗口不用跟着重画。 */
+function sameJSON(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 /** nameOf 取一项的名字，找不到时用编号。 */
 function nameOf(id: string): string {
   return useBuddy.getState().list.find((v) => v.id === id)?.name || id;
@@ -111,7 +116,12 @@ export const useBuddy = create<BuddyStore>()((set, get) => ({
     try {
       const res = how === "list" ? await buddy.list() : await buddy.refresh(how === "force");
       const list = Array.isArray(res?.buddies) ? res.buddies : [];
-      set({ list, prefs: res?.prefs ?? get().prefs, loaded: true, detecting: !!res?.detecting, error: "" });
+      const prefs = res?.prefs ?? get().prefs;
+      const detecting = !!res?.detecting;
+      const cur = get();
+      if (!(cur.loaded && cur.error === "" && cur.detecting === detecting && sameJSON(cur.list, list) && sameJSON(cur.prefs, prefs))) {
+        set({ list, prefs, loaded: true, detecting, error: "" });
+      }
       for (const v of list) settle(v);
     } catch (e) {
       set({ loaded: true, error: errText(e) });
@@ -122,6 +132,7 @@ export const useBuddy = create<BuddyStore>()((set, get) => ({
     set((s) => {
       const at = s.list.findIndex((x) => x.id === v.id);
       if (at < 0) return { list: [...s.list, v] };
+      if (sameJSON(s.list[at], v)) return s;
       const list = s.list.slice();
       list[at] = v;
       return { list };

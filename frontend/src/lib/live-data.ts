@@ -3,7 +3,10 @@
  * 不拥有：拉什么、怎么存。调用方传入 load，结果自己放进自己的状态里。
  * 用它替换各页面自己的 setInterval：间隔只是兜底，有事件时以事件为准。
  */
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
+
+/** SurfaceLiveContext 为假时，这一层表面被藏起来但仍挂着。轮询停掉，重新显示时立刻补拉。默认可见。 */
+export const SurfaceLiveContext = createContext(true);
 
 /** LiveDataOptions 是 useLiveData 的选项。 */
 export type LiveDataOptions = {
@@ -34,7 +37,9 @@ function pageVisible(): boolean {
  * load 每次渲染都可以是新函数，内部用 ref 取最新的，不会因此重建订阅。
  */
 export function useLiveData(load: () => void | Promise<unknown>, options: LiveDataOptions = {}): void {
+  const surfaceLive = useContext(SurfaceLiveContext);
   const { every = 0, enabled = true, immediate = true, debounce = 150, key = "" } = options;
+  const active = enabled && surfaceLive;
   const loadRef = useRef(load);
   loadRef.current = load;
   // 数组每次渲染都是新引用，用拼接后的字符串当依赖。
@@ -42,7 +47,7 @@ export function useLiveData(load: () => void | Promise<unknown>, options: LiveDa
   const windowKey = (options.windowEvents || []).join("|");
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!active) return;
     let alive = true;
     let running = false;
     let again = false;
@@ -128,5 +133,5 @@ export function useLiveData(load: () => void | Promise<unknown>, options: LiveDa
       for (const name of winEvents) window.removeEventListener(name, poke);
       for (const off of offs) off();
     };
-  }, [every, enabled, immediate, debounce, eventsKey, windowKey, key]);
+  }, [every, active, immediate, debounce, eventsKey, windowKey, key]);
 }

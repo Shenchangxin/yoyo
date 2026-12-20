@@ -15,8 +15,8 @@ export const loaders = {
   video: () => import("../features/video/VideoWorkshop"),
 } as const;
 
-/** 只预加载启动后最可能先点开的两个页面。video、harness 和各实验室的包体积在数 MB 以上，解析会占住主线程，改为点开时再加载。 */
-const ORDER: (keyof typeof loaders)[] = ["settings", "skills"];
+/** 启动后空闲时预加载设置、技能和学习。video、harness 和各实验室的包体积在数 MB 以上，解析会占住主线程，改为入口悬停或点开时再加载。 */
+const ORDER: (keyof typeof loaders)[] = ["settings", "skills", "learn"];
 
 /** 启动完成后先等这么久再开始预加载，让首屏渲染和首批请求先落定。 */
 const START_DELAY_MS = 6000;
