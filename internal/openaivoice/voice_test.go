@@ -40,7 +40,7 @@ func TestSpeakCollectsRealtimeWAV(t *testing.T) {
 		}
 		sawModel = r.URL.Query().Get("model")
 		if r.Header.Get("Authorization") != "Bearer k" {
-			http.Error(w, "auth", 401)
+			http.Error(w, "auth", http.StatusUnauthorized)
 			return
 		}
 		conn, err := websocket.Accept(w, r, nil)
