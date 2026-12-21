@@ -1,7 +1,7 @@
-// 本文件拥有标题重命名、暂停、正在跑的入口、通知铃和检查器开关。不拥有通知列表怎么来。App 把它放进顶栏。
+// 本文件拥有标题重命名、正在跑的入口、通知铃和检查器开关。不拥有通知列表怎么来。App 把它放进顶栏。
 
 import { useEffect, useRef, useState } from "react";
-import { Bell, Pause, Play, PanelRight } from "lucide-react";
+import { Bell, PanelRight } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Tooltip } from "../components/ui/tooltip";
@@ -16,7 +16,7 @@ import TextType from "../components/TextType";
 
 /**
  * Titlebar 没有标题时不显示标题按钮。有 runningThreads 时用 RunningHub，否则有 runningCount 才显示数字，窄屏藏起数字。Escape 放弃重命名，不提交。
- * props 读取 title、renameTick、onPause、paused、runningThreads、onSelectRunning 等，调用 onRename。
+ * props 读取 title、renameTick、runningThreads、onSelectRunning 等，调用 onRename。
  */
 export function Titlebar(props: {
   onToggleInspector: () => void;
@@ -35,8 +35,6 @@ export function Titlebar(props: {
   onResolve?: (id: string, decision: string, answer?: string) => void;
   // 待批数量一变就立刻刷新铃铛，不等下一次轮询。
   approvalCount?: number;
-  paused?: boolean;
-  onPause?: () => void;
 }) {
   const copy = useCopy();
   const [editing, setEditing] = useState(false);
@@ -142,20 +140,6 @@ export function Titlebar(props: {
       ) : null}
       <div className="h-full min-w-4 flex-1 self-stretch" data-nc="caption" aria-hidden />
       <div className="no-drag flex shrink-0 items-center gap-1">
-        {props.onPause ? (
-          <Tooltip content={props.paused ? copy.titlebar.resume : copy.titlebar.pause}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={props.paused ? copy.titlebar.resume : copy.titlebar.pause}
-              aria-pressed={!!props.paused}
-              onClick={props.onPause}
-              className={cn("shrink-0", props.paused && "bg-lift text-foreground")}
-            >
-              {props.paused ? <Play /> : <Pause />}
-            </Button>
-          </Tooltip>
-        ) : null}
         {props.runningThreads && props.onSelectRunning ? (
           <RunningHub threads={props.runningThreads} status={props.runningStatus} onSelect={props.onSelectRunning} />
         ) : props.runningCount ? (

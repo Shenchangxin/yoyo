@@ -206,7 +206,7 @@ function videoRailEntries(projects: VideoProject[], films: FilmProject[], clips:
 }
 
 /**
- * ThreadRail 去掉子代理。已归档的只在有搜索词或打开归档时留下。会话列表只在会话表面出现，并且只留 agent 通道。超过 24 条改用虚拟列表。收起状态存在 yoyo-rail-collapsed。有搜索词时不再按空间分组。视频、设置、学习、技能、Harness 和偶像各画自己的导航。macOS 左侧留 76px。窄于 799px 时点视频导航会收起栏。
+ * ThreadRail 去掉子代理。已归档的只在有搜索词或打开归档时留下。会话列表只在会话表面出现，并且只留 agent 通道。超过 24 条改用虚拟列表。收起状态存在 yoyo-rail-collapsed。有搜索词时不再按空间分组。视频、设置、学习、技能、Harness 和偶像各画自己的导航。内容顶到窗口上沿，收起按钮叠在右上角。macOS 左侧留 76px。窄于 799px 时点视频导航会收起栏。
  * props 读取 harness、fallbackActive、query、threads、showArchived、surface 等，调用 onNewIn，调用 onSelectProject，调用 onCollapse，调用 onQuery，调用 onShowArchived，展开到 ThreadRow。
  */
 export function ThreadRail(props: {
@@ -219,8 +219,6 @@ export function ThreadRail(props: {
   harness?: unknown;
   fallbackActive?: string;
   connected: boolean;
-  isolated?: boolean;
-  isolationKind?: string;
   onQuery: (q: string) => void;
   onSelect: (t: Thread) => void;
   onSelectProject?: (p: VideoProject) => void;
@@ -374,25 +372,8 @@ export function ThreadRail(props: {
     return <ThreadRow key={e.thread.id} thread={e.thread} nested={!!e.thread.parentId || (!q && !e.thread.pinned && !videoOn)} {...props} />;
   }
   return (
-    <div className="rail-shell relative flex h-full min-h-0 flex-col overflow-hidden">
+    <div className={cn("rail-shell relative flex h-full min-h-0 flex-col overflow-hidden", mac && "rail-mac")}>
     <SidebarCard className="rail-scroll-host h-full min-h-0 flex-1">
-      <div className={cn("chrome drag flex h-11 min-h-11 max-h-11 shrink-0 items-center gap-2 overflow-hidden px-3", mac && "pl-[76px]")}>
-        <YoyoMark live />
-        {props.isolated ? <span className="rounded-full bg-lift px-1.5 py-0.5 text-ui-badge text-muted">{copy.rail.isolated}</span> : props.isolationKind && props.isolationKind !== "none" ? (
-          <span className="rounded-full bg-lift px-1.5 py-0.5 text-ui-badge text-muted" title={copy.rail.isolator}>{props.isolationKind.replace(/_/g, " ")}</span>
-        ) : null}
-        <div className="h-full min-w-4 flex-1 self-stretch" data-nc="caption" aria-hidden />
-        <Tooltip content={copy.rail.collapse} side="bottom">
-          <button
-            type="button"
-            className="rail-close no-drag ml-auto grid size-7 cursor-pointer place-items-center rounded-lg text-muted transition-[background-color,color,transform] duration-200 ease-[var(--ease-out)] hover:bg-lift hover:text-foreground active:scale-[0.96]"
-            aria-label={copy.rail.collapse}
-            onClick={props.onCollapse}
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-        </Tooltip>
-      </div>
       {videoOn ? <VideoShellNav onNavigate={() => { if (window.matchMedia("(max-width: 799px)").matches) props.onCollapse(); }} /> : null}
       {props.day ? (
         <SurfaceLiveContext.Provider value={body === "home"}>
@@ -405,7 +386,7 @@ export function ThreadRail(props: {
         </SurfaceLiveContext.Provider>
       ) : null}
       {showSessions ? (
-      <div className="px-2.5 pb-2">
+      <div className="rail-top px-2.5 pb-2 pt-2">
         <Button className="h-9 w-full justify-start gap-2 rounded-xl text-ui-body" onClick={props.onNew}>
           <MessageSquarePlus className="size-4" aria-hidden />
           {copy.rail.newChat}
@@ -450,21 +431,21 @@ export function ThreadRail(props: {
       </nav>
       ) : null}
       {settingsOn ? (
-        <div className="rail-scroll-fade min-h-0 flex-1 overflow-hidden">
+        <div className="rail-top rail-scroll-fade min-h-0 flex-1 overflow-hidden">
           <SettingsRailNav />
         </div>
       ) : null}
       {body === "learn" ? (
-        <div className="rail-scroll-fade min-h-0 flex-1 overflow-auto pb-16">
+        <div className="rail-top rail-scroll-fade min-h-0 flex-1 overflow-auto pb-16 pt-2">
           <LearnRailNav />
         </div>
       ) : null}
       {body === "harness" ? (
-        <div className="rail-scroll-fade min-h-0 flex-1 overflow-auto pb-16">
+        <div className="rail-top rail-scroll-fade min-h-0 flex-1 overflow-auto pb-16 pt-2">
           <HarnessRailNav />
         </div>
       ) : null}
-      {body === "idol" ? <div ref={props.onIdolSlot} className="rail-scroll-fade flex min-h-0 flex-1 flex-col overflow-hidden pb-16" /> : null}
+      {body === "idol" ? <div ref={props.onIdolSlot} className="rail-top rail-scroll-fade flex min-h-0 flex-1 flex-col overflow-hidden pb-16" /> : null}
       {videoOn ? (
         <nav aria-label={copy.video.shellTasks} data-testid="video-rail-history" className="rail-scroll-fade flex min-h-0 flex-1 flex-col overflow-hidden px-1.5">
           <SpaceHeader
@@ -487,6 +468,19 @@ export function ThreadRail(props: {
         </nav>
       ) : null}
     </SidebarCard>
+      <div className="rail-tab-chrome pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end px-1.5">
+        <div className="chrome drag pointer-events-auto absolute inset-y-0 right-0 w-11" data-nc="caption" aria-hidden />
+        <Tooltip content={copy.rail.collapse} side="bottom">
+          <button
+            type="button"
+            className="rail-close no-drag pointer-events-auto relative z-10 grid size-6 cursor-pointer place-items-center rounded-md text-muted transition-[background-color,color,transform] duration-200 ease-[var(--ease-out)] hover:bg-lift hover:text-foreground active:scale-[0.96]"
+            aria-label={copy.rail.collapse}
+            onClick={props.onCollapse}
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+        </Tooltip>
+      </div>
       <div className="rail-dock">
         <PresenceBadge />
         <RailDock

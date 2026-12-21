@@ -145,7 +145,7 @@ export function SettingsSidebar(props: {
       )}
       aria-label={copy.settings.title}
     >
-      <div className="px-3 pb-2 pt-3">
+      <div className={cn("px-3 pb-2 pt-3", rail && "rail-top")}>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden />
           <input

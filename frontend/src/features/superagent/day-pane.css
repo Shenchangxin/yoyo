@@ -4,6 +4,32 @@
  * 数值只写在这里，组件里用类名，不再手写圆角。WorkPane.tsx 里原有的写法没有动。
  */
 
+/* 今天、任务、记忆、Buddy 的页签。轨道和下面的语音条一样高，上面离开窗口顶边。 */
+.day-tab-row {
+  height: 48px;
+  padding-top: 12px;
+}
+.day-tabs {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.day-tab:hover:not([aria-selected="true"]) {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.day-tab-on {
+  background: var(--card);
+  box-shadow:
+    0 0.5px 0.5px color-mix(in srgb, var(--foreground) 14%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+html.light .day-tabs {
+  background: color-mix(in srgb, #fff 46%, var(--sidebar));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+html.light .day-tab-on {
+  background: #fff;
+}
+
 /* 大卡片：一段完整的内容，比如一个 agent 的概况、一组设置。 */
 .day-card {
   border-radius: var(--radius-pane);
