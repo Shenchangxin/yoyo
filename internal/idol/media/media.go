@@ -1,5 +1,5 @@
 // Package media 按厂商协议调用偶像的语音合成、语音识别和生图接口。
-// 偶像的语音、识别和生图按厂商说各自的协议。OpenAI 兼容的走 /audio/speech、/audio/transcriptions、/images/generations；
+// 偶像的语音、识别和生图按厂商说各自的协议。官方 OpenAI 语音走 Realtime，其他 OpenAI 兼容地址走 /audio/speech；识别和生图走 /audio/transcriptions、/images/generations；
 // MiniMax 的语音是 /v1/t2a_v2，音频以十六进制返回；阿里云百炼的千问语音和千问生图走原生的 multimodal-generation 接口，
 // 千问识别（qwen3-asr-flash）只能经兼容模式的 chat/completions 带 input_audio 调用。把它们都当成 OpenAI 协议会直接 404。
 // 每个请求都带上下文，超时或挂断时随之取消。
@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/Shenchangxin/yoyo/internal/idol"
+	"github.com/Shenchangxin/yoyo/internal/openaivoice"
 )
 
 // RouteOpenAI、RouteMiniMax、RouteDashScope 是 Route 认出的三种厂商协议。
@@ -213,8 +214,17 @@ func Synthesize(ctx context.Context, c Speech) ([]byte, string, error) {
 	}
 }
 
-// speakOpenAI 走 OpenAI 兼容的 /audio/speech。gpt-4o 系列的语音模型认 instructions，语气提示写进去。
+// speakOpenAI 走 OpenAI 兼容的 /audio/speech。官方 OpenAI 改走 Realtime。gpt-4o 系列的语音模型认 instructions，语气提示写进去。
 func speakOpenAI(ctx context.Context, c Speech) ([]byte, string, error) {
+	if openaivoice.UseRealtime(c.Base, c.Model) {
+		instr := ""
+		if c.Cue != "" {
+			instr = "Speak " + c.Cue + "."
+		}
+		return openaivoice.Speak(ctx, openaivoice.Request{
+			Endpoint: c.Base, Key: c.Key, Model: c.Model, Voice: c.Voice, Text: c.Text, Instructions: instr,
+		})
+	}
 	model := firstNonEmpty(c.Model, "gpt-4o-mini-tts")
 	body := map[string]any{"model": model, "input": c.Text, "voice": c.Voice}
 	if c.Cue != "" && strings.Contains(model, "gpt-4o") {

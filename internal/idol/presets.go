@@ -34,24 +34,22 @@ func voice(id, label string, models ...string) ServiceVoice {
 // MiniMax 语音走 /v1/t2a_v2，千问语音和千问生图走百炼原生接口，千问识别走兼容模式的 chat/completions（见 app/idol_vendor.go）。
 // CosyVoice 的 HTTP 接口只开在业务空间地址上，这里不列。
 func buildPresets() []ServicePreset {
-	mini := []string{"gpt-4o-mini-tts"}
 	return []ServicePreset{
 		{
 			ID: "openai-speech", Name: "OpenAI", Kind: "speech", Vendor: "openai",
 			Endpoint: "https://api.openai.com/v1",
-			Models:   []string{"gpt-4o-mini-tts", "tts-1", "tts-1-hd"},
+			Models:   []string{"gpt-realtime-2.1-mini"},
 			Voices: []ServiceVoice{
 				voice("alloy", "Alloy"),
+				voice("ash", "Ash"),
+				voice("ballad", "Ballad"),
+				voice("coral", "Coral"),
 				voice("echo", "Echo"),
-				voice("fable", "Fable"),
-				voice("onyx", "Onyx"),
-				voice("nova", "Nova"),
+				voice("sage", "Sage"),
 				voice("shimmer", "Shimmer"),
-				voice("ash", "Ash", mini...),
-				voice("ballad", "Ballad", mini...),
-				voice("coral", "Coral", mini...),
-				voice("sage", "Sage", mini...),
-				voice("verse", "Verse", mini...),
+				voice("verse", "Verse"),
+				voice("marin", "Marin"),
+				voice("cedar", "Cedar"),
 			},
 		},
 		{

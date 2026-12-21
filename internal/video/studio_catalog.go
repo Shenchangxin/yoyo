@@ -245,10 +245,12 @@ func (e *Engine) PreviewVoice(voice string) (map[string]any, error) {
 func StudioVoices() []map[string]string {
 	return []map[string]string{
 		{"id": "alloy", "name": "Alloy"},
+		{"id": "coral", "name": "Coral"},
 		{"id": "echo", "name": "Echo"},
-		{"id": "fable", "name": "Fable"},
-		{"id": "onyx", "name": "Onyx"},
-		{"id": "nova", "name": "Nova"},
+		{"id": "ash", "name": "Ash"},
+		{"id": "verse", "name": "Verse"},
 		{"id": "shimmer", "name": "Shimmer"},
+		{"id": "marin", "name": "Marin"},
+		{"id": "cedar", "name": "Cedar"},
 	}
 }

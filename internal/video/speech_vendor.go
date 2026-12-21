@@ -1,4 +1,4 @@
-// speech_vendor.go 按语音连接认出厂商，走它自己的合成接口。OpenAI 兼容的走 /audio/speech；
+// speech_vendor.go 按语音连接认出厂商，走它自己的合成接口。官方 OpenAI 走 Realtime，其他 OpenAI 兼容地址走 /audio/speech；
 // MiniMax、火山引擎、通义、腾讯云、讯飞、ElevenLabs、Azure 各有各的请求格式和鉴权，不能都当成 /audio/speech。
 // 长口播按厂商一次能合成的长度按句切段，逐段合成，再拼成一条 mp3。
 
@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Shenchangxin/yoyo/internal/connection"
+	"github.com/Shenchangxin/yoyo/internal/openaivoice"
 	"github.com/coder/websocket"
 )
 
@@ -480,9 +481,13 @@ func (e *Engine) speechOnce(ctx context.Context, call speechCall, text string) (
 	default:
 		model := call.Model
 		if model == "" {
-			model = "gpt-4o-mini-tts"
+			if openaivoice.UseRealtime(call.Endpoint, model) {
+				model = openaivoice.DefaultModel
+			} else {
+				model = "gpt-4o-mini-tts"
+			}
 		}
-		return e.ttsOpenAI(call.Endpoint, call.Key, model, text, call.Voice.ID, call.Speed)
+		return e.ttsOpenAI(ctx, call.Endpoint, call.Key, model, text, call.Voice.ID, call.Speed)
 	}
 	return raw, false, err
 }

@@ -16,6 +16,7 @@ func TestCapOfModel(t *testing.T) {
 		"doubao-seedance-2-0":     CapVideo,
 		"wan3.0-video":            CapVideo,
 		"gpt-4o-mini-tts":         CapSpeech,
+		"gpt-realtime-2.1-mini":   CapSpeech,
 		"speech-2.6-hd":           CapSpeech,
 		"music-2.0":               CapMusic,
 		"music-3.0":               CapMusic,

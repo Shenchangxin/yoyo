@@ -14,8 +14,8 @@ func Templates() []Connection {
 		{
 			Name: "Claude", Vendor: "claude", Protocol: "openai-chat-completions",
 			Endpoint: "https://api.anthropic.com/v1", Capabilities: []string{CapChat},
-			Models:       []string{"claude-sonnet-4-5", "claude-opus-4-1"},
-			DefaultModel: map[string]string{CapChat: "claude-sonnet-4-5"}, Active: true, Priority: 30,
+			Models:       []string{"claude-sonnet-5-5", "claude-opus-5-5"},
+			DefaultModel: map[string]string{CapChat: "claude-sonnet-5-5"}, Active: true, Priority: 30,
 		},
 		{
 			Name: "Gemini", Vendor: "gemini", Protocol: "openai-chat-completions",
@@ -44,8 +44,8 @@ func Templates() []Connection {
 		{
 			Name: "OpenRouter", Vendor: "openrouter", Protocol: "openai-chat-completions",
 			Endpoint: "https://openrouter.ai/api/v1", Capabilities: []string{CapChat},
-			Models:       []string{"anthropic/claude-sonnet-4.5", "openai/gpt-4.1"},
-			DefaultModel: map[string]string{CapChat: "anthropic/claude-sonnet-4.5"}, Active: true,
+			Models:       []string{"anthropic/claude-sonnet-5.5", "openai/gpt-4.1"},
+			DefaultModel: map[string]string{CapChat: "anthropic/claude-sonnet-5.5"}, Active: true,
 		},
 		{
 			Name: "Seedream", Vendor: "volcengine", Protocol: "volcengine-ark-seedream",
@@ -140,8 +140,8 @@ func Templates() []Connection {
 		{
 			Name: "OpenAI Speech", Vendor: "openai", Protocol: "openai-audio",
 			Endpoint: "https://api.openai.com", Capabilities: []string{CapSpeech},
-			Models:       []string{"gpt-4o-mini-tts", "tts-1-hd", "tts-1"},
-			DefaultModel: map[string]string{CapSpeech: "gpt-4o-mini-tts"}, Active: true, Priority: 30,
+			Models:       []string{"gpt-realtime-2.1-mini"},
+			DefaultModel: map[string]string{CapSpeech: "gpt-realtime-2.1-mini"}, Active: true, Priority: 30,
 		},
 		{
 			Name: "MiniMax Speech", Vendor: "minimax", Protocol: "minimax-t2a",

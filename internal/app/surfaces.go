@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Shenchangxin/yoyo/internal/connection"
 	"github.com/Shenchangxin/yoyo/internal/inbox"
+	"github.com/Shenchangxin/yoyo/internal/openaivoice"
 	"github.com/Shenchangxin/yoyo/internal/pages"
 	"github.com/Shenchangxin/yoyo/internal/profile"
 	"github.com/Shenchangxin/yoyo/internal/schedule"
@@ -435,8 +437,8 @@ func (a *App) VoiceTranscribe(filename string, audio []byte) (string, error) {
 	return strings.TrimSpace(out.Text), nil
 }
 
-// VoiceSpeak 把文本 POST 到 /audio/speech，声音固定 alloy。模型空则用 gpt-4o-mini-tts。响应体最多读 8 MiB。
-// text 先 TrimSpace，空串则返回错误，否则作为 input 发给 /audio/speech。
+// VoiceSpeak 朗读一段文本，声音固定 alloy。官方 OpenAI 走 Realtime；其他地址 POST /audio/speech，模型空则用 gpt-4o-mini-tts。响应体最多读 8 MiB。
+// text 先 TrimSpace，空串则返回错误。
 func (a *App) VoiceSpeak(text string) ([]byte, string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -445,6 +447,11 @@ func (a *App) VoiceSpeak(text string) ([]byte, string, error) {
 	endpoint, key, model, err := a.speechCreds()
 	if err != nil {
 		return nil, "", err
+	}
+	if openaivoice.UseRealtime(endpoint, model) {
+		return openaivoice.Speak(context.Background(), openaivoice.Request{
+			Endpoint: endpoint, Key: key, Model: model, Voice: "alloy", Text: text,
+		})
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"model": firstNonEmpty(model, "gpt-4o-mini-tts"),

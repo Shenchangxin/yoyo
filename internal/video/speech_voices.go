@@ -16,14 +16,14 @@ type speechVoice struct {
 var speechVoiceCatalog = map[string][]speechVoice{
 	"openai": {
 		{"alloy", "Alloy · 中性", true},
-		{"nova", "Nova · 女声", true},
-		{"shimmer", "Shimmer · 明亮女声", true},
 		{"coral", "Coral · 温暖女声", true},
+		{"shimmer", "Shimmer · 明亮女声", true},
 		{"sage", "Sage · 沉静女声", true},
+		{"marin", "Marin · 女声", true},
 		{"echo", "Echo · 男声", false},
-		{"onyx", "Onyx · 低沉男声", false},
-		{"fable", "Fable · 英式男声", false},
 		{"ash", "Ash · 男声", false},
+		{"verse", "Verse · 男声", false},
+		{"cedar", "Cedar · 男声", false},
 	},
 	"minimax": {
 		{"presenter_female", "女主持人", true},
@@ -127,7 +127,7 @@ var speechVendorNames = map[string]string{
 	"edge":       "本机 edge-tts",
 }
 
-// knownVoice 在所有目录里找这个 id，找到时返回声音和它所在的路由。
+// knownVoice 在所有目录里找这个 id，找到时返回声音和它所在的路由。官方 OpenAI 已不再提供的 nova、onyx、fable 仍按原来的性别认出来，方便旧工程换到别家。
 func knownVoice(id string) (speechVoice, string, bool) {
 	id = strings.TrimSpace(id)
 	for route, list := range speechVoiceCatalog {
@@ -136,6 +136,14 @@ func knownVoice(id string) (speechVoice, string, bool) {
 				return v, route, true
 			}
 		}
+	}
+	switch id {
+	case "nova":
+		return speechVoice{ID: "nova", Name: "Nova · 女声", Female: true}, "openai", true
+	case "onyx":
+		return speechVoice{ID: "onyx", Name: "Onyx · 低沉男声", Female: false}, "openai", true
+	case "fable":
+		return speechVoice{ID: "fable", Name: "Fable · 英式男声", Female: false}, "openai", true
 	}
 	return speechVoice{}, "", false
 }

@@ -104,8 +104,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: "Claude",
     region: "global",
     baseUrl: "https://api.anthropic.com/v1",
-    model: "claude-sonnet-4-5",
-    models: ["claude-sonnet-4-5", "claude-opus-4-1"],
+    model: "claude-sonnet-5-5",
+    models: ["claude-sonnet-5-5", "claude-opus-5-5"],
     hint: "Needs an OpenAI-compatible gateway, or use OpenRouter.",
   },
   {
@@ -161,8 +161,8 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: "OpenRouter",
     region: "global",
     baseUrl: "https://openrouter.ai/api/v1",
-    model: "anthropic/claude-sonnet-4.5",
-    models: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-flash"],
+    model: "anthropic/claude-sonnet-5.5",
+    models: ["anthropic/claude-sonnet-5.5", "openai/gpt-4.1", "google/gemini-2.5-flash"],
   },
   {
     id: "azure",

@@ -11,23 +11,23 @@ import (
 // TestPlanTopicFilm 锁住教程、热榜、故事、随手记和科普各自的模板、时长和声音。
 func TestPlanTopicFilm(t *testing.T) {
 	how := planTopicFilm(Topic{Title: "三步教程：怎么煮面", SourcePlatform: "xhs", Note: "水面要宽"})
-	if how.TemplateID != "howto" || how.Duration != 45 || how.Voice != "onyx" || how.Brief != "水面要宽" {
+	if how.TemplateID != "howto" || how.Duration != 45 || how.Voice != "ash" || how.Brief != "水面要宽" {
 		t.Fatalf("%+v", how)
 	}
 	news := planTopicFilm(Topic{Title: "今天这条热搜", SourcePlatform: "douyin", Angle: "给通勤的人"})
-	if news.TemplateID != "news-take" || news.Duration != 30 || news.Voice != "fable" || news.Audience != "给通勤的人" {
+	if news.TemplateID != "news-take" || news.Duration != 30 || news.Voice != "verse" || news.Audience != "给通勤的人" {
 		t.Fatalf("%+v", news)
 	}
 	story := planTopicFilm(Topic{Title: "一个反转故事"})
-	if story.TemplateID != "story" || story.Duration != 45 || story.Voice != "fable" {
+	if story.TemplateID != "story" || story.Duration != 45 || story.Voice != "verse" {
 		t.Fatalf("%+v", story)
 	}
 	plain := planTopicFilm(Topic{Title: "随手记"})
-	if plain.TemplateID != "ugc-hook" || plain.Voice != "nova" || plain.Audience != "会刷到这条的人" {
+	if plain.TemplateID != "ugc-hook" || plain.Voice != "coral" || plain.Audience != "会刷到这条的人" {
 		t.Fatalf("%+v", plain)
 	}
 	why := planTopicFilm(Topic{Title: "为什么天是蓝的", SourcePlatform: "zhihu"})
-	if why.TemplateID != "explainer" || why.Voice != "onyx" {
+	if why.TemplateID != "explainer" || why.Voice != "ash" {
 		t.Fatalf("%+v", why)
 	}
 }
@@ -50,10 +50,10 @@ func TestStartTopicFilmsAppliesPlan(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("rows %d", len(rows))
 	}
-	if rows[0].TemplateID != "news-take" || rows[0].TargetDuration != 30 || rows[0].Aspect != "9:16" || rows[0].Voice != "fable" {
+	if rows[0].TemplateID != "news-take" || rows[0].TargetDuration != 30 || rows[0].Aspect != "9:16" || rows[0].Voice != "verse" {
 		t.Fatalf("news %+v", rows[0])
 	}
-	if rows[1].TemplateID != "howto" || rows[1].TargetDuration != 45 || rows[1].Voice != "onyx" || rows[1].Brief != "水面要宽" || rows[1].Storyboard.Fit != "cover" {
+	if rows[1].TemplateID != "howto" || rows[1].TargetDuration != 45 || rows[1].Voice != "ash" || rows[1].Brief != "水面要宽" || rows[1].Storyboard.Fit != "cover" {
 		t.Fatalf("howto %+v", rows[1])
 	}
 	for _, row := range rows {

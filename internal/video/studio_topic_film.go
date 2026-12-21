@@ -40,11 +40,11 @@ func planTopicFilm(t Topic) topicFilmPlan {
 	voice := "alloy"
 	switch tpl.Tone {
 	case "energetic":
-		voice = "nova"
+		voice = "coral"
 	case "professional":
-		voice = "onyx"
+		voice = "ash"
 	case "storytelling":
-		voice = "fable"
+		voice = "verse"
 	}
 	duration := 30
 	switch templateID {

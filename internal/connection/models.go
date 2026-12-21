@@ -26,7 +26,7 @@ var imageModelNeedles = []string{
 
 // speechModelNeedles 是语音合成模型 id 里要匹配的子串。
 var speechModelNeedles = []string{
-	"tts", "speech", "voice", "seed-tts", "cosyvoice",
+	"tts", "speech", "voice", "seed-tts", "cosyvoice", "gpt-realtime",
 }
 
 // musicModelNeedles 是音乐模型 id 里要匹配的子串。

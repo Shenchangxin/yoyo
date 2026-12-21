@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Shenchangxin/yoyo/internal/openaivoice"
 	"github.com/Shenchangxin/yoyo/internal/video/cut"
 )
 
@@ -131,14 +132,20 @@ func (e *Engine) speakAudio(text, voice string, speed float64) (speechOut, error
 	return speechOut{}, fmt.Errorf("到 设置 → 生成 里启用语音账号，或安装 edge-tts。%v", edgeErr)
 }
 
-// ttsOpenAI 按 OpenAI 语音接口要音频。带了语速且对方回 400 或 422 时，去掉语速再要一次，并标明语速被忽略。
+// ttsOpenAI 按 OpenAI 语音接口要音频。官方地址走 Realtime。带了语速且对方回 400 或 422 时，去掉语速再要一次，并标明语速被忽略。
 // endpoint 传给 ttsOpenAIOnce。
 // key 传给 ttsOpenAIOnce。
 // model 传给 speechPayload。
 // text 传给 speechPayload。
 // voice 传给 speechPayload。
 // speed 传给 speechPayload；speechPayloadHasSpeed 为真且 speedRejected 为真时，第二次改为 0。
-func (e *Engine) ttsOpenAI(endpoint, key, model, text, voice string, speed float64) ([]byte, bool, error) {
+func (e *Engine) ttsOpenAI(ctx context.Context, endpoint, key, model, text, voice string, speed float64) ([]byte, bool, error) {
+	if openaivoice.UseRealtime(endpoint, model) {
+		raw, _, err := openaivoice.Speak(ctx, openaivoice.Request{
+			Endpoint: endpoint, Key: key, Model: model, Voice: voice, Text: text, Speed: speed,
+		})
+		return raw, false, err
+	}
 	raw, err := e.ttsOpenAIOnce(endpoint, key, speechPayload(model, text, voice, speed))
 	if err == nil {
 		return raw, false, nil

@@ -39,36 +39,34 @@ func TestSameEndpointIgnoresOnlyV1(t *testing.T) {
 	}
 }
 
-// TestVoicesFollowTheModel 锁住 tts-1 不提供 verse 和 ash，gpt-4o-mini-tts 提供 verse，tts-1-hd 提供 alloy。
+// TestVoicesFollowTheModel 锁住官方 OpenAI 语音提供 verse 和 marin，不提供已下线的 nova。
 func TestVoicesFollowTheModel(t *testing.T) {
 	p, ok := Preset("openai-speech")
 	if !ok {
 		t.Fatal("missing openai speech preset")
 	}
-	for _, v := range VoicesFor(p, "tts-1") {
-		if v.ID == "verse" || v.ID == "ash" {
-			t.Fatalf("tts-1 must not offer %s", v.ID)
-		}
+	if !voiceKnown(p, "gpt-realtime-2.1-mini", "verse") {
+		t.Fatal("gpt-realtime-2.1-mini should offer verse")
 	}
-	if !voiceKnown(p, "gpt-4o-mini-tts", "verse") {
-		t.Fatal("gpt-4o-mini-tts should offer verse")
+	if !voiceKnown(p, "gpt-realtime-2.1-mini", "marin") {
+		t.Fatal("gpt-realtime-2.1-mini should offer marin")
 	}
-	if !voiceKnown(p, "tts-1-hd", "alloy") {
-		t.Fatal("tts-1-hd should offer alloy")
+	if voiceKnown(p, "gpt-realtime-2.1-mini", "nova") {
+		t.Fatal("realtime speech must not offer nova")
 	}
 }
 
-// TestApplyClampsVoiceToTheModel 锁住 openai-speech 配 tts-1 时，verse 会被收成该模型列表里的第一项 alloy，端点写成目录地址。
+// TestApplyClampsVoiceToTheModel 锁住 openai-speech 仍记着 tts-1 时，模型收成目录第一项，nova 收成 alloy，端点写成目录地址。
 func TestApplyClampsVoiceToTheModel(t *testing.T) {
 	got := ApplyServicePresets(Services{
 		SpeechProvider: "openai-speech",
 		SpeechModel:    "tts-1",
-		SpeechVoice:    "verse",
+		SpeechVoice:    "nova",
 	})
 	if got.SpeechBaseURL != "https://api.openai.com/v1" {
 		t.Fatalf("endpoint %q", got.SpeechBaseURL)
 	}
-	if got.SpeechModel != "tts-1" || got.SpeechVoice != "alloy" {
+	if got.SpeechModel != "gpt-realtime-2.1-mini" || got.SpeechVoice != "alloy" {
 		t.Fatalf("model %q voice %q", got.SpeechModel, got.SpeechVoice)
 	}
 }
@@ -88,12 +86,12 @@ func TestApplyKeepsACustomEndpoint(t *testing.T) {
 
 // TestInferKnownPresetAndKeepPrivateModel 锁住已知端点加目录里的模型会填上供应商 id，私有模型和克隆音色保持自定义，只给 MiniMax 根地址时补上目录里的第一项模型和音色。
 func TestInferKnownPresetAndKeepPrivateModel(t *testing.T) {
-	known := InferProviders(Services{SpeechBaseURL: "https://api.openai.com", SpeechModel: "tts-1", SpeechVoice: "nova"})
+	known := InferProviders(Services{SpeechBaseURL: "https://api.openai.com", SpeechModel: "gpt-realtime-2.1-mini", SpeechVoice: "coral"})
 	if known.SpeechProvider != "openai-speech" {
 		t.Fatalf("provider %q", known.SpeechProvider)
 	}
 	full := NormalizeServices(known)
-	if full.SpeechBaseURL != "https://api.openai.com/v1" || full.SpeechVoice != "nova" {
+	if full.SpeechBaseURL != "https://api.openai.com/v1" || full.SpeechVoice != "coral" {
 		t.Fatalf("%+v", full)
 	}
 
@@ -101,7 +99,7 @@ func TestInferKnownPresetAndKeepPrivateModel(t *testing.T) {
 	if private.SpeechProvider != "" {
 		t.Fatalf("private model should stay custom, got %q", private.SpeechProvider)
 	}
-	cloned := InferProviders(Services{SpeechBaseURL: "https://api.openai.com", SpeechModel: "gpt-4o-mini-tts", SpeechVoice: "my-clone"})
+	cloned := InferProviders(Services{SpeechBaseURL: "https://api.openai.com", SpeechModel: "gpt-realtime-2.1-mini", SpeechVoice: "my-clone"})
 	if cloned.SpeechProvider != "" {
 		t.Fatalf("cloned voice should stay custom, got %q", cloned.SpeechProvider)
 	}
