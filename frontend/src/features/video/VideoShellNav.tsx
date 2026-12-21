@@ -101,7 +101,7 @@ export function VideoShellNav(props: { layout?: "rail" | "bar"; onNavigate?: () 
   }
 
   return (
-    <nav aria-label={copy.video.shell} data-testid="video-shell-nav" className="relative shrink-0 px-1.5 pb-1">
+    <nav aria-label={copy.video.shell} data-testid="video-shell-nav" className="rail-top relative shrink-0 px-1.5 pb-1 pt-1">
       <div className="px-2.5 pb-1 pt-1.5 text-ui-caption font-medium text-muted">{copy.video.shell}</div>
       {PRIMARY.map(row)}
       <div className="mx-2 my-1.5 h-px bg-border" />

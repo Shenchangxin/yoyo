@@ -61,10 +61,8 @@ import { IdolStage } from "./features/idol/IdolStage";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "./components/ui/sheet";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
-import { Kbd } from "./components/ui/kbd";
 import { browserSurface } from "./lib/chrome";
-import { ChevronLeft, PanelLeft, Search, X } from "lucide-react";
-import { DEFAULT_KEYMAP, displayShortcut } from "./lib/keymap";
+import { ChevronLeft, PanelLeft, X } from "lucide-react";
 import { isMac } from "./lib/chrome";
 import { displayTitle } from "./lib/display-title";
 import { recentWorkspaces, joinWorkspace, sessionFsRoot } from "./lib/workspace";
@@ -673,8 +671,15 @@ function WorkstationApp() {
           />
         )}
         {ws.health.paused ? (
-          <div className="border-b border-line/50 bg-lift px-4 py-1.5 text-ui-footnote text-muted" data-testid="pause-banner">
-            {copy.pause.banner}
+          <div className="flex items-center gap-3 border-b border-line/50 bg-lift px-4 py-1.5 text-ui-footnote text-muted" data-testid="pause-banner">
+            <span className="min-w-0 flex-1">{copy.pause.banner}</span>
+            <button
+              type="button"
+              className="shrink-0 text-ui-caption font-medium text-foreground underline"
+              onClick={() => { void api.setPaused(false).then(() => ws.refresh()); }}
+            >
+              {copy.pause.resume}
+            </button>
           </div>
         ) : null}
         {ws.active?.pageId && !paging && !studioDesk && !talkDesk ? (
@@ -890,8 +895,6 @@ function WorkstationApp() {
       harness={ws.harness}
       fallbackActive={ws.health.harness}
       connected={ws.health.ok}
-      isolated={ws.health.isolated}
-      isolationKind={ws.health.isolationKind}
       showArchived={ws.showArchived}
       onShowArchived={ws.setShowArchived}
       onQuery={ws.setQuery}
@@ -1026,16 +1029,6 @@ function WorkstationApp() {
           {copy.dock.chat}
         </Button>
       ) : null}
-      <button
-        type="button"
-        className="no-drag mr-0.5 inline-flex size-8 items-center justify-center rounded-lg text-muted transition-[background-color,color] duration-200 ease-[var(--ease-out)] hover:bg-lift hover:text-foreground sm:w-auto sm:px-1.5"
-        onClick={() => ws.setPalette(true)}
-        aria-label={copy.rail.jump}
-        title={copy.rail.jump}
-      >
-        <Search className="size-4 sm:hidden" aria-hidden />
-        <span className="hidden sm:inline-flex"><Kbd>{displayShortcut(DEFAULT_KEYMAP.palette)}</Kbd></span>
-      </button>
       <UpdateButton />
     </>
   );
@@ -1073,8 +1066,6 @@ function WorkstationApp() {
               onSelectRunning={(t) => ws.openThread(t)}
               renameTick={ws.renameTick}
               onToggleInspector={() => ws.setInspector((v) => !v)}
-              paused={!!ws.health.paused}
-              onPause={() => { void api.setPaused(!ws.health.paused).then(() => ws.refresh()); }}
               onRename={() => {}}
             />
         )
@@ -1083,8 +1074,6 @@ function WorkstationApp() {
               inspector={ws.inspector}
               hideInspector={agent && !popout}
               hideInbox={dayInRail && showRail}
-              paused={!!ws.health.paused}
-              onPause={() => { void api.setPaused(!ws.health.paused).then(() => ws.refresh()); }}
               title={home || (ws.surface === "agent" && !popout) ? "" : (ws.active ? displayTitle(ws.active.title, copy.rail.untitled) : copy.rail.newChat)}
               runningCount={Object.values(ws.running).filter(Boolean).length}
               runningThreads={ws.threads.filter((t) => ws.running[t.id])}
@@ -1284,6 +1273,7 @@ function WorkstationApp() {
             onDiff={ws.refreshDiff}
             onAbout={async () => { ws.setAboutInfo(await api.about().catch(() => ({}))); ws.setAboutOpen(true); }}
             onQuit={ws.requestQuit}
+            paused={!!ws.health.paused}
             onRunSuite={() => { void ws.runHarbor("suite"); }}
             onRunCycle={() => { void ws.runEvolve(); }}
             onRunOverlay={() => { void ws.runOverlay(); }}

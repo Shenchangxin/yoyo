@@ -30,6 +30,7 @@ import { needItems, type NeedItem } from "./needs-model";
 import { actionLabel, briefLayout, briefProgress, cardHandled, checkedCount, itemKey, shortKicker } from "./brief-board";
 import { briefDay, briefPrompt, briefStorageKey, BRIEF_PREFS_KEY, defaultBriefPrefs, dueDelta, filterItems, groupRows, itemSections, memoryFolderRows, memoryForgettable, memoryOrigin, memoryPast, memoryPortrait, memoryTouched, offerSlot, parseBriefPrefs, refStatus, serializeStoredBrief, spokenBrief, tasksBadge, unseenSuggestions, wouldAccept, type BriefCard, type BriefPhrases, type BriefSlot, type BriefPrefs, type MemoryFolder, type MemoryRow, type MorningBrief, type TaskItem, type TaskSection } from "./work-model";
 import { BriefVoice } from "./BriefVoice";
+import "./day-pane.css";
 import { BRIEF_PREFS_EVENT, type ProactiveLevel } from "../../lib/proactive";
 import { DayScroll } from "./DayScroll";
 import { buddyScrollKey, readPaneRoute, writePaneRoute } from "../../lib/pane-place";
@@ -230,8 +231,8 @@ export function WorkPane(props: {
 
   return (
     <div data-testid="work-pane" className="no-drag flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-transparent text-foreground">
-      <div className="flex h-12 shrink-0 items-center justify-center overflow-hidden px-3">
-        <div role="tablist" aria-label={copy.work.title} className="flex max-w-full flex-nowrap items-center justify-center gap-0.5 overflow-x-auto rounded-full border border-border/60 bg-lift/75 p-1">
+      <div className="day-tab-row flex shrink-0 items-center justify-center overflow-hidden px-2.5">
+        <div role="tablist" aria-label={copy.work.title} className="day-tabs flex h-9 max-w-full flex-nowrap items-center justify-center gap-px overflow-x-auto rounded-full p-0.5">
           {tabs.map((item) => {
             const on = tab === item.id;
             return (
@@ -242,16 +243,14 @@ export function WorkPane(props: {
                 aria-selected={on}
                 data-testid={`work-tab-${item.id}`}
                 className={cn(
-                  "relative flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-ui-body font-medium transition-colors duration-200 ease-[var(--ease-out)]",
+                  "day-tab relative flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-ui-body font-medium tracking-[-0.01em] transition-colors duration-200 ease-[var(--ease-out)]",
                   on ? "text-foreground" : "text-muted hover:text-foreground",
                 )}
                 onClick={() => pick(item.id)}
               >
-                {on ? (
-                  <span className="absolute inset-0 rounded-full border border-border/70 bg-card shadow-[var(--shadow-card)]" />
-                ) : null}
+                {on ? <span className="day-tab-on absolute inset-0 rounded-full" /> : null}
                 <span className="relative z-10">{item.label}</span>
-                {item.count ? <span className={cn("relative z-10 tabular-nums text-ui-caption", item.person ? "text-warning" : "text-muted")}>{item.count}</span> : null}
+                {item.count ? <span className={cn("relative z-10 tabular-nums text-ui-badge", item.person ? "text-warning" : "text-muted")}>{item.count}</span> : null}
               </button>
             );
           })}

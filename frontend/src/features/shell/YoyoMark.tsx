@@ -1,4 +1,4 @@
-// 本文件拥有小写 yoyo 字标和空状态用的静置印记。不拥有旁边的导航或标题。左上角传 live：启动时焦点在两个 yo 之间走一圈，悬停时再走一圈，其余时间静止。ThreadRail、BootSkeleton、SkillsWorkspace 用 YoyoMark；About 和 Transcript 用 MarkWell。
+// 本文件拥有小写 yoyo 字标和空状态用的静置印记。不拥有旁边的导航或标题。live 为真时焦点在两个 yo 之间走一圈，悬停时再走一圈，其余时间静止。ThreadRail 和 SkillsWorkspace 的空状态用 YoyoMark；About 和 Transcript 用 MarkWell。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
