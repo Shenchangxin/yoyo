@@ -112,6 +112,9 @@ func (m *Manager) launchFor(e Entry, item ItemConfig, d detection) (acp.Launch, 
 	for k, v := range extraEnv {
 		l.Env = setEnv(l.Env, k, v)
 	}
+	if e.ID == "antigravity" || agyCommand(l.Command) {
+		l.Env = withAgyAutoUpdate(l.Env)
+	}
 	if l.Command == "" {
 		return acp.Launch{}, nil, errors.New("buddy: empty command")
 	}

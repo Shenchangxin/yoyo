@@ -123,7 +123,7 @@ func (c *codexClient) prompt(ctx context.Context, text string) error {
 		}
 		return ctx.Err()
 	case <-c.proc.done:
-		return errors.New("codex exited: " + c.proc.stderr.String())
+		return takeExit(c.done, errors.New("codex exited: "+c.proc.stderr.String()))
 	}
 }
 
@@ -196,7 +196,11 @@ func (c *codexClient) request(ctx context.Context, method string, params any) (j
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.proc.done:
-		return nil, errors.New("codex exited")
+		r, err := takeReply(ch, errors.New("codex exited"))
+		if err != nil {
+			return nil, err
+		}
+		return r.result, r.err
 	}
 }
 

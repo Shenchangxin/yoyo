@@ -112,7 +112,7 @@ func (c *zcodeClient) prompt(ctx context.Context, text string) error {
 		}
 		return ctx.Err()
 	case <-c.proc.done:
-		return errors.New("zcode exited: " + c.proc.stderr.String())
+		return takeExit(c.done, errors.New("zcode exited: "+c.proc.stderr.String()))
 	}
 }
 
@@ -154,7 +154,11 @@ func (c *zcodeClient) request(ctx context.Context, method string, params any) (j
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.proc.done:
-		return nil, errors.New("zcode exited")
+		r, err := takeReply(ch, errors.New("zcode exited"))
+		if err != nil {
+			return nil, err
+		}
+		return r.result, r.err
 	case <-time.After(30 * time.Second):
 		return nil, errors.New("zcode " + method + " timeout")
 	}

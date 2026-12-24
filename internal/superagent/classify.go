@@ -4,9 +4,16 @@
 package superagent
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
+
+// subscriptionLimitRe 匹配 Claude 套餐窗口：hit your 5-hour / session / weekly limit。
+var subscriptionLimitRe = regexp.MustCompile(`\bhit your ([1-9][0-9]*-hour|session|weekly) limit\b`)
+
+// claudeLoginExpiryPhrase 是 Claude 登录到期且不能续期时的原文。
+const claudeLoginExpiryPhrase = "login reached its time limit and cannot be renewed"
 
 // Class 是一次失败接下来该怎么处理。
 type Class int
@@ -38,6 +45,18 @@ func Classify(reason string) Class {
 		return ClassNewSession
 	}
 	if strings.Contains(text, "需要登录") {
+		return ClassLogin
+	}
+	if strings.Contains(text, "套餐额度用完了") {
+		return ClassFail
+	}
+	if quotaLimit(text) {
+		return ClassFail
+	}
+	if strings.Contains(text, claudeLoginExpiryPhrase) {
+		return ClassLogin
+	}
+	if loginError(text) {
 		return ClassLogin
 	}
 	if strings.Contains(text, "content_filter") || strings.Contains(text, "content filter") {
@@ -72,6 +91,9 @@ func FailSummary(reason string) string {
 		return "网络中断，已重试。"
 	}
 	low := strings.ToLower(reason)
+	if quotaLimit(low) {
+		return "套餐额度用完了。等窗口重置后再回复继续。"
+	}
 	if strings.Contains(low, "refusal") || strings.Contains(low, "content_filter") || strings.Contains(low, "content filter") {
 		return "被安全策略拒绝。"
 	}
@@ -88,6 +110,31 @@ func FailSummary(reason string) string {
 		return "这一回合失败了"
 	}
 	return clip(reason, 200)
+}
+
+// QuotaLimit 在原因是套餐窗口用尽时为真。包在 Failed to authenticate 里也算额度，不算登录。
+func QuotaLimit(reason string) bool {
+	return quotaLimit(strings.ToLower(strings.TrimSpace(reason)))
+}
+
+func quotaLimit(text string) bool {
+	return subscriptionLimitRe.MatchString(text)
+}
+
+func loginError(text string) bool {
+	for _, part := range []string{
+		"unauthorized",
+		"not logged",
+		"authentication required",
+		"failed to authenticate",
+		"please log in",
+		"please login",
+	} {
+		if strings.Contains(text, part) {
+			return true
+		}
+	}
+	return false
 }
 
 func newSessionError(text string) bool {

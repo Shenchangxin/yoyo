@@ -480,6 +480,17 @@ func TestCancelAnswersPendingElicitation(t *testing.T) {
 	}
 }
 
+func TestRPCErrorQuotaIsNotAuth(t *testing.T) {
+	quota := &acp.RPCError{Code: acp.CodeInternalError, Message: "Failed to authenticate: You've hit your 5-hour limit"}
+	if errors.Is(quota, acp.ErrAuthRequired) {
+		t.Fatal("quota wrapped in authenticate counted as login")
+	}
+	login := &acp.RPCError{Code: acp.CodeInternalError, Message: "Failed to authenticate: this login reached its time limit and cannot be renewed"}
+	if !errors.Is(login, acp.ErrAuthRequired) {
+		t.Fatal("login expiry was not treated as auth")
+	}
+}
+
 func TestRPCErrorIncludesDataWithoutMeta(t *testing.T) {
 	err := &acp.RPCError{
 		Code:    acp.CodeInternalError,

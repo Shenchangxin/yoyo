@@ -6,6 +6,7 @@ package procgroup
 import (
 	"os/exec"
 	"sync"
+	"sync/atomic"
 )
 
 // Options 是启动方式。
@@ -25,6 +26,13 @@ type Proc struct {
 	done    chan struct{}
 	waitErr error
 	once    sync.Once
+
+	keepChildren bool
+	started      int64
+	lineageMu    sync.Mutex
+	lineage      map[int]int64
+	trackStop    chan struct{}
+	ledgerGone   atomic.Bool
 }
 
 // Start 按 opts 启动 cmd，并把它放进一个能整体结束的组。cmd 不能已经启动过。
@@ -34,10 +42,16 @@ func Start(cmd *exec.Cmd, opts Options) (*Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Proc{cmd: cmd, group: g, done: make(chan struct{})}
+	p := &Proc{cmd: cmd, group: g, done: make(chan struct{}), keepChildren: opts.KeepChildren}
 	p.noteStart()
+	if opts.KeepChildren {
+		p.lineage = map[int]int64{}
+		p.trackStop = make(chan struct{})
+		go p.trackLineage()
+	}
 	go func() {
 		p.waitErr = cmd.Wait()
+		p.stopLineage()
 		p.group.exited()
 		p.noteStop()
 		close(p.done)
@@ -82,7 +96,12 @@ func (p *Proc) Kill() error {
 	}
 	var err error
 	p.once.Do(func() {
+		p.stopLineage()
+		p.noteLineage()
 		err = p.group.kill(p.done)
+		if p.keepChildren {
+			p.reapLineage(nil)
+		}
 		p.noteStop()
 	})
 	return err
@@ -101,7 +120,10 @@ func (p *Proc) KillKeep(spare []int) error {
 	}
 	var err error
 	p.once.Do(func() {
+		p.stopLineage()
+		p.noteLineage()
 		err = p.group.killKeep(p.Pid(), keep, p.done)
+		p.reapLineage(keep)
 		p.noteStop()
 	})
 	return err

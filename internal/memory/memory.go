@@ -749,7 +749,7 @@ func operatorSource(source string) bool {
 
 var (
 	keyPrefix   = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:sk|pk|rk)-[a-z0-9_\-]{8,}`)
-	knownKey    = regexp.MustCompile(`(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.`)
+	knownKey    = regexp.MustCompile(`(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{30,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.|npm_[0-9A-Za-z]{36}|hf_(?:[A-Za-z0-9]{34}|[A-Za-z0-9]{40})|xai-[0-9A-Za-z_]{80}`)
 	assignWord  = regexp.MustCompile(`(?i)\b(?:secret|token|password|passwd|cookie|credential|api[_\- ]?key|apikey)s?\s*[:=：]\s*\S{4,}`)
 	passwordIs  = regexp.MustCompile(`(?i)\bpass(?:word|wd)\s+is\s+\S{4,}`)
 	assignHan   = regexp.MustCompile(`(?:密码|密钥|秘钥|口令|令牌)\s*(?:[:=：]|是|为)\s*\S{3,}`)

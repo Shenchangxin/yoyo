@@ -175,6 +175,32 @@ func TestRedactText(t *testing.T) {
 	if !strings.Contains(out, "boom") || !strings.Contains(out, "done") || !strings.Contains(out, `"value":"http://127.0.0.1:4321/mcp"`) {
 		t.Fatalf("over-redacted %s", out)
 	}
+	npm := "npm_" + "0123456789abcdefghijklmnopqrstuvwxyz"
+	hf := "hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH"
+	xai := "xai-" + strings.Repeat("aB3_dE6f", 10)
+	vendor := redactText("see " + npm + " " + hf + " " + xai + " npm_config_registry")
+	for _, leak := range []string{npm, hf, xai} {
+		if strings.Contains(vendor, leak) {
+			t.Errorf("leaked %s in %s", leak, vendor)
+		}
+	}
+	if !strings.Contains(vendor, "npm_config_registry") {
+		t.Fatalf("over-redacted vendor %s", vendor)
+	}
+}
+
+func TestAgyAutoUpdateDefault(t *testing.T) {
+	got := withAgyAutoUpdate([]string{"PATH=/usr/bin"})
+	if getEnv(got, "AGY_CLI_DISABLE_AUTO_UPDATE") != "true" {
+		t.Fatalf("default = %v", got)
+	}
+	kept := withAgyAutoUpdate([]string{"AGY_CLI_DISABLE_AUTO_UPDATE=false"})
+	if getEnv(kept, "AGY_CLI_DISABLE_AUTO_UPDATE") != "false" {
+		t.Fatalf("explicit false overwritten: %v", kept)
+	}
+	if !agyCommand(`C:\bin\agy.exe`) || !agyCommand("/usr/bin/antigravity") || agyCommand("/usr/bin/grok") {
+		t.Fatal("agyCommand")
+	}
 }
 
 // TestScriptEnvDropsSecrets 锁住写进终端脚本的变量只有 PATH 和加进来的非密钥变量，密钥、TERM 和系统变量都不写。

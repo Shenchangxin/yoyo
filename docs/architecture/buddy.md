@@ -1,6 +1,6 @@
 # Yoyo Buddy：外部 agent 当工人，多 agent 协作
 
-最后审阅：**2026-12-20**。
+最后审阅：**2026-12-24**。
 
 落地状态：**P0–P10 已进树，并补上对照 Multica 后该同步的 ACP 行为，以及原生工人、中途插话、套餐剩余、本地端口和 Cursor MCP 分存。** 任何支持 ACP v1 的本机 agent（Claude Code、Codex、Gemini CLI、Qwen Code、Trae、自定义命令……）都能在 Buddy 里装好、配好、登录，在线后接 yoyo 派的工单。Claude / Codex 在本机 CLI 够新时走原生协议，否则仍走 ACP 适配器。ZCode 只走原生 `app-server`。yoyo 自带工人继续是默认工人和兜底。安全规则见 [invariants.md](invariants.md) 第 21–24 条和 [threat-model.md](threat-model.md) 的 Buddy 一节；日志见 [logging.md](logging.md)。
 
@@ -100,7 +100,7 @@ PATH 上找得到的优先，也不标成「在别处找到」。桌面应用本
 
 **回合结束。** `session/prompt` 返回后先等一小段静默（期间有新更新就重新计时），再收尾，避免最后一块正文落在 `stopReason` 之后被丢掉。`end_turn` 算做完，`cancelled` 中止；`max_tokens`、`max_turn_requests`、`refusal` 和未知原因记失败。输出被截断或达到轮次上限时工单停在等人继续，人可以回复接着做。`refusal` 不重试。
 
-**审批。** `session/request_permission` 和 client fs 读写都走 `capability.Broker`，会话名 `ticket-<id>`，目录限制和 yoyo 自带工人相同：工单目录、命名目录和任务组共享目录可写，前置任务的目录只读。普通工具允许时先选 `allow_once`；危险命令照样被确定性名单挡下；审批方式为 `ask` 时每次都问人。标题是 `AskUserQuestion`，或 `allow_once` 多于一个时，这是选择题：不自动放行，也不拿第一个选项。任务页用 AskDeck 列出选项，必须等人选，10 秒空闲不会代选。跳过或拒绝时回 `reject_once`；只有整轮被取消才回 `cancelled`。`allow_always` 永不作为自动选择。一轮被取消时挂着的请求答 cancelled。
+**审批。** `session/request_permission` 和 client fs 读写都走 `capability.Broker`，会话名 `ticket-<id>`，目录限制和 yoyo 自带工人相同：工单目录、命名目录和任务组共享目录可写，前置任务的目录只读。普通工具允许时先选 `allow_once`；危险命令照样被确定性名单挡下；审批方式为 `ask` 时每次都问人。标题是 `AskUserQuestion`，或 `allow_once` 多于一个时，这是选择题：不自动放行，也不拿第一个选项。任务页用 AskDeck 列出选项，必须等人选，10 秒空闲不会代选。还没交出去的选择按 `approval.id` 留下，离开任务页再回来还能接着选；交卷或跳过之后清掉。跳过或拒绝时回 `reject_once`；只有整轮被取消才回 `cancelled`。`allow_always` 永不作为自动选择。一轮被取消时挂着的请求答 cancelled。
 
 原生工人同样走这套 Broker。Claude 的 `can_use_tool` / `control_request`、Codex 的命令和改文件审批、ZCode 的 `interaction/requestPermission` 都问人，不带 `bypassPermissions`，不自动 accept，也不开 `mode: yolo`。AskUserQuestion 和 MCP elicitation 仍走 AskDeck hold。
 
@@ -108,15 +108,15 @@ PATH 上找得到的优先，也不标成「在别处找到」。桌面应用本
 
 **日志。** 外部 agent 的更新归一化成一份 `agentloop.Session` 日志，任务页、`worker_log` 和转录行原样复用。回合内的思考块记成 reasoning，跟主会话同一开关「显示思考」；回放和回合外的思考丢掉。过程栏默认折叠，复制正文不带思考。
 
-**失败分类。** 工人失败按原因分成可重试、该新开会话、要登录、终态。限流和断线最多续接 3 次；要登录时工单停在等人登录；拒绝、内容过滤和空转不重试。任务页摘要写人能做的下一步，原始 ACP 码留在诊断日志。JSON-RPC 错误带上 `data`，对象里的 `_meta` 不写进摘要。
+**失败分类。** 工人失败按原因分成可重试、该新开会话、要登录、终态。限流和断线最多续接 3 次；要登录时工单停在等人登录；拒绝、内容过滤和空转不重试。Claude 登录到期（`login reached its time limit and cannot be renewed`）算要登录。`hit your 5-hour / session / weekly limit` 算套餐额度用尽，是终态，即使包在 `Failed to authenticate` 里也不去登录。ACP 和原生工人共用这一份分类。任务页摘要写人能做的下一步，原始 ACP 码留在诊断日志。JSON-RPC 错误带上 `data`，对象里的 `_meta` 不写进摘要。
 
-**韧性。** 进程崩溃带着 stderr 尾部（打过码）重连；单轮超过时长上限就取消；用量（上下文和花费）按 agent 报的记到工单上。复用工单目录或删 worktree 前，若旧进程树还在就短重试，超时则本轮失败并说明目录仍被占用。打开应用时先清掉主人已退出、启动时间仍匹配的残留工人。
+**韧性。** 进程崩溃带着 stderr 尾部（打过码）重连；单轮超过时长上限就取消。ACP 和原生 Claude / Codex / ZCode 都看静默：没有未完成工具时 3 分钟没有更新，还有工具没返回时 12 分钟，每 2 秒检查一次；等人批准或答题时暂停。全程没说过话的静默丢掉会话编号，已经答过的留下编号下次续接。用量（上下文和花费）按 agent 报的记到工单上。复用工单目录或删 worktree 前，若旧进程树还在就短重试，超时则本轮失败并说明目录仍被占用。打开应用时先清掉主人已退出、启动时间仍匹配的残留工人。工人停下时按活着时记下的子孙名单收掉非监听残留；Unix 上改挂到 init、Windows 上离开作业的进程也算。localhost 监听仍留下。
 
 **控制面。** `mcpserve` 只监听 `127.0.0.1`，第一次登记时才开始监听。每张工单的工人一个 Bearer token，工人关掉时撤销；只暴露这张工单的 `orchestrator_*` 工具（`orchestrator_report`、`orchestrator_reply`、`orchestrator_handback`、`orchestrator_follow`、`orchestrator_unrelated`）；外来的 `Origin` 和 `Host` 拒绝。agent 支持 HTTP MCP 时直连，token 在 `Authorization` 头里；不支持时 agent 启动 yoyo 自己当 stdio 桥（`YOYO_MCP_BRIDGE=1`），token 在桥的环境变量里。两种都不进命令行参数。
 
-**插话。** 工人声明能插话、且当前这一轮已经在跑时，任务页可以把人补充的一句注入同一轮。原生 Claude ≥ 2.1.110 在下一工具或 Stop 边界读到补充；原生 Codex ≥ 0.100.0 走 `turn/steer`。Grok、Kiro、MiniMax、Hermes 以及能安全写入受管 hook 的 Cursor / Antigravity 走各自的 ACP 扩展。版本不明或低于下限时不能插。OpenCode、ZCode、Gemini、Trae、Reasonix 和普通 ACP 仍等本轮结束后送达。技能芯片不走插话。Stop 仍是停下这一轮。插话失败码是 `turn_not_started`、`timeout`、`turn_ended`、`provider_rejected`；`turn_ended` 时这句改成 Followup，不丢。
+**插话。** 工人声明能插话、且当前这一轮已经在跑时，任务页可以把人补充的一句注入同一轮。原生 Claude ≥ 2.1.110 在下一工具或 Stop 边界读到补充；原生 Codex ≥ 0.100.0 走 `turn/steer`。Grok、Kiro、MiniMax、Hermes 以及能安全写入受管 hook 的 Cursor / Antigravity 走各自的 ACP 扩展。OpenCode ≥ 2.2.7 且握手声明 `_meta.steering.supported` 时走 `_session/steering`：这一轮出现正文、思考或工具之后才打开；只有 `injected` 算送进这一轮，`promptRequired` 表示这一轮已经结束，这句改成 Followup。版本不明或低于下限时不能插。ZCode、Gemini、Trae、Reasonix 和普通 ACP 仍等本轮结束后送达。技能芯片不走插话。Stop 仍是停下这一轮。插话失败码是 `turn_not_started`、`timeout`、`turn_ended`、`provider_rejected`；`turn_ended` 时这句改成 Followup，不丢。
 
-**套餐剩余。** Claude、Codex、Antigravity、Grok 能报套餐窗口剩余百分比、重置时间和 Codex credits。这不是 yoyo 账单，也不是任务页的上下文用量。没有快照就当未知，不显示 0%。Cursor、OpenCode、Gemini、Copilot 不报，详情里不出现空行。Claude 只收任务中的 `rate_limit_event`。Codex 任务中收更新，空闲时短拉起 app-server 读一次；API key 账户没有套餐窗口。Antigravity 用 `agy usage --output-format json`，不用 `agy -p /usage`。Grok 用 `grok usage --json`。快照在 `<YOYO_HOME>/buddies/quota.json`。Buddy 详情点开是窗口列表，不新开对话框。剩余 ≤20% 用现有注意色。
+**套餐剩余。** Claude、Codex、Antigravity、Grok 能报套餐窗口剩余百分比、重置时间和 Codex credits。这不是 yoyo 账单，也不是任务页的上下文用量。没有快照就当未知，不显示 0%。Cursor、OpenCode、Gemini、Copilot 不报，详情里不出现空行。Claude 只收任务中的 `rate_limit_event`。Codex 任务中收更新，空闲时短拉起 app-server 读一次；API key 账户没有套餐窗口。Antigravity 用 `agy usage --output-format json`，不用 `agy -p /usage`。每次拉起 `agy`（工人、版本探测、套餐探测、登录）都带 `AGY_CLI_DISABLE_AUTO_UPDATE=true`，环境里已经写了非空值时不改。Grok 用 `grok usage --json`。快照在 `<YOYO_HOME>/buddies/quota.json`。Buddy 详情点开是窗口列表，不新开对话框。剩余 ≤20% 用现有注意色。
 
 **本地端口。** 任务页列出工人拉起的 localhost 监听。活工人从账本 PID 走子孙；工人退出后，工作目录落在工单目录里的监听也算。Windows 用 `GetExtendedTcpTable`，不靠 `lsof`。连续两次扫描都在才显示。`--remote-debugging-port` 和 CDP `/json/version` 不当成可打开的页面。工人停下不杀这些服务；人可以打开或停止某一个端口。停止只结束监听进程。工单目录回收前若还有监听，先停再回收。
 
@@ -207,12 +207,12 @@ Windows 和 macOS 各跑一遍。准备：能上网；有 Claude 账号或钥匙
 | 7 | 断网 | 状态依次变成刚断开、离线（5 分钟内）；恢复网络后重新在线 |
 | 8 | 打开一个探测到思考强度的 Buddy 详情，改一项并保存，再打开 | 模型下面有思考强度；没有选项的 agent 不出现空下拉；保存后刷新仍在 |
 | 9 | 派一张外部工单，等工人发出选择题 | 任务页出现选项卡片，可点、可跳过；等 10 秒不会自己选。普通 shell 审批外观不变。今天栏「等人」能跳到这张任务 |
-| 10 | 让外部工人因上下文满、拒绝或断网失败 | 任务页失败条是人能做的下一步（上下文满了下一句会新开会话、被安全策略拒绝、网络中断已重试），主按钮仍是回复继续或去登录，不出现原始 JSON |
+| 10 | 让外部工人因上下文满、拒绝、断网、登录到期或套餐窗口用尽失败 | 任务页失败条是人能做的下一步（上下文满了下一句会新开会话、被安全策略拒绝、网络中断已重试、需要登录、套餐额度用完了），主按钮仍是回复继续或去登录，不出现原始 JSON |
 | 11 | 本机 OpenCode 低于 1.1.54 | 详情要求升级，不显示成可派工的在线 |
 | 12 | Windows 用户名超过 8 个字符时看工人环境 | `TEMP` 不含 `~` |
 | 13 | 工人跑着时杀掉 yoyo，再打开 | 旧工人进程已不在；同一工单不会双开。Windows 靠 Job Object，仍写账本 |
 | 14 | 本机若有 Claude 或 Codex CLI，派一张只读工单 | 任务页能看到过程；普通审批仍是允许一次 / 这张任务都允许 / 拒绝。没有 CLI 则记为未跑 |
-| 15 | 能插话的工人跑着时在任务页补一句 | 能插话的露出插话；OpenCode 仍是「当前步骤结束后送达」 |
+| 15 | 能插话的工人跑着时在任务页补一句 | 能插话的露出插话；OpenCode ≥ 2.2.7 且握手支持 steering 时可以插，否则仍是「当前步骤结束后送达」 |
 | 16 | 打开报过套餐的 Buddy 详情 | 有快照才出现「套餐剩余」；Cursor 详情没有这一行 |
 | 17 | 工人拉起 `python -m http.server` | 任务页能打开 localhost；工人停下不杀监听；删工单或回收目录才停 |
 | 18 | Cursor 工人缺 MCP 登录 | 详情和任务页就地给出登录命令，没有新对话框 |
@@ -220,7 +220,7 @@ Windows 和 macOS 各跑一遍。准备：能上网；有 Claude 账号或钥匙
 跑完检查：
 
 - `yoyo logs tail --component buddy` 有安装、登录和状态变化；`--component acp` 有工人打开和连接诊断。
-- 日志、Doctor 的 `buddy` 一节和支持包里搜不到任何钥匙或 token 的值。
+- 日志、Doctor 的 `buddy` 一节和支持包里搜不到任何钥匙或 token 的值。`npm_`、`hf_`、`xai-` 令牌同样打码。
 - 手机上打开 Buddy：安装、卸载、登录、退出、清缓存是禁用的；改配置要确认。
 
 ---

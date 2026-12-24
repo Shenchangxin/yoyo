@@ -22,12 +22,18 @@ var (
 	reAssign = regexp.MustCompile(`(?i)\b(YOYO_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|API_KEY|SEARCH_KEY)=([^\s]+)`)
 	// reBase64 匹配一段够长的 base64。解码后若像密钥，整段换掉。
 	reBase64 = regexp.MustCompile(`(?:[A-Za-z0-9+/]{24,}={0,2})`)
+	// reNPM 匹配 npm 访问令牌：npm_ 后面恰好 36 个字母或数字。npm_config_* 这类变量名对不上。
+	reNPM = regexp.MustCompile(`\bnpm_[0-9A-Za-z]{36}\b`)
+	// reHF 匹配 Hugging Face 用户令牌：hf_ 后面 34 或 40 个字母或数字。
+	reHF = regexp.MustCompile(`\bhf_(?:[A-Za-z0-9]{34}|[A-Za-z0-9]{40})\b`)
+	// reXAI 匹配 xAI 密钥：xai- 后面恰好 80 个字母、数字或下划线。
+	reXAI = regexp.MustCompile(`\bxai-[0-9A-Za-z_]{80}\b`)
 )
 
 // redacted 是替换后的占位文本 [REDACTED]。
 const redacted = "[REDACTED]"
 
-// Redact 抹掉 PEM、Bearer 令牌、sk- 密钥、JSON 秘密字段和环境变量赋值。空字符串原样返回。
+// Redact 抹掉 PEM、Bearer 令牌、sk- 密钥、npm/Hugging Face/xAI 令牌、JSON 秘密字段和环境变量赋值。空字符串原样返回。
 // PEM 换成占位文本加 PEM，sk- 换成占位文本加 KEY。Bearer 和赋值保留前面的名字。
 func Redact(s string) string {
 	if s == "" {
@@ -36,9 +42,17 @@ func Redact(s string) string {
 	s = rePEM.ReplaceAllString(s, redacted+" PEM")
 	s = reBearer.ReplaceAllString(s, "${1}"+redacted)
 	s = reSK.ReplaceAllString(s, redacted+" KEY")
+	s = redactVendorKeys(s)
 	s = reJSONSecret.ReplaceAllString(s, "${1}"+redacted+"${4}")
 	s = reAssign.ReplaceAllString(s, "${1}="+redacted)
 	s = reBase64.ReplaceAllStringFunc(s, redactBase64)
+	return s
+}
+
+func redactVendorKeys(s string) string {
+	s = reNPM.ReplaceAllString(s, redacted+" KEY")
+	s = reHF.ReplaceAllString(s, redacted+" KEY")
+	s = reXAI.ReplaceAllString(s, redacted+" KEY")
 	return s
 }
 
@@ -56,8 +70,9 @@ func redactBase64(blob string) string {
 	}
 	plain := string(raw)
 	marked := reSK.ReplaceAllString(plain, redacted+" KEY")
+	marked = redactVendorKeys(marked)
 	marked = reAssign.ReplaceAllString(marked, "${1}="+redacted)
-	if marked != plain || strings.Contains(plain, "sk-") || strings.Contains(strings.ToUpper(plain), "API_KEY=") {
+	if marked != plain || strings.Contains(plain, "sk-") || strings.Contains(plain, "npm_") || strings.Contains(plain, "hf_") || strings.Contains(plain, "xai-") || strings.Contains(strings.ToUpper(plain), "API_KEY=") {
 		return redacted
 	}
 	return blob

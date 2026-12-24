@@ -90,6 +90,26 @@ func TestRedactPatterns(t *testing.T) {
 	}
 }
 
+func TestRedactVendorTokens(t *testing.T) {
+	npm := "npm_" + "0123456789abcdefghijklmnopqrstuvwxyz"
+	hf34 := "hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH"
+	hf40 := "hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN"
+	xai := "xai-" + strings.Repeat("aB3_dE6f", 10)
+	in := "tok " + npm + " " + hf34 + " " + hf40 + " " + xai + " npm_config_registry=https://registry.npmjs.org hf_short xai-grok-runtime"
+	out := Redact(in)
+	for _, leak := range []string{npm, hf34, hf40, xai} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("leaked %s in %s", leak, out)
+		}
+	}
+	if !strings.Contains(out, "npm_config_registry=https://registry.npmjs.org") || !strings.Contains(out, "hf_short") || !strings.Contains(out, "xai-grok-runtime") {
+		t.Fatalf("over-redacted %s", out)
+	}
+	if strings.Contains(Redact("npm_0123456789abcdefghijklmnopqrstuvwxy"), "[REDACTED]") {
+		t.Fatal("short npm token redacted")
+	}
+}
+
 func TestRedactBase64AndKeepsName(t *testing.T) {
 	blob := "T1BFTkFJX0FQSV9LRVk9c2stc2VjcmV0LXZhbHVlLTEyMw==" // OPENAI_API_KEY=sk-secret-value-123
 	out := Redact("x " + blob + " OPENAI_API_KEY=abc")

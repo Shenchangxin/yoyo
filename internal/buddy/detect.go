@@ -324,6 +324,9 @@ func (m *Manager) versionOf(ctx context.Context, path string, args []string) str
 	}
 	l := commandFor(path, args, m.nodePath)
 	l.Env = m.baseEnv(nil)
+	if agyCommand(path) || agyCommand(l.Command) {
+		l.Env = withAgyAutoUpdate(l.Env)
+	}
 	l.Dir = dir
 	out, err := m.opts.Run(ctx, Cmd{Launch: l})
 	if err != nil && ctx.Err() != nil {

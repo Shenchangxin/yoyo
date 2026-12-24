@@ -126,7 +126,7 @@ func (c *claudeClient) prompt(ctx context.Context, text string) error {
 		}
 		return ctx.Err()
 	case <-c.proc.done:
-		return errors.New("claude exited: " + c.proc.stderr.String())
+		return takeClaudeExit(c.result, errors.New("claude exited: "+c.proc.stderr.String()))
 	}
 }
 

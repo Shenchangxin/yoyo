@@ -7,9 +7,12 @@ import {
   ASK_IDLE_MS,
   askCanIdle,
   chosenAnswer,
+  clearAskDraft,
   idleAnswer,
   parseAskCommand,
+  readAskDraft,
   recommendedPicks,
+  writeAskDraft,
 } from "../lib/ask-form";
 import { useCopy } from "../lib/i18n";
 import { cn } from "../lib/utils";
@@ -25,14 +28,20 @@ export function AskDeck({
   const copy = useCopy();
   const form = parseAskCommand(approval.command);
   const canIdle = askCanIdle(form);
-  const [index, setIndex] = useState(0);
-  const [held, setHeld] = useState(false);
+  const draft = readAskDraft(approval.id);
+  const [index, setIndex] = useState(() => draft?.index ?? 0);
+  const [held, setHeld] = useState(() => draft?.held ?? false);
   const [remain, setRemain] = useState(ASK_IDLE_MS);
-  const [picks, setPicks] = useState(() => (form.hold ? {} : recommendedPicks(form)));
-  const [free, setFree] = useState<Record<string, string>>({});
+  const [picks, setPicks] = useState(() => draft?.picks ?? (form.hold ? {} : recommendedPicks(form)));
+  const [free, setFree] = useState<Record<string, string>>(() => draft?.free ?? {});
   const done = useRef(false);
   const formRef = useRef(form);
   formRef.current = form;
+
+  useEffect(() => {
+    if (done.current) return;
+    writeAskDraft(approval.id, { index, picks, free, held });
+  }, [approval.id, index, picks, free, held]);
 
   const page = Math.min(index, Math.max(0, form.questions.length - 1));
   const question = form.questions[page];
@@ -43,6 +52,7 @@ export function AskDeck({
   function finish(answer: string) {
     if (done.current) return;
     done.current = true;
+    clearAskDraft(approval.id);
     onResolve(approval.id, "once", answer);
   }
 
@@ -158,6 +168,7 @@ export function AskDeck({
             onClick={() => {
               if (done.current) return;
               done.current = true;
+              clearAskDraft(approval.id);
               onResolve(approval.id, "deny");
             }}
           >

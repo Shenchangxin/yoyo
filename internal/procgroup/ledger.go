@@ -14,12 +14,13 @@ import (
 	"github.com/Shenchangxin/yoyo/internal/localenv"
 )
 
-// Record 是一条还在跑的工人进程。
+// Record 是一条还在跑的工人进程。Kids 是 KeepChildren 期间见过的子孙，工人退出后用来收掉改挂或离开作业的残留。
 type Record struct {
 	PID     int    `json:"pid"`
 	Started int64  `json:"started"`
 	Owner   int    `json:"owner"`
 	Dir     string `json:"dir,omitempty"`
+	Kids    []Kid  `json:"kids,omitempty"`
 }
 
 var (
@@ -42,13 +43,30 @@ func (p *Proc) noteStart() {
 	if p.cmd != nil {
 		dir = p.cmd.Dir
 	}
-	writeRecord(Record{PID: p.Pid(), Started: startTime(p.Pid()), Owner: os.Getpid(), Dir: dir})
+	p.started = startTime(p.Pid())
+	writeRecord(Record{PID: p.Pid(), Started: p.started, Owner: os.Getpid(), Dir: dir})
+}
+
+func (p *Proc) writeKids(kids []Kid) {
+	if p == nil || p.Pid() <= 0 || p.ledgerGone.Load() {
+		return
+	}
+	dir := ""
+	if p.cmd != nil {
+		dir = p.cmd.Dir
+	}
+	started := p.started
+	if started == 0 {
+		started = startTime(p.Pid())
+	}
+	writeRecord(Record{PID: p.Pid(), Started: started, Owner: os.Getpid(), Dir: dir, Kids: kids})
 }
 
 func (p *Proc) noteStop() {
 	if p == nil {
 		return
 	}
+	p.ledgerGone.Store(true)
 	removeRecord(p.Pid())
 }
 
@@ -109,25 +127,26 @@ func Sweep() {
 		if alive && rec.Started != 0 && startTime(rec.PID) != rec.Started {
 			continue
 		}
-		killLeftover(rec.PID)
+		killLeftover(rec)
 		_ = os.Remove(filepath.Join(dir, ent.Name()))
 	}
 }
 
 // killLeftover 停掉残留工人和它的子孙，留下正在听端口的进程。工人停下不杀本地服务。
-func killLeftover(pid int) {
+func killLeftover(rec Record) {
 	spare := localenv.ListenPIDs()
-	for _, kid := range descendants(pid) {
+	for _, kid := range descendants(rec.PID) {
 		if spare[kid] {
 			continue
 		}
 		killPID(kid)
 	}
-	if spare[pid] {
+	reapKids(rec.Kids, spare)
+	if spare[rec.PID] {
 		return
 	}
-	if processAlive(pid) {
-		killPID(pid)
+	if processAlive(rec.PID) {
+		killPID(rec.PID)
 	}
 }
 

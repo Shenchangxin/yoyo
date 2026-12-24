@@ -18,14 +18,15 @@ const (
 )
 
 type journal struct {
-	mu     sync.Mutex
-	sess   *agentloop.Session
-	active bool
-	turn   int
-	step   int
-	text   strings.Builder
-	calls  map[string]agentloop.ToolCall
-	order  []string
+	mu         sync.Mutex
+	sess       *agentloop.Session
+	active     bool
+	turn       int
+	step       int
+	text       strings.Builder
+	calls      map[string]agentloop.ToolCall
+	order      []string
+	onActivity func()
 }
 
 func newJournal(sess *agentloop.Session) *journal {
@@ -41,6 +42,22 @@ func (j *journal) begin(turn int) {
 	j.text.Reset()
 	j.calls = map[string]agentloop.ToolCall{}
 	j.order = nil
+}
+
+func (j *journal) noteLocked() {
+	if j.onActivity != nil {
+		j.onActivity()
+	}
+}
+
+// unfinished 是这一轮还没有结果的调用数。
+func (j *journal) unfinished() int {
+	if j == nil {
+		return 0
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.order)
 }
 
 func (j *journal) finish() {
@@ -70,6 +87,7 @@ func (j *journal) say(text string) {
 		j.text.WriteByte('\n')
 	}
 	j.text.WriteString(text)
+	j.noteLocked()
 }
 
 func (j *journal) think(text string) {
@@ -83,6 +101,7 @@ func (j *journal) think(text string) {
 		return
 	}
 	j.sess.Append(agentloop.EventReasoning, j.turn, j.step, agentloop.Reasoning{Text: text})
+	j.noteLocked()
 }
 
 func (j *journal) tool(id, name, args string) {
@@ -107,6 +126,7 @@ func (j *journal) tool(id, name, args string) {
 	j.step++
 	j.sess.Append(agentloop.EventAssistant, j.turn, j.step, agentloop.Assistant{ToolCalls: []agentloop.ToolCall{call}, Finish: "tool-calls"})
 	j.sess.Append(agentloop.EventToolCall, j.turn, j.step, call)
+	j.noteLocked()
 }
 
 func (j *journal) result(id, name, text string, isErr bool) {
@@ -128,6 +148,7 @@ func (j *journal) result(id, name, text string, isErr bool) {
 		text = text[len(text)-maxResult:]
 	}
 	j.sess.Append(agentloop.EventToolResult, j.turn, j.step, agentloop.ToolResultEvent{ID: id, Name: name, Text: text, IsError: isErr})
+	j.noteLocked()
 }
 
 func (j *journal) flushTextLocked() {
