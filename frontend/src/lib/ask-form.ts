@@ -129,3 +129,77 @@ function normalizeOptions(raw: unknown): AskOption[] {
 function textOf(v: unknown): string {
   return String(v ?? "").trim();
 }
+
+/** AskDraft 是还没交出去的提问卡状态，按 approval.id 保存。 */
+export type AskDraft = {
+  index: number;
+  picks: Record<string, string>;
+  free: Record<string, string>;
+  held: boolean;
+};
+
+const askDrafts = new Map<string, AskDraft>();
+
+function askDraftKey(id: string): string {
+  return `yoyo.askdeck.${id}`;
+}
+
+function askStorage(): Storage | null {
+  try {
+    return globalThis.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function cloneDraft(draft: AskDraft): AskDraft {
+  return { index: draft.index, picks: { ...draft.picks }, free: { ...draft.free }, held: draft.held };
+}
+
+/** readAskDraft 取出这张提问卡还没交的选择。没有或坏了就当没有。 */
+export function readAskDraft(id: string): AskDraft | undefined {
+  if (!id) return undefined;
+  const cached = askDrafts.get(id);
+  if (cached) return cloneDraft(cached);
+  const store = askStorage();
+  if (!store) return undefined;
+  try {
+    const raw = store.getItem(askDraftKey(id));
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<AskDraft>;
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const draft: AskDraft = {
+      index: Number.isFinite(parsed.index) ? Math.max(0, Number(parsed.index)) : 0,
+      picks: parsed.picks && typeof parsed.picks === "object" ? { ...parsed.picks } : {},
+      free: parsed.free && typeof parsed.free === "object" ? { ...parsed.free } : {},
+      held: parsed.held === true,
+    };
+    askDrafts.set(id, draft);
+    return cloneDraft(draft);
+  } catch {
+    return undefined;
+  }
+}
+
+/** writeAskDraft 记下这张提问卡当前的选择。 */
+export function writeAskDraft(id: string, draft: AskDraft): void {
+  if (!id) return;
+  const next = cloneDraft(draft);
+  askDrafts.set(id, next);
+  try {
+    askStorage()?.setItem(askDraftKey(id), JSON.stringify(next));
+  } catch {
+    /* 隐私模式写不进去时仍留在内存里 */
+  }
+}
+
+/** clearAskDraft 在交卷或跳过之后丢掉这张卡的草稿。 */
+export function clearAskDraft(id: string): void {
+  if (!id) return;
+  askDrafts.delete(id);
+  try {
+    askStorage()?.removeItem(askDraftKey(id));
+  } catch {
+    /* 清不掉存储时内存已经丢掉 */
+  }
+}

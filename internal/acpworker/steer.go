@@ -46,6 +46,8 @@ func (w *Worker) canSteer() bool {
 		return versionAtLeast(ver, "2026.10.14") && hooksInstallable(w.spec.Dir, filepath.Join(".cursor", "hooks.json"))
 	case "antigravity":
 		return versionAtLeast(ver, "1.4.8") && hooksInstallable(w.spec.Dir, filepath.Join(".agents", "hooks.json"))
+	case "opencode":
+		return versionAtLeast(ver, "2.2.7")
 	default:
 		return false
 	}
@@ -63,6 +65,12 @@ func (w *Worker) steerCapable() bool {
 	}
 	if (id == "cursor" || id == "antigravity") && w.client != nil && (w.hooks == nil || !w.steerOK) {
 		return false
+	}
+	if id == "opencode" {
+		if w.client != nil && !w.opencodeOK {
+			return false
+		}
+		return w.opencodeStarted && !w.opencodeEnded
 	}
 	return true
 }
@@ -157,6 +165,29 @@ func (w *Worker) inject(c *acp.Client, sid, text string) bool {
 		}
 		h.push(text)
 		return true
+	case "opencode":
+		w.mu.Lock()
+		ready := w.opencodeOK && w.opencodeStarted && !w.opencodeEnded
+		w.mu.Unlock()
+		if !ready {
+			return false
+		}
+		var out struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := c.Call(ctx, "_session/steering", map[string]any{
+			"sessionId": sid,
+			"prompt":    []map[string]any{{"type": "text", "text": text}},
+		}, &out); err != nil {
+			return false
+		}
+		if out.Outcome == "promptRequired" {
+			w.mu.Lock()
+			w.opencodeEnded = true
+			w.mu.Unlock()
+			return false
+		}
+		return out.Outcome == "injected"
 	default:
 		return false
 	}
@@ -200,6 +231,18 @@ func (w *Worker) disarmSteer() {
 	w.mu.Unlock()
 	if h != nil {
 		h.close()
+	}
+}
+
+func (w *Worker) noteOpenCode(n acp.SessionNotification, replay bool) {
+	if replay || strings.ToLower(strings.TrimSpace(w.spec.Agent)) != "opencode" {
+		return
+	}
+	switch n.Update.Kind {
+	case acp.UpdateAgentChunk, acp.UpdateThoughtChunk, acp.UpdateToolCall, acp.UpdateToolUpdate:
+		w.mu.Lock()
+		w.opencodeStarted = true
+		w.mu.Unlock()
 	}
 }
 

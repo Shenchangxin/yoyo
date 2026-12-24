@@ -11,11 +11,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 )
+
+// quotaInAuth 匹配包在 authenticate 文案里的套餐窗口。这类错误不是要重新登录。
+var quotaInAuth = regexp.MustCompile(`\bhit your ([1-9][0-9]*-hour|session|weekly) limit\b`)
 
 // maxLine 是一行 JSON-RPC 消息的上限。超过的响应行会让连接失败，通知行可以丢掉。
 var maxLine = 32 << 20
@@ -69,11 +73,16 @@ func rpcDataText(raw json.RawMessage) string {
 }
 
 // Is 让 errors.Is(err, ErrAuthRequired) 对 -32000 或消息里带 auth 的错误成立。
+// 套餐窗口用尽即使包在 authenticate 文案里也不算登录。
 func (e *RPCError) Is(target error) bool {
 	if target != ErrAuthRequired {
 		return false
 	}
-	return e.Code == CodeAuthRequired || strings.Contains(strings.ToLower(e.Message), "auth")
+	low := strings.ToLower(e.Message + " " + rpcDataText(e.Data))
+	if quotaInAuth.MatchString(low) {
+		return false
+	}
+	return e.Code == CodeAuthRequired || strings.Contains(low, "auth")
 }
 
 // message 是线上的一条 JSON-RPC 消息。请求、通知、响应共用。

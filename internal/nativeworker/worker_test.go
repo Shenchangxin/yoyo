@@ -208,6 +208,144 @@ func TestLaunchArgsHideSecretsAndBypass(t *testing.T) {
 	}
 }
 
+func TestTurnResultSurvivesImmediateExit(t *testing.T) {
+	for _, kind := range []string{"claude", "codex", "zcode"} {
+		t.Run(kind, func(t *testing.T) {
+			for i := 0; i < 20; i++ {
+				w := openFake(t, kind, "YOYO_NATIVE_EXIT=1")
+				w.Followup(agentloop.UserMessage{Text: "hello"})
+				w.WhenIdle()
+				if lastEnd(w).Kind != "completed" {
+					t.Fatalf("%s run %d ended %+v texts=%+v", kind, i, lastEnd(w), texts(w))
+				}
+				if !hasAssistant(w, kind+":") {
+					t.Fatalf("%s run %d lost the reply: %+v", kind, i, texts(w))
+				}
+				_ = w.Close()
+			}
+		})
+	}
+}
+
+func TestNativeLoginExpiryAndQuota(t *testing.T) {
+	for _, kind := range []string{"claude", "codex", "zcode"} {
+		t.Run(kind+" login", func(t *testing.T) {
+			var auth string
+			dir := t.TempDir()
+			w := Open(Config{
+				Spec: testSpec(dir, kind), Kind: kind,
+				Launch: fakeLaunch(t, kind, "YOYO_NATIVE_LOGIN=1"), CLIVersion: cliVersion(kind),
+				OnAuth: func(detail string) { auth = detail },
+			})
+			t.Cleanup(func() { _ = w.Close() })
+			w.Followup(agentloop.UserMessage{Text: "hi"})
+			w.WhenIdle()
+			if lastEnd(w).Reason != superagent.ReasonAuthRequired {
+				t.Fatalf("login end %+v auth=%q", lastEnd(w), auth)
+			}
+			if auth == "" {
+				t.Fatal("OnAuth was not called")
+			}
+		})
+		t.Run(kind+" quota", func(t *testing.T) {
+			var auth string
+			dir := t.TempDir()
+			w := Open(Config{
+				Spec: testSpec(dir, kind), Kind: kind,
+				Launch: fakeLaunch(t, kind, "YOYO_NATIVE_QUOTA=1"), CLIVersion: cliVersion(kind),
+				OnAuth: func(detail string) { auth = detail },
+			})
+			t.Cleanup(func() { _ = w.Close() })
+			w.Followup(agentloop.UserMessage{Text: "hi"})
+			w.WhenIdle()
+			end := lastEnd(w)
+			if end.Kind != "error" || superagent.Classify(end.Reason) != superagent.ClassFail || !superagent.QuotaLimit(end.Reason) {
+				t.Fatalf("quota end %+v", end)
+			}
+			if auth != "" {
+				t.Fatalf("quota called OnAuth: %q", auth)
+			}
+		})
+	}
+}
+
+func withQuiet(t *testing.T, model, tool, tick time.Duration) {
+	t.Helper()
+	oldModel, oldTool, oldTick := quietModel, quietTool, quietTick
+	quietModel, quietTool, quietTick = model, tool, tick
+	t.Cleanup(func() { quietModel, quietTool, quietTick = oldModel, oldTool, oldTick })
+}
+
+func TestNativeStallDropsASilentSession(t *testing.T) {
+	withQuiet(t, 200*time.Millisecond, time.Minute, 20*time.Millisecond)
+	for _, kind := range []string{"claude", "codex", "zcode"} {
+		t.Run(kind, func(t *testing.T) {
+			var pointers []string
+			dir := t.TempDir()
+			spec := testSpec(dir, kind)
+			spec.OnPointer = func(id string) { pointers = append(pointers, id) }
+			w := Open(Config{
+				Spec: spec, Kind: kind,
+				Launch: fakeLaunch(t, kind, "YOYO_NATIVE_HOLD=1"), CLIVersion: cliVersion(kind),
+			})
+			t.Cleanup(func() { _ = w.Close() })
+			w.Followup(agentloop.UserMessage{Text: "卡住"})
+			w.WhenIdle()
+			if lastEnd(w).Kind != "error" || lastEnd(w).Reason != errStalled.Error() {
+				t.Fatalf("%s stall end %+v", kind, lastEnd(w))
+			}
+			if len(pointers) == 0 || pointers[len(pointers)-1] != "" {
+				t.Fatalf("%s pointers = %v, want silent session dropped", kind, pointers)
+			}
+		})
+	}
+}
+
+func TestNativeStallKeepsASessionThatAnswered(t *testing.T) {
+	withQuiet(t, 200*time.Millisecond, time.Minute, 20*time.Millisecond)
+	w := openFake(t, "claude", "YOYO_NATIVE_SPEAK_HOLD=1")
+	w.Followup(agentloop.UserMessage{Text: "卡住"})
+	w.WhenIdle()
+	if lastEnd(w).Reason != errStalled.Error() {
+		t.Fatalf("stall end %+v", lastEnd(w))
+	}
+	if w.pointer == "" {
+		t.Fatal("answered session was dropped")
+	}
+}
+
+func TestNativeStallPausesWhileHolding(t *testing.T) {
+	withQuiet(t, 150*time.Millisecond, time.Minute, 20*time.Millisecond)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	dir := t.TempDir()
+	w := Open(Config{
+		Spec: testSpec(dir, "claude"), Kind: "claude",
+		Launch: fakeLaunch(t, "claude", "YOYO_NATIVE_ASK=1"), CLIVersion: cliVersion("claude"),
+		Approve: func(context.Context, acpworker.Approval) (bool, error) {
+			close(started)
+			<-release
+			return true, nil
+		},
+	})
+	t.Cleanup(func() { _ = w.Close() })
+	w.Followup(agentloop.UserMessage{Text: "run"})
+	select {
+	case <-started:
+	case <-time.After(8 * time.Second):
+		t.Fatal("approval was not asked")
+	}
+	time.Sleep(400 * time.Millisecond)
+	if lastEnd(w).Reason == errStalled.Error() {
+		t.Fatal("stall fired while waiting for approval")
+	}
+	close(release)
+	w.WhenIdle()
+	if lastEnd(w).Kind != "completed" {
+		t.Fatalf("after approval: %+v", lastEnd(w))
+	}
+}
+
 func TestProtocolMuteFails(t *testing.T) {
 	dir := t.TempDir()
 	w := Open(Config{

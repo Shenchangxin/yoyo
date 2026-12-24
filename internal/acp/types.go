@@ -181,6 +181,17 @@ type InitializeResponse struct {
 	AgentCapabilities AgentCapabilities `json:"agentCapabilities"`
 	AuthMethods       []AuthMethod      `json:"authMethods,omitempty"`
 	AgentInfo         *Implementation   `json:"agentInfo,omitempty"`
+	Meta              json.RawMessage   `json:"_meta,omitempty"`
+}
+
+// SteeringSupported 在握手 _meta.steering.supported 为真时为真。
+func (r InitializeResponse) SteeringSupported() bool {
+	var meta struct {
+		Steering struct {
+			Supported bool `json:"supported"`
+		} `json:"steering"`
+	}
+	return json.Unmarshal(r.Meta, &meta) == nil && meta.Steering.Supported
 }
 
 // Version 返回对方的协议版本。写成数字或数字字符串都认，认不出时为 0。

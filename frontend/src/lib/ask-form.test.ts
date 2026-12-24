@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { askCanIdle, chosenAnswer, idleAnswer, parseAskCommand, pendingAsk } from "./ask-form.ts";
+import { askCanIdle, chosenAnswer, clearAskDraft, idleAnswer, parseAskCommand, pendingAsk, readAskDraft, writeAskDraft } from "./ask-form.ts";
 import type { Approval } from "./protocol.ts";
 
 const formJSON = JSON.stringify({
@@ -85,5 +85,16 @@ describe("ask form", () => {
     assert.equal(form.questions[0].recommended, "");
     assert.equal(askCanIdle(form), false);
     assert.equal(pendingAsk([{ id: "q", action: "ask_user", command: JSON.stringify(form), path: "", level: "", sessionId: "ticket-T1" }], "ticket-T1")?.id, "q");
+  });
+
+  it("keeps unsent AskDeck answers by approval id until resolve", () => {
+    writeAskDraft("ask-1", { index: 1, picks: { direction: "no" }, free: { note: "先别改" }, held: true });
+    writeAskDraft("ask-2", { index: 0, picks: { direction: "yes" }, free: {}, held: false });
+    assert.deepEqual(readAskDraft("ask-1"), { index: 1, picks: { direction: "no" }, free: { note: "先别改" }, held: true });
+    assert.equal(readAskDraft("ask-2")?.picks.direction, "yes");
+    clearAskDraft("ask-1");
+    assert.equal(readAskDraft("ask-1"), undefined);
+    assert.equal(readAskDraft("ask-2")?.held, false);
+    clearAskDraft("ask-2");
   });
 });

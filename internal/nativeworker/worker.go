@@ -30,9 +30,16 @@ const defaultIdle = 10 * time.Minute
 
 var (
 	errTurnTimeout  = errors.New("turn timeout")
+	errStalled      = errors.New("agent stalled")
 	errWorkerClosed = errors.New("native worker is closed")
 	errProtocol     = errors.New("does not speak this protocol")
 	errResume       = errors.New("resume rejected")
+	// quietModel 是没有未完成工具时，多久没有更新就认定模型请求停了。
+	quietModel = 3 * time.Minute
+	// quietTool 是还有工具没返回时的静默上限。
+	quietTool = 12 * time.Minute
+	// quietTick 是检查静默的间隔。
+	quietTick = 2 * time.Second
 )
 
 // Config 是打开一个原生工人需要的全部输入。
@@ -66,9 +73,11 @@ type Worker struct {
 	sess *agentloop.Session
 	jr   *journal
 
-	busy    atomic.Bool
-	usedAt  atomic.Int64
-	holding atomic.Int32
+	busy     atomic.Bool
+	usedAt   atomic.Int64
+	activity atomic.Int64
+	heard    atomic.Int64
+	holding  atomic.Int32
 
 	mu      sync.Mutex
 	idle    *sync.Cond
@@ -106,6 +115,7 @@ func Open(cfg Config) *Worker {
 	w := &Worker{cfg: cfg, spec: cfg.Spec, sess: agentloop.NewSession(), pointer: strings.TrimSpace(cfg.Spec.Pointer)}
 	w.idle = sync.NewCond(&w.mu)
 	w.jr = newJournal(w.sess)
+	w.jr.onActivity = w.touchHeard
 	w.usedAt.Store(time.Now().UnixNano())
 	processes.track(w)
 	return w
@@ -297,6 +307,8 @@ func (w *Worker) runTurn(ctx context.Context, turn int, msgs []agentloop.UserMes
 }
 
 func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMessage) agentloop.TurnEnd {
+	w.heard.Store(0)
+	w.touch()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(context.Canceled)
 	if w.cfg.TurnTimeout > 0 {
@@ -304,6 +316,9 @@ func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMess
 		ctx, stop = context.WithTimeoutCause(ctx, w.cfg.TurnTimeout, errTurnTimeout)
 		defer stop()
 	}
+	done := make(chan struct{})
+	defer close(done)
+	go w.watchQuiet(ctx, cancel, done)
 	cli, err := w.ensure(ctx)
 	if err != nil {
 		return w.endFor(ctx, err)
@@ -473,6 +488,14 @@ func (w *Worker) endFor(ctx context.Context, err error) agentloop.TurnEnd {
 		if errors.Is(cause, errTurnTimeout) {
 			return agentloop.TurnEnd{Kind: "aborted", Reason: superagent.ReasonTurnTimeout}
 		}
+		if errors.Is(cause, errStalled) {
+			fresh := w.heard.Load() == 0
+			w.dropCLI()
+			if fresh {
+				w.forgetSession()
+			}
+			return agentloop.TurnEnd{Kind: "error", Reason: errStalled.Error()}
+		}
 		var cc agentloop.CancelCause
 		if errors.As(cause, &cc) {
 			return agentloop.TurnEnd{Kind: "aborted", Reason: cc.Error()}
@@ -486,7 +509,10 @@ func (w *Worker) endFor(ctx context.Context, err error) agentloop.TurnEnd {
 	if w.cfg.Redact != nil {
 		msg = w.cfg.Redact(msg)
 	}
-	if looksAuth(msg) {
+	if superagent.QuotaLimit(msg) {
+		return agentloop.TurnEnd{Kind: "error", Reason: msg}
+	}
+	if superagent.Classify(msg) == superagent.ClassLogin {
 		if w.cfg.OnAuth != nil {
 			w.cfg.OnAuth(msg)
 		}
@@ -498,9 +524,63 @@ func (w *Worker) endFor(ctx context.Context, err error) agentloop.TurnEnd {
 	return agentloop.TurnEnd{Kind: "error", Reason: msg}
 }
 
-func looksAuth(msg string) bool {
-	low := strings.ToLower(msg)
-	return strings.Contains(low, "auth") || strings.Contains(low, "login") || strings.Contains(low, "unauthorized") || strings.Contains(low, "not logged")
+func (w *Worker) watchQuiet(ctx context.Context, cancel context.CancelCauseFunc, done <-chan struct{}) {
+	tick := time.NewTicker(quietTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+			return
+		case <-tick.C:
+			if w.stalled() {
+				cancel(errStalled)
+				return
+			}
+		}
+	}
+}
+
+func (w *Worker) stalled() bool {
+	if w.holding.Load() > 0 {
+		return false
+	}
+	last := w.activity.Load()
+	if last == 0 {
+		return false
+	}
+	limit := quietModel
+	if w.jr.unfinished() > 0 {
+		limit = quietTool
+	}
+	return time.Since(time.Unix(0, last)) >= limit
+}
+
+func (w *Worker) touch() { w.activity.Store(time.Now().UnixNano()) }
+
+func (w *Worker) touchHeard() {
+	w.touch()
+	w.heard.Add(1)
+}
+
+func (w *Worker) dropCLI() {
+	w.mu.Lock()
+	cli := w.cli
+	w.cli = nil
+	w.mu.Unlock()
+	if cli != nil {
+		cli.close()
+	}
+}
+
+func (w *Worker) forgetSession() {
+	w.mu.Lock()
+	w.pointer = ""
+	w.mu.Unlock()
+	if w.spec.OnPointer != nil {
+		w.spec.OnPointer("")
+	}
 }
 
 func (w *Worker) notePointer(id string) {

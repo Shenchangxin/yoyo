@@ -83,6 +83,33 @@ func ValidEnvName(name string) bool {
 	return reEnvName.MatchString(name)
 }
 
+const agyDisableAutoUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE"
+
+// agyCommand 在路径是 Antigravity 的 agy 或 antigravity 时为真。
+func agyCommand(path string) bool {
+	base := strings.ToLower(filepathBase(path))
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return base == "agy" || base == "antigravity"
+}
+
+func filepathBase(path string) string {
+	path = strings.ReplaceAll(path, "\\", "/")
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+// withAgyAutoUpdate 给 agy 默认关掉自动更新。环境里已经有非空值时不动，人可以写成 false。
+func withAgyAutoUpdate(env []string) []string {
+	if strings.TrimSpace(getEnv(env, agyDisableAutoUpdate)) != "" {
+		return env
+	}
+	return setEnv(env, agyDisableAutoUpdate, "true")
+}
+
 // setEnv 设置或替换一个变量，名字比较不分大小写（Windows 的规矩，其他平台也不会有只差大小写的两个同名变量要传）。
 func setEnv(env []string, name, value string) []string {
 	for i, kv := range env {

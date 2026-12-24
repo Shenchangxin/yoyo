@@ -582,6 +582,31 @@ func TestWorkerCrashReconnectsAndLoads(t *testing.T) {
 	}
 }
 
+func TestWorkerLoginExpiryTellsBuddy(t *testing.T) {
+	d := scripted(acptest.Script{PromptError: &acp.RPCError{Code: acp.CodeInternalError, Message: "Failed to authenticate: this login reached its time limit and cannot be renewed"}})
+	var auth record[string]
+	w := newWorker(t, d, func(c *Config) { c.OnAuth = auth.add })
+	if end := run(w, "做"); end.Kind != "error" || end.Reason != superagent.ReasonAuthRequired {
+		t.Fatalf("turn end = %+v", end)
+	}
+	if got := auth.list(); len(got) != 1 {
+		t.Fatalf("OnAuth = %q", got)
+	}
+}
+
+func TestWorkerQuotaIsNotLogin(t *testing.T) {
+	d := scripted(acptest.Script{PromptError: &acp.RPCError{Code: acp.CodeInternalError, Message: "Failed to authenticate: You've hit your 5-hour limit"}})
+	var auth record[string]
+	w := newWorker(t, d, func(c *Config) { c.OnAuth = auth.add })
+	end := run(w, "做")
+	if end.Kind != "error" || superagent.Classify(end.Reason) != superagent.ClassFail || !superagent.QuotaLimit(end.Reason) {
+		t.Fatalf("turn end = %+v", end)
+	}
+	if got := auth.list(); len(got) != 0 {
+		t.Fatalf("quota called OnAuth: %q", got)
+	}
+}
+
 func TestWorkerAuthRequiredTellsBuddy(t *testing.T) {
 	d := scripted(acptest.Script{NeedAuth: true})
 	var auth record[string]

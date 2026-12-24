@@ -108,21 +108,24 @@ type Worker struct {
 	heard    atomic.Int64
 	holding  atomic.Int32
 
-	mu          sync.Mutex
-	idle        *sync.Cond
-	queue       []agentloop.UserMessage
-	running     bool
-	closed      bool
-	halted      bool
-	turn        int
-	client      *acp.Client
-	sid         string
-	pointer     string
-	cancel      context.CancelCauseFunc
-	timer       *time.Timer
-	steerOK     bool
-	hermesSteer bool
-	hooks       *hookRelay
+	mu              sync.Mutex
+	idle            *sync.Cond
+	queue           []agentloop.UserMessage
+	running         bool
+	closed          bool
+	halted          bool
+	turn            int
+	client          *acp.Client
+	sid             string
+	pointer         string
+	cancel          context.CancelCauseFunc
+	timer           *time.Timer
+	steerOK         bool
+	hermesSteer     bool
+	hooks           *hookRelay
+	opencodeOK      bool
+	opencodeStarted bool
+	opencodeEnded   bool
 }
 
 // Open 建一个外部工人。不启动进程，第一次 Followup 时才连接。
@@ -313,6 +316,9 @@ func (w *Worker) runTurn(ctx context.Context, turn int, msgs []agentloop.UserMes
 func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMessage) agentloop.TurnEnd {
 	w.heard.Store(0)
 	w.touch()
+	w.mu.Lock()
+	w.opencodeStarted, w.opencodeEnded = false, false
+	w.mu.Unlock()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(context.Canceled)
 	if w.cfg.TurnTimeout > 0 {
@@ -328,6 +334,9 @@ func (w *Worker) prompt(ctx context.Context, turn int, msgs []agentloop.UserMess
 		return w.endFor(ctx, err)
 	}
 	stop, err := c.Prompt(ctx, sid, promptBlocks(preface, msgs, bool(c.Caps().PromptCapabilities.Image)))
+	w.mu.Lock()
+	w.opencodeEnded = true
+	w.mu.Unlock()
 	w.settlePrompt()
 	if w.jr.spun() {
 		return agentloop.TurnEnd{Kind: "error", Reason: superagent.ReasonAgentSpin}
@@ -426,14 +435,17 @@ func (w *Worker) endFor(ctx context.Context, err error) agentloop.TurnEnd {
 	if err == nil {
 		err = errors.New("prompt failed")
 	}
-	if errors.Is(err, acp.ErrAuthRequired) {
+	reason := err.Error()
+	if superagent.QuotaLimit(reason) {
+		return agentloop.TurnEnd{Kind: "error", Reason: clipRunes(w.redact(reason), 300)}
+	}
+	if errors.Is(err, acp.ErrAuthRequired) || superagent.Classify(reason) == superagent.ClassLogin {
 		w.drop()
 		if w.cfg.OnAuth != nil {
-			w.cfg.OnAuth(w.redact(err.Error()))
+			w.cfg.OnAuth(w.redact(reason))
 		}
 		return agentloop.TurnEnd{Kind: "error", Reason: superagent.ReasonAuthRequired}
 	}
-	reason := err.Error()
 	if errors.Is(err, acp.ErrClosed) {
 		w.drop()
 		if !strings.HasPrefix(reason, "agent exited") {
@@ -507,6 +519,9 @@ func (w *Worker) connect(ctx context.Context, turn int) (*acp.Client, string, st
 		return nil, "", "", err
 	}
 	caps := c.Caps()
+	w.mu.Lock()
+	w.opencodeOK = c.Init().SteeringSupported()
+	w.mu.Unlock()
 	servers := mcpServers(caps, w.cfg.MCPURL, w.cfg.MCPToken, w.exe(), w.cfg.MCPDirect)
 	sid, how, resp, err := w.open(ctx, c, caps, servers, extraDirs(caps, w.spec))
 	if err != nil {
@@ -556,6 +571,7 @@ func (w *Worker) onUpdate(n acp.SessionNotification, replay bool) {
 		w.touchHeard()
 	}
 	w.noteCommands(n)
+	w.noteOpenCode(n, replay)
 	w.jr.update(n, replay)
 	if replay || !w.jr.consumeSpin() {
 		return

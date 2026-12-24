@@ -147,6 +147,113 @@ func TestKillKeepLeavesSpareChild(t *testing.T) {
 	killPID(grandchild)
 }
 
+func TestKillKeepReapsAfterParentExit(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), helperEnv+"=parent")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Start(cmd, Options{Hide: true, KeepChildren: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		_ = p.KillKeep(nil)
+		t.Fatal(err)
+	}
+	fields := strings.Fields(line)
+	if len(fields) != 2 || fields[0] != "child" {
+		_ = p.KillKeep(nil)
+		t.Fatalf("helper said %q", line)
+	}
+	child, _ := strconv.Atoi(fields[1])
+	if !alive(child) {
+		_ = p.KillKeep(nil)
+		t.Fatal("child did not start")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.noteLineage()
+		if _, ok := p.snapshotLineage()[child]; ok {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := p.cmd.Process.Kill(); err != nil {
+		_ = p.KillKeep(nil)
+		t.Fatal(err)
+	}
+	select {
+	case <-p.Done():
+	case <-time.After(5 * time.Second):
+		_ = p.KillKeep(nil)
+		t.Fatal("parent still running")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := p.KillKeep(nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for alive(child) {
+		if time.Now().After(deadline) {
+			killPID(child)
+			t.Fatalf("leftover child %d survived KillKeep after parent exit", child)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestKillKeepLeavesSpareAfterParentExit(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), helperEnv+"=parent")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Start(cmd, Options{Hide: true, KeepChildren: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		_ = p.KillKeep(nil)
+		t.Fatal(err)
+	}
+	fields := strings.Fields(line)
+	if len(fields) != 2 || fields[0] != "child" {
+		_ = p.KillKeep(nil)
+		t.Fatalf("helper said %q", line)
+	}
+	child, _ := strconv.Atoi(fields[1])
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.noteLineage()
+		if _, ok := p.snapshotLineage()[child]; ok {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = p.cmd.Process.Kill()
+	select {
+	case <-p.Done():
+	case <-time.After(5 * time.Second):
+		_ = p.KillKeep([]int{child})
+		killPID(child)
+		t.Fatal("parent still running")
+	}
+	if err := p.KillKeep([]int{child}); err != nil {
+		killPID(child)
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if !alive(child) {
+		t.Fatal("spare child died after parent exit")
+	}
+	killPID(child)
+}
+
 func TestForceKillOwnerStopsWorkerAndLeavesSpareChild(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), helperEnv+"=owner")

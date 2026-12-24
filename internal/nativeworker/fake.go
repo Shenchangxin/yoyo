@@ -90,6 +90,10 @@ func fakeClaude() {
 				writeJSON(map[string]any{"type": "result", "subtype": "success", "result": "picked:" + picked, "session_id": session})
 				continue
 			}
+			if fakeEnv("YOYO_NATIVE_SPEAK_HOLD") {
+				writeJSON(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "claude:working"}}}})
+				time.Sleep(30 * time.Second)
+			}
 			if fakeEnv("YOYO_NATIVE_HOLD") {
 				time.Sleep(30 * time.Second)
 			}
@@ -107,8 +111,19 @@ func fakeClaude() {
 				}
 				text = text + "|" + ctx
 			}
+			if fakeEnv("YOYO_NATIVE_LOGIN") {
+				writeJSON(map[string]any{"type": "result", "subtype": "error", "is_error": true, "error": "Failed to authenticate: this login reached its time limit and cannot be renewed", "session_id": session})
+				continue
+			}
+			if fakeEnv("YOYO_NATIVE_QUOTA") {
+				writeJSON(map[string]any{"type": "result", "subtype": "error", "is_error": true, "error": "Failed to authenticate: You've hit your 5-hour limit", "session_id": session})
+				continue
+			}
 			writeJSON(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": "claude:" + text}}}})
 			writeJSON(map[string]any{"type": "result", "subtype": "success", "result": "", "session_id": session})
+			if fakeEnv("YOYO_NATIVE_EXIT") {
+				os.Exit(0)
+			}
 		}
 	}
 }
@@ -236,6 +251,10 @@ func fakeCodex() {
 				picked := waitCodexElicit(in, 98)
 				text = "picked:" + picked
 			}
+			if fakeEnv("YOYO_NATIVE_SPEAK_HOLD") {
+				writeJSON(map[string]any{"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": map[string]any{"delta": "codex:working"}})
+				time.Sleep(30 * time.Second)
+			}
 			if fakeEnv("YOYO_NATIVE_HOLD") {
 				extra, interrupted := holdCodex(in, id)
 				if interrupted {
@@ -243,8 +262,19 @@ func fakeCodex() {
 				}
 				text = text + extra
 			}
+			if fakeEnv("YOYO_NATIVE_LOGIN") {
+				writeJSON(map[string]any{"jsonrpc": "2.0", "method": "turn/completed", "params": map[string]any{"turn": map[string]any{"id": turn, "status": "failed", "error": "Failed to authenticate: this login reached its time limit and cannot be renewed"}}})
+				continue
+			}
+			if fakeEnv("YOYO_NATIVE_QUOTA") {
+				writeJSON(map[string]any{"jsonrpc": "2.0", "method": "turn/completed", "params": map[string]any{"turn": map[string]any{"id": turn, "status": "failed", "error": "Failed to authenticate: You've hit your 5-hour limit"}}})
+				continue
+			}
 			writeJSON(map[string]any{"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": map[string]any{"delta": "codex:" + text}})
 			writeJSON(map[string]any{"jsonrpc": "2.0", "method": "turn/completed", "params": map[string]any{"turn": map[string]any{"id": turn, "status": "completed"}}})
+			if fakeEnv("YOYO_NATIVE_EXIT") {
+				os.Exit(0)
+			}
 		case "turn/steer":
 			text := codexInputText(params)
 			writeJSON(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"ok": true}})
@@ -377,11 +407,26 @@ func fakeZcode() {
 					continue
 				}
 			}
+			if fakeEnv("YOYO_NATIVE_SPEAK_HOLD") {
+				writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "assistant", "text": "zcode:working"}})
+				time.Sleep(30 * time.Second)
+			}
 			if fakeEnv("YOYO_NATIVE_HOLD") {
 				time.Sleep(30 * time.Second)
 			}
+			if fakeEnv("YOYO_NATIVE_LOGIN") {
+				writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "turn.failed", "text": "Failed to authenticate: this login reached its time limit and cannot be renewed"}})
+				continue
+			}
+			if fakeEnv("YOYO_NATIVE_QUOTA") {
+				writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "turn.failed", "text": "Failed to authenticate: You've hit your 5-hour limit"}})
+				continue
+			}
 			writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "assistant", "text": "zcode:" + text}})
 			writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "turn.completed"}})
+			if fakeEnv("YOYO_NATIVE_EXIT") {
+				os.Exit(0)
+			}
 		case "session/stop":
 			writeJSON(map[string]any{"id": id, "result": map[string]any{"ok": true}})
 			writeJSON(map[string]any{"method": "session/event", "params": map[string]any{"type": "turn.completed"}})

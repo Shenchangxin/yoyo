@@ -94,6 +94,9 @@ func TestSecretTextKeepsPlainWordsAndCatchesKeys(t *testing.T) {
 		"working on design tokens this week",
 		"keep the surprise secret until Friday",
 		"password manager is 1Password",
+		"npm_config_registry is https://registry.npmjs.org",
+		"hf_short",
+		"xai-grok-runtime",
 		"项目 my-very-long-project-name-version-2026 还在改",
 		"550e8400-e29b-41d4-a716-446655440000",
 	}
@@ -114,6 +117,10 @@ func TestSecretTextKeepsPlainWordsAndCatchesKeys(t *testing.T) {
 		"我的密码是 abc123",
 		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2ln",
 		"a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+		"npm_" + "0123456789abcdefghijklmnopqrstuvwxyz",
+		"hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH",
+		"hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN",
+		"xai-" + strings.Repeat("aB3_dE6f", 10),
 	}
 	for _, text := range dropped {
 		if !secretText(text) {

@@ -22,6 +22,8 @@ type Script struct {
 	Version int
 	// Caps 是 agentCapabilities 的原文。nil 时报 {"loadSession":true}。
 	Caps map[string]any
+	// Meta 是 initialize 的 _meta。nil 时不报。
+	Meta map[string]any
 	// AuthMethods 原样报给客户端。
 	AuthMethods []acp.AuthMethod
 	// NeedAuth 为真时，authenticate 之前 session/new 回 -32000。
@@ -148,12 +150,16 @@ func (a *Agent) onRequest(ctx context.Context, method string, params json.RawMes
 		if caps == nil {
 			caps = map[string]any{"loadSession": true}
 		}
-		return map[string]any{
+		out := map[string]any{
 			"protocolVersion":   version,
 			"agentCapabilities": caps,
 			"authMethods":       nonNil(a.script.AuthMethods),
 			"agentInfo":         map[string]any{"name": "fake", "version": "0.0.1"},
-		}, nil
+		}
+		if a.script.Meta != nil {
+			out["_meta"] = a.script.Meta
+		}
+		return out, nil
 	case "authenticate":
 		a.mu.Lock()
 		a.authed = true
