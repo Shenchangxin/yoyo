@@ -52,14 +52,14 @@ func TestStampMatchesThePinnedArchive(t *testing.T) {
 }
 
 func TestPinForMatchesLingerDistribution(t *testing.T) {
-	if Version != "0.2.5" {
+	if Version != "0.2.7" {
 		t.Fatalf("version %s", Version)
 	}
 	win, err := PinFor("windows", "amd64")
-	if err != nil || win.SHA256 != "9e847ddadae0b6f1f5fbf4851701a4506ae28f9e035ee51185e54f47c3dee1bb" || win.Bytes != 2558011 || win.Manifest != "01ed8b106e1043da1de8317bd96c562ce9c98bd60b5e073e0db977ce19b07b96" {
+	if err != nil || win.SHA256 != "b3ee75496511d7a38d226044d8657b36be7671b6402f0216b9c8d0446cb35d05" || win.Bytes != 2689888 || win.Manifest != "eb876f054578165ffc3ac3d58eb31b1ff7b16ef29d040883b9360e55d8004793" {
 		t.Fatalf("windows pin %+v %v", win, err)
 	}
-	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.5/win32-x64.tgz" {
+	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/win32-x64.tgz" {
 		t.Fatalf("windows url %v", win.URLs)
 	}
 	if win.Runtime.Python != "python/python.exe" || win.Runtime.SHA256 != "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4" {
@@ -69,12 +69,18 @@ func TestPinForMatchesLingerDistribution(t *testing.T) {
 		t.Fatalf("download bytes %d", win.DownloadBytes())
 	}
 	mac, err := PinFor("darwin", "arm64")
-	if err != nil || mac.SHA256 != "d1d7bb2119f5b63ced19b18e49309976cfcdd78877caab78a696da5f1ecc3c52" || mac.Bytes != 2558078 || mac.Manifest != "59c6b85759298a1b2dc5bf28f728a4811617140c64207b4454a0d07747d517d6" {
+	if err != nil || mac.SHA256 != "a610bb127772ad3a5e4bf5d8bd7e6ef3d73b0ab157de05b6caee903b56659c13" || mac.Bytes != 2689906 || mac.Manifest != "a2086f1f322d6b1e570030753cc4d29ca6792146b0c32dd2028158b57e1f217b" {
 		t.Fatalf("darwin pin %+v %v", mac, err)
 	}
+	if mac.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/darwin-arm64.tgz" {
+		t.Fatalf("darwin url %v", mac.URLs)
+	}
 	linux, err := PinFor("linux", "amd64")
-	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "bb2c630135bfd8e4ecd4b82fe684d9ca3a1853143fa586874ba375b8a313b34c" || linux.Bytes != 2558066 || linux.Manifest != "c709aaf2ecce94cdedb7e22e7394acbf4bcb657bb849948509a643f9185450f3" {
+	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "d9611d07ee07c7f3ba3a0f8b31fc01cfad0ad53336a16496e5aad7f0cda6c55f" || linux.Bytes != 2689884 || linux.Manifest != "13b50d6d7737f711e56d246bdd8877bf1410111934d2708106a47d2120af7137" {
 		t.Fatalf("linux pin %+v %v", linux, err)
+	}
+	if linux.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/linux-x64.tgz" {
+		t.Fatalf("linux url %v", linux.URLs)
 	}
 	if _, err := PinFor("windows", "arm64"); err == nil {
 		t.Fatal("unpinned arch should fail")
