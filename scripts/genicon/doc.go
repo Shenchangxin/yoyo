@@ -1,4 +1,4 @@
-// Command genicon 画出圆角方块上的溜溜球标记，写成 PNG、ICO 和 SVG 三种图标文件。
+// Command genicon 用同一组贝塞尔曲线生成 Yoyo 的 PNG、ICO 和 SVG 图标。
 //
-// 在仓库里用 go run 调用。它只生成图标文件，不负责安装或打包。
+// 在仓库根目录运行 go run ./scripts/genicon。
 package main

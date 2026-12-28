@@ -24,6 +24,7 @@ frontend/playwright/.cache/
 
 # Wails / build
 build/bin/
+build/darwin/Assets.car
 *.syso
 
 # Go modules (repo root only; frontend/src/vendor is committed source)
