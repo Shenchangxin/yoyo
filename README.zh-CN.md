@@ -12,7 +12,7 @@
 <div>
 <a href="https://github.com/Shenchangxin/yoyo/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/Shenchangxin/yoyo?style=flat&label=release&color=5c99d6&labelColor=1c1c1a"></a>
 <a href="https://github.com/Shenchangxin/yoyo/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/Shenchangxin/yoyo?style=flat&color=5c99d6&labelColor=1c1c1a"></a>
-<a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-5c99d6?style=flat&labelColor=1c1c1a"></a>
+<a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-5c99d6?style=flat&labelColor=1c1c1a"></a>
 <a href="https://go.dev/dl/"><img alt="go" src="https://img.shields.io/badge/go-1.26+-00ADD8?style=flat&logo=go&logoColor=white"></a>
 <a href="https://v3.wails.io"><img alt="wails" src="https://img.shields.io/badge/wails-v3-5c99d6?style=flat&labelColor=1c1c1a"></a>
 <a href="https://github.com/Shenchangxin/yoyo/releases/latest"><img alt="platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-5c99d6?style=flat&labelColor=1c1c1a"></a>
@@ -49,7 +49,7 @@ Yoyo 是一个开源的桌面超级智能体，用 Go 和 [Wails v3](https://v3.
 6. 🛡️ **写之前先问你。** 写文件和跑命令先问：一次、本对话、总是，或拒绝。改动按 hunk 审查。Plan 只提议。美元预算到顶，这一轮就停。
 7. 🧪 **先证明，再换上。** 提示词和工作手册可以自己打磨，但要先过评测，再由你换成正在使用的那一份。内核、评测器、密钥库和更新器，它改不了。
 8. 💻 **一条 Go 循环，几扇门。** 桌面、本机浏览器、命令行、同一局域网里的手机，以及飞书、钉钉、企业微信、QQ、Telegram 等消息平台。
-9. 💯 **免费开源，Apache-2.0。** 模型你自己接，密钥进本地保管库，对话不托管到别人的云上。
+9. 💯 **免费开源，MIT。** 模型你自己接，密钥进本地保管库，对话不托管到别人的云上。
 
 ## 一个窗口里的几面
 
@@ -206,7 +206,7 @@ Yoyo 是一个开源的桌面超级智能体，用 Go 和 [Wails v3](https://v3.
 | **Android** | `Yoyo-*-android.apk` | 手机端，要配合电脑上的 Yoyo 使用。见 [手机](#手机) |
 
 > [!WARNING]
-> Windows 和 Linux 安装包未签名。macOS 是 ad-hoc 签名，没有公证。Windows 若被 SmartScreen 拦住：更多信息 → 仍要运行。源码是 Apache-2.0，也可以自己编译。
+> Windows 和 Linux 安装包未签名。macOS 是 ad-hoc 签名，没有公证。Windows 若被 SmartScreen 拦住：更多信息 → 仍要运行。源码是 MIT，也可以自己编译。
 
 装好之后：
 
@@ -515,6 +515,6 @@ _你的这一天，在这一个窗口里。写之前先问你。新的干活方�
 
 <br>
 
-[Apache License 2.0](LICENSE)
+[MIT License](LICENSE)
 
 </div>

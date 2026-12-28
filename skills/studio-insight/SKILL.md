@@ -1,7 +1,7 @@
 ---
 name: studio-insight
 description: Research a shorts topic with web search and write a knowledge insight onto the topic card. Use for 知识洞察, 背景检索, 为什么这个热点成立, or when a topic needs facts before scoring.
-license: Apache-2.0
+license: MIT
 allowed-tools: web_search web_fetch topic_get topic_save topic_list load_skill list_skills update_plan
 ---
 

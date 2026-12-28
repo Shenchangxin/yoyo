@@ -81,7 +81,7 @@ export const COPY: Record<Lang, Copy> = {
       download: "下载",
       github: "GitHub",
       builds: "全部安装包",
-      chips: ["Windows · macOS · Linux · Android", "模型你自己接", "Apache-2.0", "Go · Wails 3"],
+      chips: ["Windows · macOS · Linux · Android", "模型你自己接", "MIT", "Go · Wails 3"],
       shotAlt: "Yoyo 的今天。左边是晚间简报，右边是这一天的对话。",
     },
     rooms: {
@@ -203,9 +203,9 @@ export const COPY: Record<Lang, Copy> = {
       ],
       thisMachine: "这台设备",
       phone: "Android 是同一局域网里的手机端，要先在电脑上装好 Yoyo。",
-      note: "Windows / Linux 安装包未签名。SmartScreen 可能拦一下：更多信息 → 仍要运行。macOS 是 ad-hoc 签名，未经公证。源码 Apache-2.0，不舒服就自己编译。",
+      note: "Windows / Linux 安装包未签名。SmartScreen 可能拦一下：更多信息 → 仍要运行。macOS 是 ad-hoc 签名，未经公证。源码 MIT，不舒服就自己编译。",
     },
-    foot: { product: "产品", issues: "Issues", license: "Apache-2.0", stack: "Go · Wails" },
+    foot: { product: "产品", issues: "Issues", license: "MIT", stack: "Go · Wails" },
   },
   en: {
     meta: {
@@ -230,7 +230,7 @@ export const COPY: Record<Lang, Copy> = {
       download: "Download",
       github: "GitHub",
       builds: "All builds",
-      chips: ["Windows · macOS · Linux · Android", "Bring your own model", "Apache-2.0", "Go · Wails 3"],
+      chips: ["Windows · macOS · Linux · Android", "Bring your own model", "MIT", "Go · Wails 3"],
       shotAlt: "Yoyo’s Today. An evening brief on the left, the day’s conversation on the right.",
     },
     rooms: {
@@ -376,9 +376,9 @@ export const COPY: Record<Lang, Copy> = {
       ],
       thisMachine: "This device",
       phone: "The Android app is a client on the same LAN. Install Yoyo on a computer first.",
-      note: "Windows and Linux installers are unsigned. SmartScreen may pause on More info → Run anyway. macOS is ad-hoc signed and not notarized. The source is Apache-2.0 if you’d rather build it.",
+      note: "Windows and Linux installers are unsigned. SmartScreen may pause on More info → Run anyway. macOS is ad-hoc signed and not notarized. The source is MIT if you’d rather build it.",
     },
-    foot: { product: "Product", issues: "Issues", license: "Apache-2.0", stack: "Go · Wails" },
+    foot: { product: "Product", issues: "Issues", license: "MIT", stack: "Go · Wails" },
   },
   ja: {
     meta: {
@@ -403,7 +403,7 @@ export const COPY: Record<Lang, Copy> = {
       download: "ダウンロード",
       github: "GitHub",
       builds: "すべてのビルド",
-      chips: ["Windows · macOS · Linux · Android", "モデルは持参", "Apache-2.0", "Go · Wails 3"],
+      chips: ["Windows · macOS · Linux · Android", "モデルは持参", "MIT", "Go · Wails 3"],
       shotAlt: "Yoyo の今日。左に夜の報告、右にその日の会話。",
     },
     rooms: {
@@ -525,9 +525,9 @@ export const COPY: Record<Lang, Copy> = {
       ],
       thisMachine: "このデバイス",
       phone: "Android 版は同じ LAN の中のクライアントです。先にパソコンへ Yoyo を入れてください。",
-      note: "Windows / Linux のインストーラは未署名です。SmartScreen では「詳細情報 → 実行」が必要なことがあります。macOS は ad-hoc 署名で、公証されていません。ソースは Apache-2.0 なので、自分でビルドできます。",
+      note: "Windows / Linux のインストーラは未署名です。SmartScreen では「詳細情報 → 実行」が必要なことがあります。macOS は ad-hoc 署名で、公証されていません。ソースは MIT なので、自分でビルドできます。",
     },
-    foot: { product: "製品", issues: "Issues", license: "Apache-2.0", stack: "Go · Wails" },
+    foot: { product: "製品", issues: "Issues", license: "MIT", stack: "Go · Wails" },
   },
 };
 

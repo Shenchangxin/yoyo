@@ -1,7 +1,7 @@
 ---
 name: cut-edit
 description: Analyze a source clip and cut highlights with audio kept. Use when the operator asks to 拆解, 精剪, 切三条, or ingest a talking-head / lecture.
-license: Apache-2.0
+license: MIT
 allowed-tools: cut_get cut_ingest cut_analyze cut_propose cut_keep cut_omit cut_apply cut_extract cut_grade load_skill update_plan ask_user
 ---
 

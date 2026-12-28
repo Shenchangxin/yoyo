@@ -1,7 +1,7 @@
 ---
 name: weekly-report
 description: Produce a weekly status report as a real .docx plus a formula .xlsx. Use when the operator asks for a 周报, weekly update, or status pack.
-license: Apache-2.0
+license: MIT
 ---
 
 # Weekly report

@@ -1,7 +1,7 @@
 ---
 name: skill-creator
 description: Create or update a Yoyo skill as a SKILL.md folder with name, description, and task-specific instructions. Use when the operator asks to write, split, or revise a skill.
-license: Apache-2.0
+license: MIT
 metadata:
   short-description: Create or update a skill
 ---

@@ -1,7 +1,7 @@
 ---
 name: plan-first
 description: Keep a visible task plan with update_plan. Use for multi-step work, refactors, and anything the operator marked Plan. Not for a single-file one-liner.
-license: Apache-2.0
+license: MIT
 ---
 
 # Plan first

@@ -1,7 +1,7 @@
 ---
 name: drama-prompt-prop
 description: Write still prompts for Short drama hero props on a white seamless. Use when the operator starts the prompt stage for props.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_assets drama_save_final_prompt load_skill list_skills update_plan
 ---
 

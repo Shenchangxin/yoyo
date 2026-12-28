@@ -1,7 +1,7 @@
 ---
 name: studio-assemble
 description: Voice the bound shorts script and FFmpeg-assemble shots into an mp4 in the asset library. Use when the operator asks to 成片, 合成, speak, or export the short.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_update studio_speak studio_skip_audio studio_apply_timing studio_assemble studio_reframe studio_burnin studio_slideshow studio_wrap studio_package studio_cover studio_copy studio_preflight load_skill list_skills update_plan
 ---
 

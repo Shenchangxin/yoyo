@@ -1,7 +1,7 @@
 ---
 name: drama-script-rewriter
 description: Rewrite a novel chapter into a formatted screenplay for Short drama. Use when the operator starts the script stage or asks to turn prose into shots and dialogue.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_episode drama_save_script load_skill list_skills update_plan
 ---
 

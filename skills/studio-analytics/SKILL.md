@@ -1,7 +1,7 @@
 ---
 name: studio-analytics
 description: Open a platform analytics page and record operator-pasted reads/likes/comments onto a shorts publish log. Use for 数据, 播放量, 复盘. Yoyo does not scrape dashboards.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_publish_list studio_publish_analytics studio_publish_mark topic_get topic_save load_skill list_skills update_plan
 ---
 

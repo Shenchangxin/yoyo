@@ -1,7 +1,7 @@
 ---
 name: studio-talking-head
 description: Burn a title or script onto a CAS video. Default talking-head wrap. Use for 口播包装, 标题烧录, talking-head. Remotion is operator-installed and never in the default installer.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_wrap studio_burnin studio_remotion_status studio_remotion_install load_skill list_skills update_plan
 ---
 

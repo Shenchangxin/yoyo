@@ -12,7 +12,7 @@
 <div>
 <a href="https://github.com/Shenchangxin/yoyo/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/Shenchangxin/yoyo?style=flat&label=release&color=5c99d6&labelColor=1c1c1a"></a>
 <a href="https://github.com/Shenchangxin/yoyo/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/Shenchangxin/yoyo?style=flat&color=5c99d6&labelColor=1c1c1a"></a>
-<a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-5c99d6?style=flat&labelColor=1c1c1a"></a>
+<a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-5c99d6?style=flat&labelColor=1c1c1a"></a>
 <a href="https://go.dev/dl/"><img alt="go" src="https://img.shields.io/badge/go-1.26+-00ADD8?style=flat&logo=go&logoColor=white"></a>
 <a href="https://v3.wails.io"><img alt="wails" src="https://img.shields.io/badge/wails-v3-5c99d6?style=flat&labelColor=1c1c1a"></a>
 <a href="https://github.com/Shenchangxin/yoyo/releases/latest"><img alt="platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-5c99d6?style=flat&labelColor=1c1c1a"></a>
@@ -52,7 +52,7 @@ It is for people who want an agent on their own machine, a clear view of what it
 6. 🛡️ **It asks before it writes.** Writes and shell commands ask first: once, this chat, always, or deny. Changes are reviewed by hunk. Plan only proposes. A USD budget is a hard stop.
 7. 🧪 **Prove it first, then switch.** Prompts and the playbook can refine themselves, but only past evaluation, and only you switch the copy in use. The kernel, the evaluator, the vault, and the updater are out of its reach.
 8. 💻 **One Go loop, several doors.** Desktop, a browser on this computer, the CLI, a phone on the same LAN, and messaging platforms such as Feishu, DingTalk, WeCom, QQ, and Telegram.
-9. 💯 **Free and open source, Apache-2.0.** You connect the model, keys go into a local vault, and chats are not hosted in someone else's cloud.
+9. 💯 **Free and open source, MIT.** You connect the model, keys go into a local vault, and chats are not hosted in someone else's cloud.
 
 ## A few faces of one window
 
@@ -209,7 +209,7 @@ Open [Releases](https://github.com/Shenchangxin/yoyo/releases/latest) and downlo
 | **Android** | `Yoyo-*-android.apk` | The phone client. It works with Yoyo on a computer. See [Phone](#phone) |
 
 > [!WARNING]
-> Windows and Linux packages are unsigned. macOS builds are ad-hoc signed, not notarized. If Windows SmartScreen blocks the installer: More info → Run anyway. The source is Apache-2.0, so you can build it yourself.
+> Windows and Linux packages are unsigned. macOS builds are ad-hoc signed, not notarized. If Windows SmartScreen blocks the installer: More info → Run anyway. The source is MIT, so you can build it yourself.
 
 Then:
 
@@ -518,6 +518,6 @@ _Your day, in one window. It asks before it writes. A new way of working has to 
 
 <br>
 
-[Apache License 2.0](LICENSE)
+[MIT License](LICENSE)
 
 </div>

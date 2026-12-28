@@ -5,7 +5,7 @@ description: >
   as clean text, YouTube/Bilibili transcripts, GitHub/V2EX public pages, or to
   see which search backends are live. Host tools only. NOT for local grep,
   writing the report itself, posting, or driving the daily Chrome.
-license: Apache-2.0
+license: MIT
 allowed-tools: web_search web_fetch reach_status browser_open browser_snapshot browser_act browser_takeover browser_profile cite_sources load_skill list_skills read_skill_file update_plan ask_user task
 ---
 

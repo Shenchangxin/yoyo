@@ -1,7 +1,7 @@
 ---
 name: drama-storyboard
 description: Split a Short drama screenplay into 8–15 second video jobs with 2–4 subshots each. Use when the operator starts the board stage.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_storyboard_context drama_save_storyboards drama_update_storyboard load_skill list_skills update_plan
 ---
 

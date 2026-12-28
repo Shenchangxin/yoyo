@@ -1,7 +1,7 @@
 ---
 name: review-diff
 description: Review git hunks in the current workspace before apply. Use when the operator asks to inspect, stage, or apply a patch, not for Harbor promotion.
-license: Apache-2.0
+license: MIT
 ---
 
 # Review diff

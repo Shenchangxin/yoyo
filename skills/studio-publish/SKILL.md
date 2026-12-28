@@ -1,7 +1,7 @@
 ---
 name: studio-publish
 description: Hand a shorts mp4 to a social creator page as a draft. Use when the operator asks to 发布, 投稿, 上传小红书/抖音/快手/视频号/知乎/B站. Yoyo never clicks Publish.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_package studio_copy studio_pick_cover studio_restore_version studio_publish_draft studio_publish_list studio_publish_export studio_publish_open studio_publish_mark load_skill list_skills update_plan
 ---
 

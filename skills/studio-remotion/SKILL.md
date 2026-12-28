@@ -1,7 +1,7 @@
 ---
 name: studio-remotion
 description: Install or use Remotion for shorts title-card wrap. Use when they ask for Remotion, React video, or a talking-head title overlay. Never add Remotion to the default installer.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_remotion_status studio_remotion_install studio_wrap studio_get load_skill list_skills update_plan
 ---
 

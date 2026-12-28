@@ -1,7 +1,7 @@
 ---
 name: studio-storyboard
 description: Turn a shorts script into storyboard shots that point at CAS image_hash or video_hash. Use after the script exists, or when the operator asks for 分镜, 镜头, or 生图.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_update studio_generate_shot studio_generate_missing studio_set_identity studio_catalog studio_preflight load_skill list_skills update_plan
 ---
 

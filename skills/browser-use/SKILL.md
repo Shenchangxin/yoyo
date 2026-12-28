@@ -1,7 +1,7 @@
 ---
 name: browser-use
 description: Drive isolated Chrome accurately. Use when navigating, clicking, filling forms, waiting on SPAs, managing tabs, or recording a web workflow. Snapshot before every click; prefer ref= handles.
-license: Apache-2.0
+license: MIT
 allowed-tools: browser_open browser_snapshot browser_click browser_type browser_fill browser_scroll browser_hover browser_select browser_press browser_act browser_verify browser_screenshot browser_takeover browser_tabs browser_profile browser_record browser_cookies load_skill list_skills
 ---
 

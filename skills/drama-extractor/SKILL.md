@@ -1,7 +1,7 @@
 ---
 name: drama-extractor
 description: Extract characters, scenes, and a few plot-critical props from a Short drama screenplay. Use after a rewrite, or when the operator asks to pull the cast and locations.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_episode drama_read_assets drama_read_bible drama_read_source drama_save_characters drama_save_scenes drama_save_props load_skill list_skills update_plan
 ---
 

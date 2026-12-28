@@ -1,7 +1,7 @@
 ---
 name: harbor-gate
 description: Run Harbor evidence before promoting a harness. Use when the operator asks to checkout, promote, evolve, or land a snapshot. Not for ordinary code edits.
-license: Apache-2.0
+license: MIT
 ---
 
 # Harbor gate

@@ -1,7 +1,7 @@
 ---
 name: studio-persona
 description: Create a creator-voice page (Pages template) and link it on a shorts topic. Use for 人设, 口吻, 账号定位. This is not a session Profile.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_persona_template studio_persona_create topic_get topic_save load_skill list_skills update_plan
 ---
 

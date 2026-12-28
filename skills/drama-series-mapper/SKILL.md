@@ -1,7 +1,7 @@
 ---
 name: drama-series-mapper
 description: Map a long novel into a reviewable episode plan. Use when the operator pastes a whole book, multiple chapters, or asks for an episode map before shooting.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_source drama_read_plan drama_propose_episodes drama_read_bible load_skill list_skills update_plan
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: drama-episode-outline
 description: Compress one episode window into a shootable outline. Use after the series map exists, or when a single episode is shapeless.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_source drama_read_episode drama_read_plan load_skill list_skills update_plan
 ---
 

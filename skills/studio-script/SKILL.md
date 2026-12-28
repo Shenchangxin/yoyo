@@ -1,7 +1,7 @@
 ---
 name: studio-script
 description: Write a short-form shorts script (hook, body, closer) onto the bound project. Use after a topic is ready, or when the operator asks for 口播稿 / 短视频脚本.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_create studio_update studio_approve_script studio_catalog studio_apply_template studio_apply_preset studio_set_identity studio_expand_topic studio_choose_option topic_get load_skill list_skills update_plan
 ---
 

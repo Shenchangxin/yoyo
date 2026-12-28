@@ -1,7 +1,7 @@
 ---
 name: studio-conductor
 description: Route a Video chat. Use when the operator is on 创作 and has not bound 短片 / 短剧 / 画布. Decide cut vs workshop, then load one skill.
-license: Apache-2.0
+license: MIT
 allowed-tools: cut_create cut_get cut_ingest cut_analyze cut_propose cut_apply cut_extract cut_enhance cut_mix cut_transcribe cut_captions cut_burnin cut_dub cut_grade cut_set_stem video_route provider_menu video_brief load_skill list_skills tool_search update_plan ask_user
 ---
 

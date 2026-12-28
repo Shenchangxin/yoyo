@@ -1,7 +1,7 @@
 ---
 name: competitor-matrix
 description: Build a competitor comparison as a formula spreadsheet plus a cited markdown report. Use for 竞品 / competitor matrix research.
-license: Apache-2.0
+license: MIT
 ---
 
 # Competitor matrix

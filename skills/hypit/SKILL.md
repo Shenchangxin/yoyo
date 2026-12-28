@@ -1,7 +1,7 @@
 ---
 name: hypit
 description: Finish a commissioned film as a watchable short. Use when the operator hands over a talking, drama, podcast, interview, ranking, explainer, or narration brief, or mentions @skill:hypit.
-license: Apache-2.0
+license: MIT
 allowed-tools: video_route provider_menu video_brief studio_get studio_update studio_apply_template studio_approve_script studio_preflight studio_auto studio_generate_missing studio_speak studio_apply_timing studio_assemble ask_user update_plan load_skill
 ---
 

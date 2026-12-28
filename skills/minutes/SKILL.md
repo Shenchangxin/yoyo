@@ -1,7 +1,7 @@
 ---
 name: minutes
 description: Turn notes or a transcript into a meeting-minutes .docx with decisions and owners. Use for 纪要 / minutes, not for free-form chat summaries.
-license: Apache-2.0
+license: MIT
 ---
 
 # Minutes

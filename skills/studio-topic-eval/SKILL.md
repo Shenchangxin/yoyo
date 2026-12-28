@@ -1,7 +1,7 @@
 ---
 name: studio-topic-eval
 description: Score a shorts topic on seven dimensions and write an angle plus format. Use for 洞察选题, 选题评分, or when choosing which inbox card to produce.
-license: Apache-2.0
+license: MIT
 allowed-tools: topic_get topic_save topic_list studio_expand_topic studio_choose_option studio_persona_template load_skill list_skills update_plan
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: drama-prompt-video
 description: Write per-shot video prompts for Short drama using @Name references that later resolve to reference-image slots. Use after the board exists and stills are ready.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_storyboard_context drama_update_storyboard load_skill list_skills update_plan
 ---
 

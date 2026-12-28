@@ -118,14 +118,14 @@ func Admit(dir, destRoot string, pub ed25519.PublicKey) (Pack, error) {
 	return p, nil
 }
 
-// Distill 拼出一份技能 Markdown。前置信息含 name、description，license 固定写成 Apache-2.0。正文先去掉首尾空白，末尾补一个换行。
+// Distill 拼出一份技能 Markdown。前置信息含 name、description，license 固定写成 MIT。正文先去掉首尾空白，末尾补一个换行。
 // body 去掉首尾空白后写在前置信息后面，并补一个换行。
 func Distill(name, description, body string) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "name: %s\n", name)
 	fmt.Fprintf(&b, "description: %s\n", description)
-	b.WriteString("license: Apache-2.0\n")
+	b.WriteString("license: MIT\n")
 	b.WriteString("---\n\n")
 	b.WriteString(strings.TrimSpace(body))
 	b.WriteByte('\n')

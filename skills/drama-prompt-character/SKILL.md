@@ -1,7 +1,7 @@
 ---
 name: drama-prompt-character
 description: Write still prompts for Short drama characters. Left a front portrait, right a three-view turnaround, empty background. Use when the operator starts the prompt stage for the cast.
-license: Apache-2.0
+license: MIT
 allowed-tools: drama_read_assets drama_save_final_prompt load_skill list_skills update_plan
 ---
 

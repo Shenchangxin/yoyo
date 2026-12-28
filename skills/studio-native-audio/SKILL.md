@@ -1,7 +1,7 @@
 ---
 name: studio-native-audio
 description: Attach existing CAS audio (voice or BGM) to a shorts project instead of generating new speech. Use when the operator already has a take, a bed, or asks to reuse drama/canvas audio.
-license: Apache-2.0
+license: MIT
 allowed-tools: studio_get studio_update studio_skip_audio studio_apply_timing load_skill list_skills update_plan
 ---
 

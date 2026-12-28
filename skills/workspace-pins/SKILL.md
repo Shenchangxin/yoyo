@@ -1,7 +1,7 @@
 ---
 name: workspace-pins
 description: Pin bounded context with @file, @folder, @skill, and @harness instead of scanning the tree. Use when the operator mentions a path or skill, or when extra files would help a turn.
-license: Apache-2.0
+license: MIT
 ---
 
 # Workspace pins
