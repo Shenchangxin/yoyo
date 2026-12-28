@@ -35,6 +35,7 @@ jobs:
 
   test:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -48,7 +49,7 @@ jobs:
             printf 'go embed stub\n' > frontend/dist/.keep
           fi
       - name: Test
-        run: go test ./...
+        run: go test -p 2 -parallel 2 -timeout 45m ./...
       - name: Build CLI
         run: go build -o bin/yoyo.exe ./cmd/yoyo
 

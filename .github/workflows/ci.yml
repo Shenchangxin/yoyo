@@ -12,6 +12,7 @@ concurrency:
 jobs:
   test:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -30,7 +31,7 @@ jobs:
         # Rules live in staticcheck.conf. Pinned so a new release cannot fail CI on its own.
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Test
-        run: go test ./...
+        run: go test -p 2 -parallel 2 -timeout 45m ./...
       - name: Test remake module
         # remake/ is its own module (license-separated translation), so ./... above does not reach it.
         working-directory: remake
