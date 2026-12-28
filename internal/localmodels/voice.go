@@ -854,6 +854,8 @@ func postTranscription(ctx context.Context, endpoint, token, modelID, language s
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
+	// 会话和设置页交出去的都是整段录音。0.2.10 起 sidecar 用这个头区分最终转写；没有它时 Qwen3 不会做最终重解码。旧 sidecar 会忽略这个头。
+	req.Header.Set("X-Linger-ASR-Final", "1")
 	resp, err := voiceClient.Do(req)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("%s", CodeToolFailed)

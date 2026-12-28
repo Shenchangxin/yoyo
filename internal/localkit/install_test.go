@@ -52,14 +52,14 @@ func TestStampMatchesThePinnedArchive(t *testing.T) {
 }
 
 func TestPinForMatchesLingerDistribution(t *testing.T) {
-	if Version != "0.2.7" {
+	if Version != "0.2.10rc2" {
 		t.Fatalf("version %s", Version)
 	}
 	win, err := PinFor("windows", "amd64")
-	if err != nil || win.SHA256 != "b3ee75496511d7a38d226044d8657b36be7671b6402f0216b9c8d0446cb35d05" || win.Bytes != 2689888 || win.Manifest != "eb876f054578165ffc3ac3d58eb31b1ff7b16ef29d040883b9360e55d8004793" {
+	if err != nil || win.SHA256 != "18d58ecf002ce26ad67ad74d2498ba0fd5a581c51f716ad3b24885e127ad06ae" || win.Bytes != 2772824 || win.Manifest != "c6f5021f63758036818414c5d7712cdc489451aeb363350e54bd5dce2060cfb5" {
 		t.Fatalf("windows pin %+v %v", win, err)
 	}
-	if win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/win32-x64.tgz" {
+	if len(win.URLs) != 3 || win.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.10rc2/win32-x64.tgz" || win.URLs[1] != "https://registry.npmjs.org/@simplexai/localmodels-win32-x64/-/localmodels-win32-x64-0.2.10-rc.2.tgz" || win.URLs[2] != "https://cdn.npmmirror.com/packages/@simplexai/localmodels-win32-x64/0.2.10-rc.2/localmodels-win32-x64-0.2.10-rc.2.tgz" {
 		t.Fatalf("windows url %v", win.URLs)
 	}
 	if win.Runtime.Python != "python/python.exe" || win.Runtime.SHA256 != "dca6c27739f09ecc32873c6931e6079d3481ff0aef2c1d384b918c5d1dbd50c4" {
@@ -69,17 +69,17 @@ func TestPinForMatchesLingerDistribution(t *testing.T) {
 		t.Fatalf("download bytes %d", win.DownloadBytes())
 	}
 	mac, err := PinFor("darwin", "arm64")
-	if err != nil || mac.SHA256 != "a610bb127772ad3a5e4bf5d8bd7e6ef3d73b0ab157de05b6caee903b56659c13" || mac.Bytes != 2689906 || mac.Manifest != "a2086f1f322d6b1e570030753cc4d29ca6792146b0c32dd2028158b57e1f217b" {
+	if err != nil || mac.SHA256 != "34699f8cc8310b6325b04391826a7fcb2f17dd6da691e99443e44148a2b9d99b" || mac.Bytes != 2772811 || mac.Manifest != "aa008dd4375697ffd8703b399f69a47f8176a498e941db76dd251484f027bc1e" {
 		t.Fatalf("darwin pin %+v %v", mac, err)
 	}
-	if mac.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/darwin-arm64.tgz" {
+	if len(mac.URLs) != 3 || mac.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.10rc2/darwin-arm64.tgz" || mac.URLs[1] != "https://registry.npmjs.org/@simplexai/localmodels-darwin-arm64/-/localmodels-darwin-arm64-0.2.10-rc.2.tgz" || mac.URLs[2] != "https://cdn.npmmirror.com/packages/@simplexai/localmodels-darwin-arm64/0.2.10-rc.2/localmodels-darwin-arm64-0.2.10-rc.2.tgz" {
 		t.Fatalf("darwin url %v", mac.URLs)
 	}
 	linux, err := PinFor("linux", "amd64")
-	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "d9611d07ee07c7f3ba3a0f8b31fc01cfad0ad53336a16496e5aad7f0cda6c55f" || linux.Bytes != 2689884 || linux.Manifest != "13b50d6d7737f711e56d246bdd8877bf1410111934d2708106a47d2120af7137" {
+	if err != nil || linux.Runtime.Python != "python/bin/python3.12" || linux.SHA256 != "b0d5cb0aa65792a0115638559e66686f8063fced2752118b7b0db44588012bc3" || linux.Bytes != 2772832 || linux.Manifest != "d2c20ffea161a1569eed8f8e1a078abeb78c91378c3f9f88e848c621a21f5d76" {
 		t.Fatalf("linux pin %+v %v", linux, err)
 	}
-	if linux.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.7/linux-x64.tgz" {
+	if len(linux.URLs) != 3 || linux.URLs[0] != "https://releases.heylinger.com/cli/localmodels/0.2.10rc2/linux-x64.tgz" || linux.URLs[1] != "https://registry.npmjs.org/@simplexai/localmodels-linux-x64/-/localmodels-linux-x64-0.2.10-rc.2.tgz" || linux.URLs[2] != "https://cdn.npmmirror.com/packages/@simplexai/localmodels-linux-x64/0.2.10-rc.2/localmodels-linux-x64-0.2.10-rc.2.tgz" {
 		t.Fatalf("linux url %v", linux.URLs)
 	}
 	if _, err := PinFor("windows", "arm64"); err == nil {

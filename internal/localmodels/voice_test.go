@@ -91,11 +91,12 @@ func TestVoiceTranscribeAndSpeakUseTheSidecar(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte("local-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var gotAuth, gotModel, gotVoice, gotInput string
+	var gotAuth, gotFinal, gotModel, gotVoice, gotInput string
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		switch r.URL.Path {
 		case "/v1/audio/transcriptions":
+			gotFinal = r.Header.Get("X-Linger-ASR-Final")
 			if err := r.ParseMultipartForm(1 << 20); err != nil {
 				t.Error(err)
 			}
@@ -150,8 +151,8 @@ func TestVoiceTranscribeAndSpeakUseTheSidecar(t *testing.T) {
 	defer lib.Close()
 	lib.tool = localkit.Tool{Python: "python", ModuleDir: root}
 	heard, err := lib.Transcribe(context.Background(), "sensevoice-small", "zh", base64.StdEncoding.EncodeToString([]byte("RIFF")))
-	if err != nil || heard.Text != "你好" || heard.Language != "zh" || gotAuth != "Bearer local-token" || gotModel != "sensevoice-small" {
-		t.Fatalf("heard %+v %v auth %s model %s", heard, err, gotAuth, gotModel)
+	if err != nil || heard.Text != "你好" || heard.Language != "zh" || gotAuth != "Bearer local-token" || gotFinal != "1" || gotModel != "sensevoice-small" {
+		t.Fatalf("heard %+v %v auth %s final %s model %s", heard, err, gotAuth, gotFinal, gotModel)
 	}
 	spoken, err := lib.Speak(context.Background(), "kokoro", "zf_xiaobei", "你好")
 	if err != nil || spoken.ContentType != "audio/wav" || gotVoice != "zf_xiaobei" || gotInput != "你好。" {
