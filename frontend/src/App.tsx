@@ -12,7 +12,7 @@ import { coerceTranscriptView } from "./lib/presentation-policy";
 import { hasConversation } from "./lib/transcript-layout";
 import * as api from "./lib/client";
 import { writeClipboard } from "./lib/clipboard";
-import { readLayout, writeLayout } from "./lib/layout";
+import { dayRailMinPct, readLayout, writeLayout } from "./lib/layout";
 import { useMedia } from "./lib/media";
 import { loaders, preloadModules } from "./lib/lazy-modules";
 import { SurfaceLiveContext } from "./lib/live-data";
@@ -298,7 +298,14 @@ function WorkstationApp() {
     setIdolSlotState((cur) => (cur === node ? cur : node));
   }, []);
   const mac = isMac();
-  const railShare = dayInRail ? layout.day : layout.rail;
+  const [winW, setWinW] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setWinW(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const dayMin = dayRailMinPct(ws.savedCfg.uiScale, winW);
+  const railShare = dayInRail ? Math.max(layout.day, dayMin) : layout.rail;
   const shellGroup = useGroupRef();
   // 今天栏和模块栏宽度不同，但不能靠换 key 把整条侧栏拆掉重挂。拆掉会让左下角菜单重播进场、玻璃样式闪一下。
   useLayoutEffect(() => {
@@ -1414,7 +1421,7 @@ function WorkstationApp() {
         }}
       >
         {showRail ? (
-          <Panel id="rail" minSize={dayInRail ? "24" : "14"} maxSize={dayInRail ? "42" : "34"} className="h-full min-h-0 min-w-0" style={{ overflow: "hidden" }}>
+          <Panel id="rail" minSize={dayInRail ? String(dayMin) : "14"} maxSize={dayInRail ? "42" : "34"} className="h-full min-h-0 min-w-0" style={{ overflow: "hidden" }}>
             {rail}
           </Panel>
         ) : null}

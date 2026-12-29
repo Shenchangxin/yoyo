@@ -2104,10 +2104,10 @@ html[data-skin-wallpaper="1"]:not(.companion) [data-settings-content] {
   background: transparent;
 }
 
-/* 侧栏页签离开窗口顶边。右上角留给收起按钮，macOS 左侧留给交通灯。 */
+/* 侧栏页签离开窗口顶边。高度跟界面缩放走。右上角留给收起按钮，macOS 左侧留给交通灯。 */
 .rail-tab-chrome {
-  height: 48px;
-  padding-top: 12px;
+  height: 3rem;
+  padding-top: 0.75rem;
 }
 .rail-top {
   padding-right: 2.75rem;

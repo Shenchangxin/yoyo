@@ -4,14 +4,44 @@
  * 数值只写在这里，组件里用类名，不再手写圆角。WorkPane.tsx 里原有的写法没有动。
  */
 
-/* 今天、任务、记忆、Buddy 的页签。轨道和下面的语音条一样高，上面离开窗口顶边。 */
+/* 今天、任务、记忆、Buddy 的页签。轨道和下面的语音条一样高，上面离开窗口顶边。
+   高度跟界面缩放走。栏够宽时胶囊按内容收拢并居中；栏窄时收进可用宽度，页签不再横向滚动。 */
 .day-tab-row {
-  height: 48px;
-  padding-top: 12px;
+  container: daytabs / inline-size;
+  box-sizing: border-box;
+  height: 3rem;
+  min-width: 0;
+  padding-top: 0.75rem;
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
 }
 .day-tabs {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: safe center;
+  scrollbar-width: none;
   background: color-mix(in srgb, var(--foreground) 7%, transparent);
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.day-tabs::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.day-tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-inline: 0.75rem;
+  overflow: hidden;
+}
+.day-tab-label {
+  white-space: nowrap;
+}
+.day-tab-count {
+  flex-shrink: 0;
 }
 .day-tab:hover:not([aria-selected="true"]) {
   background: color-mix(in srgb, var(--foreground) 5%, transparent);
@@ -19,15 +49,43 @@
 .day-tab-on {
   background: var(--card);
   box-shadow:
-    0 0.5px 0.5px color-mix(in srgb, var(--foreground) 14%, transparent),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 9%, transparent);
+    0 1px 1px color-mix(in srgb, var(--foreground) 14%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent);
 }
 html.light .day-tabs {
   background: color-mix(in srgb, #fff 46%, var(--sidebar));
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 7%, transparent);
 }
 html.light .day-tab-on {
   background: #fff;
+}
+/* 栏宽刚好比胶囊窄一点时，先收左右内边距，四个字还完整。 */
+@container daytabs (max-width: 18.5rem) {
+  .day-tab {
+    padding-inline: 0.4rem;
+    gap: 0.15rem;
+  }
+}
+/* 再窄就把胶囊拉满可用宽度，四个页签均分。字号先保持正文大小。 */
+@container daytabs (max-width: 16rem) {
+  .day-tabs {
+    width: 100%;
+  }
+  .day-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 0.35rem;
+  }
+  .day-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* 均分之后仍放不下时才收字号。下限用像素，避免界面放大后最小字号跟着变大。 */
+@container daytabs (max-width: 14rem) {
+  .day-tab {
+    font-size: clamp(10px, 4.4cqi, 0.8125rem);
+  }
 }
 
 /* 大卡片：一段完整的内容，比如一个 agent 的概况、一组设置。 */

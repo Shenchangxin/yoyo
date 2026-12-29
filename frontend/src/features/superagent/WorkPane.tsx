@@ -231,8 +231,8 @@ export function WorkPane(props: {
 
   return (
     <div data-testid="work-pane" className="no-drag flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-transparent text-foreground">
-      <div className="day-tab-row flex shrink-0 items-center justify-center overflow-hidden px-2.5">
-        <div role="tablist" aria-label={copy.work.title} className="day-tabs flex h-9 max-w-full flex-nowrap items-center justify-center gap-px overflow-x-auto rounded-full p-0.5">
+      <div className="day-tab-row flex shrink-0 items-center justify-center overflow-hidden">
+        <div role="tablist" aria-label={copy.work.title} className="day-tabs flex h-9 max-w-full flex-nowrap items-center gap-px rounded-full p-0.5">
           {tabs.map((item) => {
             const on = tab === item.id;
             return (
@@ -243,14 +243,14 @@ export function WorkPane(props: {
                 aria-selected={on}
                 data-testid={`work-tab-${item.id}`}
                 className={cn(
-                  "day-tab relative flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-ui-body font-medium tracking-[-0.01em] transition-colors duration-200 ease-[var(--ease-out)]",
+                  "day-tab relative flex h-8 items-center gap-1 rounded-full text-ui-body font-medium tracking-[-0.01em] transition-colors duration-200 ease-[var(--ease-out)]",
                   on ? "text-foreground" : "text-muted hover:text-foreground",
                 )}
                 onClick={() => pick(item.id)}
               >
                 {on ? <span className="day-tab-on absolute inset-0 rounded-full" /> : null}
-                <span className="relative z-10">{item.label}</span>
-                {item.count ? <span className={cn("relative z-10 tabular-nums text-ui-badge", item.person ? "text-warning" : "text-muted")}>{item.count}</span> : null}
+                <span className="day-tab-label relative z-10">{item.label}</span>
+                {item.count ? <span className={cn("day-tab-count relative z-10 tabular-nums text-ui-badge", item.person ? "text-warning" : "text-muted")}>{item.count}</span> : null}
               </button>
             );
           })}
