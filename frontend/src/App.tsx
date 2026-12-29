@@ -13,6 +13,7 @@ import { hasConversation } from "./lib/transcript-layout";
 import * as api from "./lib/client";
 import { writeClipboard } from "./lib/clipboard";
 import { dayRailMinPct, readLayout, writeLayout } from "./lib/layout";
+import { snapUiScale } from "./lib/scale";
 import { useMedia } from "./lib/media";
 import { loaders, preloadModules } from "./lib/lazy-modules";
 import { SurfaceLiveContext } from "./lib/live-data";
@@ -304,7 +305,7 @@ function WorkstationApp() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const dayMin = dayRailMinPct(ws.savedCfg.uiScale, winW);
+  const dayMin = dayRailMinPct(snapUiScale(ws.savedCfg.uiScale), winW);
   const railShare = dayInRail ? Math.max(layout.day, dayMin) : layout.rail;
   const shellGroup = useGroupRef();
   // 今天栏和模块栏宽度不同，但不能靠换 key 把整条侧栏拆掉重挂。拆掉会让左下角菜单重播进场、玻璃样式闪一下。

@@ -23,14 +23,20 @@ func testEngine(t *testing.T) (*Engine, context.CancelFunc) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	e.Bind(Bind{Poll: 15 * time.Millisecond, Lease: 80 * time.Millisecond})
+	return e, startRun(t, e)
+}
+
+// startRun 启动引擎循环。测试结束时先停掉 Run，再等已领取的任务写完。Windows 上目录里还有打开的文件时 TempDir 删不掉。
+func startRun(t *testing.T, e *Engine) context.CancelFunc {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		e.Run(ctx)
 	}()
-	// 清理按后进先出：这条先于 TempDir 的删除。先停 Run，再等已领取的任务写完，目录才删得掉（Windows 上尤其如此）。
+	// 清理按后进先出：这条先于 TempDir 的删除。
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -39,7 +45,7 @@ func testEngine(t *testing.T) (*Engine, context.CancelFunc) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	})
-	return e, cancel
+	return cancel
 }
 
 // waitStatus 在时限内等到任务变成指定状态，否则让测试失败。
@@ -78,9 +84,7 @@ func TestDocumentFillKeepsOriginalAndProposesSend(t *testing.T) {
 	b, _ := connector.Open(filepath.Join(dir, "conn"))
 	acct := b.Connect(connector.Account{Provider: "local", Kind: connector.KindMail, Label: "mail"})
 	e.Bind(Bind{Poll: 15 * time.Millisecond, Lease: 80 * time.Millisecond, Inbox: box, Connectors: b, Workspace: ws})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go e.Run(ctx)
+	startRun(t, e)
 	task, err := e.CreateTask("Fill form", "fill the pdf", KindDocument, map[string]any{"path": "form.pdf", "account": acct.ID, "to": "a@b.com"}, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -243,9 +247,7 @@ func TestMonitorContainsRisingEdgeAndBackoff(t *testing.T) {
 			return "in stock now", nil
 		},
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go e.Run(ctx)
+	startRun(t, e)
 	e.SetSample("p", "sold out")
 	_, task, err := e.Watch("Stock", "sample://p", "contains", "in stock", 1)
 	if err != nil {
@@ -511,9 +513,7 @@ func TestContainsFirstCheckIsBaseline(t *testing.T) {
 		cur.NextRunAt = &past
 		return true
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go e.Run(ctx)
+	startRun(t, e)
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		got, _ := e.store.task(task.ID)
