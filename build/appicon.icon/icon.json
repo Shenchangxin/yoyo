@@ -1,6 +1,6 @@
 {
   "fill" : {
-    "solid" : "srgb:0.98431,0.97647,0.95686,1.00000"
+    "automatic-gradient" : "srgb:0.48235,0.62353,0.86667,1.00000"
   },
   "groups" : [
     {
@@ -10,6 +10,10 @@
           "name" : "Yoyo"
         }
       ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.25
+      },
       "specular" : false,
       "translucency" : {
         "enabled" : false,

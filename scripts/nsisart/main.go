@@ -1,4 +1,4 @@
-// main.go 读 build/appicon.png，按安装器各页要求的尺寸排版后写进 build/windows/nsis/resources。配色取自 genicon 的图标：奶白底、浅褐边线、赤陶强调。
+// main.go 读 build/appicon.png，按安装器各页要求的尺寸排版后写进 build/windows/nsis/resources。
 
 package main
 

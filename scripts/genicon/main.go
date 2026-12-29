@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,9 +27,13 @@ const (
 )
 
 const (
-	paper = 0xFBF9F4
-	edge  = 0xE4E0D9
-	ink   = 0x201F20
+	skyTop        = 0x527FCF
+	skyBottom     = 0xA4BFEA
+	rim           = 0xAEC6EE
+	shadow        = 0x284E9D
+	shadowOffset  = 1.6
+	shadowSigma   = 2.4
+	shadowOpacity = 0.25
 )
 
 // 每段依次为两个控制点和终点。闭合轮廓以最后一段的终点为起点。
@@ -61,10 +67,29 @@ func buildSVG(background bool) []byte {
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">` + "\n")
 	if background {
-		fmt.Fprintf(&b, `  <rect width="100" height="100" rx="%g" fill="#%06X"/>`+"\n", float64(radius), edge)
-		fmt.Fprintf(&b, `  <rect x="%g" y="%g" width="%g" height="%g" rx="%g" fill="#%06X"/>`+"\n", border, border, 100-2*border, 100-2*border, radius-border, paper)
+		fmt.Fprintf(&b, `  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#%06X"/><stop offset="1" stop-color="#%06X"/>
+    </linearGradient>
+    <filter id="grain" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="4" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <filter id="shade" x="-20%%" y="-20%%" width="140%%" height="150%%">
+      <feDropShadow dx="0" dy="%g" stdDeviation="%g" flood-color="#%06X" flood-opacity="%g"/>
+    </filter>
+    <clipPath id="tile"><rect width="100" height="100" rx="%d"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="100" height="100" fill="url(#sky)"/>
+    <rect width="100" height="100" filter="url(#grain)" opacity=".09" fill="url(#sky)"/>
+    <rect width="100" height="100" rx="%d" fill="none" stroke="#%06X" stroke-width="%g"/>
+  </g>
+  <path filter="url(#shade)" `, skyTop, skyBottom, shadowOffset, shadowSigma, shadow, shadowOpacity, radius, radius, rim, 2*border)
+	} else {
+		b.WriteString(`  <path `)
 	}
-	fmt.Fprintf(&b, `  <path fill="#%06X" d="`, ink)
+	b.WriteString(`fill="#FFFFFF" d="`)
 	for _, c := range mark {
 		last := c[len(c)-1]
 		fmt.Fprintf(&b, "M%g %g", last[4], last[5])
@@ -94,39 +119,104 @@ func roundedSquare(cx, cy, half, r float32) contour {
 	}
 }
 
-func render(size int, sh shape) []byte {
+func mask(size int, paths ...contour) *image.Alpha {
 	// 小图也从曲线直接采样，不逐级缩小上一档 PNG。
 	n := max(256, size*2)
-	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	img := image.NewAlpha(image.Rect(0, 0, n, n))
 	scale := float32(n) / 100
-	var z vector.Rasterizer
-	fill := func(rgb uint32, paths ...contour) {
-		z.Reset(n, n)
-		for _, c := range paths {
-			last := c[len(c)-1]
-			z.MoveTo(last[4]*scale, last[5]*scale)
-			for _, s := range c {
-				z.CubeTo(s[0]*scale, s[1]*scale, s[2]*scale, s[3]*scale, s[4]*scale, s[5]*scale)
-			}
-			z.ClosePath()
+	z := vector.NewRasterizer(n, n)
+	for _, c := range paths {
+		last := c[len(c)-1]
+		z.MoveTo(last[4]*scale, last[5]*scale)
+		for _, s := range c {
+			z.CubeTo(s[0]*scale, s[1]*scale, s[2]*scale, s[3]*scale, s[4]*scale, s[5]*scale)
 		}
-		col := color.RGBA{uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255}
-		z.Draw(img, img.Bounds(), image.NewUniform(col), image.Point{})
+		z.ClosePath()
 	}
-	switch sh {
-	case shapeFull:
-		// iOS 要求图标整幅不透明。
-		fill(paper, roundedSquare(50, 50, 50, 0))
-	case shapeCircle:
-		fill(edge, roundedSquare(50, 50, 50, 50))
-		fill(paper, roundedSquare(50, 50, 50-border, 50-border))
-	default:
-		fill(edge, roundedSquare(50, 50, 50, radius))
-		fill(paper, roundedSquare(50, 50, 50-border, radius-border))
-	}
-	fill(ink, mark...)
-	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
+	z.Draw(img, img.Bounds(), image.Opaque, image.Point{})
+	dst := image.NewAlpha(image.Rect(0, 0, size, size))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+	return dst
+}
+
+func tint(rgb uint32) color.RGBA {
+	return color.RGBA{uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255}
+}
+
+// 在轮廓坐标系里只模糊投影，白色笔画仍按目标尺寸单独采样。
+func markShadow() *image.Alpha {
+	src := mask(100, mark...)
+	for _, offset := range []float64{0, shadowOffset} {
+		var kernel [17]float64
+		const half = len(kernel) / 2
+		var sum float64
+		for i := range kernel {
+			d := (float64(i-half) - offset) / shadowSigma
+			kernel[i] = math.Exp(-d * d / 2)
+			sum += kernel[i]
+		}
+		dst := image.NewAlpha(src.Bounds())
+		for y := range 100 {
+			for x := range 100 {
+				var a float64
+				for i, weight := range kernel {
+					a += float64(src.AlphaAt(x+half-i, y).A) * weight
+				}
+				// 转置后，下一轮同一维卷积作用于纵轴。
+				dst.SetAlpha(y, x, color.Alpha{uint8(math.Round(a / sum))})
+			}
+		}
+		src = dst
+	}
+	return src
+}
+
+func frost(size int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	// 固定种子保证构建可复现。小尺寸减弱颗粒，避免干扰笔画。
+	rng := rand.New(rand.NewPCG(1, 2))
+	grain := min(1, float64(size)/192) * 4.5
+	top, bottom := tint(skyTop), tint(skyBottom)
+	for y := 0; y < size; y++ {
+		t := (float64(y) + 0.5) / float64(size)
+		mix := func(a, b uint8) float64 { return float64(a)*(1-t) + float64(b)*t }
+		r, g, b := mix(top.R, bottom.R), mix(top.G, bottom.G), mix(top.B, bottom.B)
+		for x := 0; x < size; x++ {
+			noise := rng.NormFloat64() * grain
+			channel := func(c float64) uint8 { return uint8(min(255, max(0, c+noise+0.5))) }
+			img.SetRGBA(x, y, color.RGBA{channel(r), channel(g), channel(b), 255})
+		}
+	}
+	return img
+}
+
+var shade = markShadow()
+
+func render(size int, sh shape) []byte {
+	glass := frost(size)
+	blur := image.NewAlpha(glass.Bounds())
+	draw.CatmullRom.Scale(blur, blur.Bounds(), shade, shade.Bounds(), draw.Src, nil)
+	c := tint(shadow)
+	blue := color.NRGBA{c.R, c.G, c.B, uint8(math.Round(255 * shadowOpacity))}
+	draw.DrawMask(glass, glass.Bounds(), image.NewUniform(blue), image.Point{}, blur, image.Point{}, draw.Over)
+	draw.DrawMask(glass, glass.Bounds(), image.White, image.Point{}, mask(size, mark...), image.Point{}, draw.Over)
+	if sh == shapeFull {
+		// iOS 要求图标整幅不透明。
+		return encodePNG(glass)
+	}
+	r := float32(radius)
+	if sh == shapeCircle {
+		r = 50
+	}
+	dst := image.NewNRGBA(glass.Bounds())
+	outer := mask(size, roundedSquare(50, 50, 50, r))
+	inner := mask(size, roundedSquare(50, 50, 50-border, r-border))
+	draw.DrawMask(dst, dst.Bounds(), image.NewUniform(tint(rim)), image.Point{}, outer, image.Point{}, draw.Src)
+	draw.DrawMask(dst, dst.Bounds(), glass, image.Point{}, inner, image.Point{}, draw.Over)
+	return encodePNG(dst)
+}
+
+func encodePNG(dst image.Image) []byte {
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
 		panic(err)
